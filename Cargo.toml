@@ -1,0 +1,16 @@
+[workspace]
+members = ["src-tauri"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.90"
+license = "UNLICENSED"
+
+[profile.dev]
+# Keeps debug builds of the Tauri app usable while still compiling quickly.
+opt-level = 0
+debug = 1
+
+[profile.dev.package."*"]
+opt-level = 1
