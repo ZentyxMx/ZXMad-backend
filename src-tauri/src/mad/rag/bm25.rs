@@ -39,6 +39,7 @@ impl Bm25 {
         Self { postings, doc_len, avgdl }
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.doc_len.len()
     }

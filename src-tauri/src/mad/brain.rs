@@ -180,7 +180,7 @@ impl Brain {
 
     pub fn goals(&self) -> Vec<GoalSummary> {
         let mut list: Vec<GoalSummary> = self.runs().values().map(|r| r.goal().summary()).collect();
-        list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        list.sort_by_key(|g| std::cmp::Reverse(g.created_at));
         list
     }
 
@@ -864,7 +864,20 @@ impl Brain {
             };
             let Some(t) = g.task_mut(id) else { return };
             let agent = self.registry.get(&t.agent);
-            match agent {
+            let denied = agent.as_ref().and_then(|a| {
+                let info = a.info();
+                let mut needed = vec![Action::Read, Action::GenerateText];
+                if info.writes_artifacts {
+                    needed.push(Action::WriteArtifact);
+                }
+                needed.into_iter().find(|action| decide(autonomy, action, false) != Decision::Allow)
+            });
+            if let Some(action) = denied {
+                t.state = TaskState::Failed;
+                t.ended_at = Some(now_ms());
+                t.error = Some(format!("not allowed at this autonomy level: {action:?}"));
+            }
+            match agent.filter(|_| t.state != TaskState::Failed) {
                 Some(agent) => {
                     t.state = TaskState::Running;
                     t.attempts += 1;
@@ -892,8 +905,10 @@ impl Brain {
                     Some((agent, input))
                 }
                 None => {
-                    t.state = TaskState::Failed;
-                    t.error = Some(format!("unknown agent '{}'", t.agent));
+                    if t.state != TaskState::Failed {
+                        t.state = TaskState::Failed;
+                        t.error = Some(format!("unknown agent '{}'", t.agent));
+                    }
                     None
                 }
             }
@@ -1199,10 +1214,11 @@ impl Brain {
         {
             let _guard = self.kb_sync.lock().await;
             for c in self.kb.list() {
-                if c.kind == CollectionKind::Project && !roots.iter().any(|(id, _)| *id == c.id) {
-                    if let Err(e) = self.kb.remove(&c.id) {
-                        log::warn!("kb collection not removed: {e}");
-                    }
+                if c.kind == CollectionKind::Project
+                    && !roots.iter().any(|(id, _)| *id == c.id)
+                    && let Err(e) = self.kb.remove(&c.id)
+                {
+                    log::warn!("kb collection not removed: {e}");
                 }
             }
             let existing = self.kb.list();
@@ -1396,8 +1412,10 @@ mod tests {
         std::fs::write(project.path().join("aprobaciones.md"), "# Aprobaciones\nMADI aprueba permisos con Permitir, Denegar o Siempre.\n").unwrap();
         std::fs::write(project.path().join("personaje.md"), "# Personaje\nLa esfera cambia de color.\n").unwrap();
         let llm = Arc::new(LlmChain::with_providers(secrets_with(&[SecretKey::NvidiaApiKey]), vec![provider]));
-        let mut settings = Settings::default();
-        settings.project_roots = vec![project.path().to_string_lossy().into_owned()];
+        let mut settings = Settings {
+            project_roots: vec![project.path().to_string_lossy().into_owned()],
+            ..Settings::default()
+        };
         tweak(&mut settings);
         let shared = Arc::new(StdMutex::new(settings));
         let source: SettingsSource = {

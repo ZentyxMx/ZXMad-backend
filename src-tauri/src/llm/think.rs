@@ -11,10 +11,6 @@ const OPEN: &str = "<think>";
 const CLOSE: &str = "</think>";
 
 impl ThinkFilter {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Returns the visible part of `chunk`.
     pub fn push(&mut self, chunk: &str) -> String {
         self.pending.push_str(chunk);
@@ -57,8 +53,9 @@ fn partial_suffix(s: &str, tag: &str) -> usize {
 }
 
 /// Removes complete think blocks from a full text.
+#[cfg(test)]
 pub fn strip(text: &str) -> String {
-    let mut f = ThinkFilter::new();
+    let mut f = ThinkFilter::default();
     let mut out = f.push(text);
     out.push_str(&f.finish());
     out
@@ -70,7 +67,7 @@ mod tests {
 
     #[test]
     fn strips_blocks_across_chunks() {
-        let mut f = ThinkFilter::new();
+        let mut f = ThinkFilter::default();
         let mut out = String::new();
         for chunk in ["Hola <th", "ink>secreto", " largo</thi", "nk> mundo", "!"] {
             out.push_str(&f.push(chunk));

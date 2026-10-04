@@ -9,7 +9,7 @@ use crate::catalog::Purpose;
 use crate::llm::dialog::{Dialog, DialogError};
 use crate::llm::seal::Seal;
 use crate::llm::tools::{ReadTools, ToolBox, ToolList};
-use crate::llm::{Effort, LlmRequest, Message};
+use crate::llm::{Effort, LlmRequest, Message, Part, StopReason};
 use crate::mad::goal::{ArtifactKind, LogKind};
 
 pub const COMMON_RULES: &str = "You are part of MAD, a multi-agent system inside the MADI \
@@ -133,6 +133,7 @@ impl Agent for DialogAgent {
             tools,
             plannable: true,
             available: true,
+            writes_artifacts: self.artifact,
         }
     }
 
@@ -187,7 +188,23 @@ impl Agent for DialogAgent {
                 DialogError::Chain(e) => AgentError::Failed(e.to_string()),
             })?;
             if !seal.network_allowed() {
-                ctx.hooks.log(LogKind::Warn, "network tools were disabled after a blocked access");
+                ctx.hooks.log(
+                    LogKind::Warn,
+                    &format!("network tools were disabled after a blocked access: {:?}", seal.taints()),
+                );
+            }
+            let tool_errors = out
+                .messages
+                .iter()
+                .flat_map(|m| m.parts.iter())
+                .filter(|p| matches!(p, Part::ToolResult { is_error: true, .. }))
+                .count();
+            ctx.hooks.log(
+                LogKind::Info,
+                &format!("{} model calls, {} tool calls, {tool_errors} tool errors", out.rounds, out.tool_calls),
+            );
+            if out.stop == StopReason::MaxTokens {
+                ctx.hooks.log(LogKind::Warn, "the answer was cut by the token limit");
             }
             let result = out.text.trim().to_string();
             if result.is_empty() {

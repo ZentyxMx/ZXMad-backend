@@ -27,7 +27,7 @@ impl Vectors {
     }
 
     pub fn len(&self) -> usize {
-        if self.dims == 0 { 0 } else { self.data.len() / self.dims }
+        self.data.len().checked_div(self.dims).unwrap_or(0)
     }
 
     pub fn row(&self, i: usize) -> Option<&[f32]> {
@@ -92,10 +92,7 @@ impl Vectors {
         if dims == 0 || dims > 16_384 || rest.len() % 4 != 0 || (rest.len() / 4) % dims != 0 {
             return None;
         }
-        let data = rest
-            .chunks_exact(4)
-            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-            .collect();
+        let data = rest.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
         Some(Self { dims, data })
     }
 }

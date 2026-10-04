@@ -64,10 +64,6 @@ pub fn find(provider: ProviderId, id: &str) -> Option<&'static TextModel> {
     TEXT_MODELS.iter().find(|m| m.provider == provider && m.id == id)
 }
 
-pub fn models_of(provider: ProviderId) -> impl Iterator<Item = &'static TextModel> {
-    TEXT_MODELS.iter().filter(move |m| m.provider == provider)
-}
-
 /// Default model of a provider for a purpose. `None` when the provider has no models yet.
 pub fn default_model(provider: ProviderId, purpose: Purpose) -> Option<&'static str> {
     let id = match (provider, purpose) {

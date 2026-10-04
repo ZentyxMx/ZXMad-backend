@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use super::settings::Autonomy;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+// The table covers the actions of every phase; variants for agents that are not built yet
+// (code, media, MCP, A2A) are exercised by the tests and wired as those agents arrive.
+#[allow(dead_code)]
 pub enum Action {
     /// Reading the project or the knowledge base.
     Read,

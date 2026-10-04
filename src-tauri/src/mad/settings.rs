@@ -59,7 +59,6 @@ impl Default for MadSettings {
 }
 
 pub const MAX_TASKS_LIMIT: u32 = 30;
-pub const MAX_DEPTH: u32 = 3;
 
 fn clamp_usd(v: f64, max: f64) -> f64 {
     if v.is_finite() { v.clamp(0.0, max) } else { 0.0 }

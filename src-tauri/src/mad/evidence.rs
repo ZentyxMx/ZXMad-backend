@@ -70,10 +70,6 @@ impl EvidenceBank {
     pub fn all(&self) -> Vec<Evidence> {
         self.lock().clone()
     }
-
-    pub fn is_empty(&self) -> bool {
-        self.lock().is_empty()
-    }
 }
 
 /// Formats evidence for a model: id, location and excerpt.

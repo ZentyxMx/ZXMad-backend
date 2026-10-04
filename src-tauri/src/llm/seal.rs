@@ -1,6 +1,7 @@
 //! Anti-exfiltration seal. Once a turn touches something sensitive (a blocked path, a path
-//! outside the project, a command outside the allow list), it loses every network-capable
-//! tool for the rest of the turn: web search, remote MCP and remote A2A.
+//! outside the project; later also a command outside the allow list), it loses every
+//! network-capable tool for the rest of the turn: web search, semantic search calls, and
+//! later remote MCP and A2A.
 
 use serde::Serialize;
 
@@ -9,7 +10,6 @@ use serde::Serialize;
 pub enum Taint {
     SensitivePath,
     OutsideProject,
-    UnlistedCommand,
 }
 
 #[derive(Clone, Debug, Default)]

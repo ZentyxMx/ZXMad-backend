@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use super::goal::{Goal, GoalState, GoalSummary, TaskState};
+use super::goal::{Goal, GoalState, TaskState};
 use crate::atomic::{read_json, write_json_atomic};
 use crate::error::AppResult;
 
@@ -74,14 +74,10 @@ impl GoalStore {
                 log::warn!("could not mark goal as interrupted: {e}");
             }
         }
-        goals.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        goals.sort_by_key(|g| std::cmp::Reverse(g.created_at));
         let extra: Vec<String> = goals.iter().skip(MAX_GOALS).map(|g| g.id.clone()).collect();
         goals.truncate(MAX_GOALS);
         (goals, extra)
-    }
-
-    pub fn summaries(goals: &[Goal]) -> Vec<GoalSummary> {
-        goals.iter().map(Goal::summary).collect()
     }
 }
 

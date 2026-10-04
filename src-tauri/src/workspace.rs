@@ -181,6 +181,8 @@ impl Sandbox {
 
     /// Resolves a path that may not exist yet, for writing. The deepest existing ancestor is
     /// canonicalized and must be inside a root; the rest must not climb with `..`.
+    // Used by the code agent's write tools (phase 11.3a); tested here already.
+    #[allow(dead_code)]
     pub fn resolve_for_write(&self, input: &str) -> Result<PathBuf, SandboxError> {
         let candidate = self.candidate(input)?;
         let mut existing = candidate.as_path();

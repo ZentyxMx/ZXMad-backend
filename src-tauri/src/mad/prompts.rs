@@ -242,6 +242,7 @@ mod tests {
             tools: vec![],
             plannable: true,
             available: true,
+            writes_artifacts: false,
         }];
         let p = planner_system(&agents, "1 collection", Some("C:/p"), 12, Locale::Es);
         assert!(p.contains("- retriever: finds evidence"));

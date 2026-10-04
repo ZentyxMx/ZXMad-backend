@@ -14,8 +14,6 @@ use futures_util::future::BoxFuture;
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
-pub use dialog_agent::DialogAgent;
-
 use super::artifacts::ArtifactStore;
 use super::evidence::EvidenceBank;
 use super::goal::{Artifact, Evidence, LogKind};
@@ -41,6 +39,9 @@ pub struct AgentInfo {
     pub plannable: bool,
     /// Built and usable today.
     pub available: bool,
+    /// Saves files in MAD's artifacts folder.
+    #[serde(skip)]
+    pub writes_artifacts: bool,
 }
 
 /// Shared services for every task of a goal.
@@ -159,6 +160,7 @@ fn internal() -> Vec<AgentInfo> {
             tools: vec![],
             plannable: false,
             available: true,
+            writes_artifacts: true,
         },
         AgentInfo {
             id: "verifier",
@@ -168,6 +170,7 @@ fn internal() -> Vec<AgentInfo> {
             tools: vec![],
             plannable: false,
             available: true,
+            writes_artifacts: false,
         },
     ]
 }
@@ -182,6 +185,7 @@ fn upcoming() -> Vec<AgentInfo> {
         tools: vec![],
         plannable: false,
         available: false,
+        writes_artifacts: false,
     };
     vec![
         soon("code", "Writes and fixes code in an isolated git worktree, runs tests and builds.", "#f2994a", Purpose::Code),
@@ -231,6 +235,8 @@ mod tests {
         let r = Registry::builtin();
         let plannable: Vec<_> = r.plannable().iter().map(|a| a.id).collect();
         assert_eq!(plannable, vec!["retriever", "research", "analyst", "docs"]);
+        assert!(r.get("docs").unwrap().info().writes_artifacts);
+        assert!(!r.get("retriever").unwrap().info().writes_artifacts);
         assert!(r.get("verifier").is_none_or(|a| !a.info().plannable));
         let all = r.infos();
         assert!(all.iter().any(|a| a.id == "code" && !a.available));

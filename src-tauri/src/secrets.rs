@@ -11,6 +11,8 @@ pub const SERVICE: &str = "com.silent4business.madi";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+// The names mirror the stored key names (`anthropic_api_key`…).
+#[allow(clippy::enum_variant_names)]
 pub enum SecretKey {
     AnthropicApiKey,
     OpenaiApiKey,
