@@ -919,7 +919,7 @@ impl Brain {
             return;
         };
         self.emit_task(run, id);
-        let first = input.route.0.first().map(|(p, m)| format!("{}/{m}", p.as_str())).unwrap_or_default();
+        let first = input.route.0.first().map(|(p, m)| format!("{} · {m}", p.as_str())).unwrap_or_default();
         self.task_log(run, id, LogKind::Info, &format!("start: {} · {first}", agent.info().id));
         self.record(run, AuditKind::Task, Some(id), format!("start agent={} route={first}", agent.info().id));
 
@@ -1275,7 +1275,7 @@ impl TaskHooks for Hooks {
     fn dialog_event(&self, event: &DialogEvent) {
         match event {
             DialogEvent::Attempt { provider, model } => {
-                self.brain.task_log(&self.run, &self.task_id, LogKind::Info, &format!("model: {}/{model}", provider.as_str()));
+                self.brain.task_log(&self.run, &self.task_id, LogKind::Info, &format!("model: {} · {model}", provider.as_str()));
             }
             DialogEvent::ToolStart { detail, .. } => {
                 self.brain.task_log(&self.run, &self.task_id, LogKind::Tool, detail);

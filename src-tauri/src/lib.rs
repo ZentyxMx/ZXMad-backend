@@ -12,6 +12,9 @@ mod secrets;
 mod settings;
 mod workspace;
 
+#[cfg(test)]
+mod live_tests;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
