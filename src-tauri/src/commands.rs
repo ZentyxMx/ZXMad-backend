@@ -21,8 +21,9 @@ pub fn settings_get(state: State<'_, Arc<AppState>>) -> Settings {
 pub fn settings_save(state: State<'_, Arc<AppState>>, settings: Settings) -> AppResult<Settings> {
     let saved = state.settings.save(settings)?;
     log::info!("settings saved");
-    // Project folders or semantic search may have changed.
+    // Project folders, semantic search or the MAD server may have changed.
     state.sync_knowledge();
+    state.remote.sync();
     Ok(saved)
 }
 
@@ -36,6 +37,9 @@ pub fn secret_set(state: State<'_, Arc<AppState>>, key: String, value: String) -
     let key = SecretKey::parse(&key).ok_or(AppError::Secret(crate::secrets::SecretError::UnknownKey))?;
     state.secrets.set(key, &value)?;
     log::info!("secret stored: key={}", key.as_str());
+    if key == SecretKey::MadServerToken {
+        state.remote.sync();
+    }
     Ok(())
 }
 
@@ -44,6 +48,9 @@ pub fn secret_delete(state: State<'_, Arc<AppState>>, key: String) -> AppResult<
     let key = SecretKey::parse(&key).ok_or(AppError::Secret(crate::secrets::SecretError::UnknownKey))?;
     state.secrets.delete(key)?;
     log::info!("secret deleted: key={}", key.as_str());
+    if key == SecretKey::MadServerToken {
+        state.remote.sync();
+    }
     Ok(())
 }
 

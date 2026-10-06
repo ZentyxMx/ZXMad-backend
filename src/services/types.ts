@@ -19,6 +19,12 @@ export type Router = Record<Purpose, RouteSettings>;
 
 export type Autonomy = 'advisor' | 'assistant' | 'autonomous';
 
+/** Organization MAD server. The employee token lives in the OS store (`mad_server_token`). */
+export interface ServerSettings {
+  enabled: boolean;
+  url: string;
+}
+
 export interface MadSettings {
   autonomy: Autonomy;
   goalBudgetUsd: number;
@@ -31,6 +37,7 @@ export interface MadSettings {
   semanticSearch: boolean;
   rerank: boolean;
   verify: boolean;
+  server: ServerSettings;
 }
 
 export interface Settings {
@@ -46,8 +53,10 @@ export type SecretKey =
   | 'openai_api_key'
   | 'gemini_api_key'
   | 'nvidia_api_key'
-  | 'nvidia_media_api_key';
+  | 'nvidia_media_api_key'
+  | 'mad_server_token';
 
+/** Provider keys shown in Settings › API keys (the server token has its own section). */
 export const SECRET_KEYS: readonly SecretKey[] = [
   'anthropic_api_key',
   'nvidia_api_key',

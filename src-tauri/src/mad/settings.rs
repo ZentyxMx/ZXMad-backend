@@ -38,6 +38,26 @@ pub struct MadSettings {
     pub rerank: bool,
     /// Check the final answer against the evidence.
     pub verify: bool,
+    /// Organization MAD server. When enabled, goals run there instead of on this machine.
+    pub server: ServerSettings,
+}
+
+/// Connection to a MAD server (`server/`). The employee token lives in the OS credential
+/// store (`mad_server_token`), never here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ServerSettings {
+    pub enabled: bool,
+    pub url: String,
+}
+
+impl ServerSettings {
+    fn sanitize(&mut self) {
+        self.url = self.url.trim().trim_end_matches('/').chars().take(500).collect();
+        if self.enabled && crate::mad::remote::base_url(&self.url).is_err() {
+            self.enabled = false;
+        }
+    }
 }
 
 impl Default for MadSettings {
@@ -54,6 +74,7 @@ impl Default for MadSettings {
             semantic_search: false,
             rerank: false,
             verify: true,
+            server: ServerSettings::default(),
         }
     }
 }
@@ -73,6 +94,7 @@ impl MadSettings {
         self.max_rounds = self.max_rounds.clamp(1, 20);
         self.max_retries = self.max_retries.min(3);
         self.task_timeout_secs = self.task_timeout_secs.clamp(30, 3_600);
+        self.server.sanitize();
     }
 }
 
@@ -100,5 +122,16 @@ mod tests {
         assert_eq!(s.max_rounds, 20);
         assert_eq!(s.max_retries, 3);
         assert_eq!(s.task_timeout_secs, 30);
+    }
+
+    #[test]
+    fn server_needs_a_valid_url() {
+        let mut s = ServerSettings { enabled: true, url: " https://mad.example.com/ ".into() };
+        s.sanitize();
+        assert!(s.enabled);
+        assert_eq!(s.url, "https://mad.example.com");
+        let mut s = ServerSettings { enabled: true, url: "http://10.0.0.5:8080".into() };
+        s.sanitize();
+        assert!(!s.enabled, "plain http outside this machine exposes the token");
     }
 }

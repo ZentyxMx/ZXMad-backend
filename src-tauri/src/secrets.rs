@@ -20,15 +20,18 @@ pub enum SecretKey {
     NvidiaApiKey,
     /// Optional separate NVIDIA key for image and video endpoints; falls back to the main one.
     NvidiaMediaApiKey,
+    /// Employee token for the organization's MAD server.
+    MadServerToken,
 }
 
 impl SecretKey {
-    pub const ALL: [SecretKey; 5] = [
+    pub const ALL: [SecretKey; 6] = [
         SecretKey::AnthropicApiKey,
         SecretKey::OpenaiApiKey,
         SecretKey::GeminiApiKey,
         SecretKey::NvidiaApiKey,
         SecretKey::NvidiaMediaApiKey,
+        SecretKey::MadServerToken,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -38,6 +41,7 @@ impl SecretKey {
             SecretKey::GeminiApiKey => "gemini_api_key",
             SecretKey::NvidiaApiKey => "nvidia_api_key",
             SecretKey::NvidiaMediaApiKey => "nvidia_media_api_key",
+            SecretKey::MadServerToken => "mad_server_token",
         }
     }
 
@@ -203,7 +207,7 @@ impl Secrets {
 /// Replaces anything that looks like a provider key in text coming back from a provider
 /// (error bodies sometimes echo a masked key).
 pub fn redact(text: &str) -> String {
-    const PREFIXES: [&str; 5] = ["sk-", "nvapi-", "AIza", "sk-ant-", "ghp_"];
+    const PREFIXES: [&str; 6] = ["sk-", "nvapi-", "AIza", "sk-ant-", "ghp_", "mad_"];
     text.split_inclusive(char::is_whitespace)
         .map(|word| {
             let trimmed = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_');

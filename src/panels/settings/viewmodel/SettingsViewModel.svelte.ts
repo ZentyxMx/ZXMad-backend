@@ -1,4 +1,5 @@
 import type { SettingsService } from '../../../services/SettingsService';
+import { serverUrlProblem } from '../model/server';
 import {
   PROVIDERS,
   type MadSettings,
@@ -7,6 +8,7 @@ import {
   type Purpose,
   type SecretKey,
   type SecretStatus,
+  type ServerSettings,
   type Settings,
   type TextModel,
 } from '../../../services/types';
@@ -132,6 +134,19 @@ export class SettingsViewModel {
 
   async setMad<K extends keyof MadSettings>(key: K, value: MadSettings[K]): Promise<void> {
     await this.#save((s) => ({ ...s, mad: { ...s.mad, [key]: value } }));
+  }
+
+  /** i18n key of the problem with the server URL being edited, if any. */
+  serverError = $state<string | null>(null);
+
+  async setServer(patch: Partial<ServerSettings>): Promise<void> {
+    if (!this.settings) return;
+    const next = { ...this.settings.mad.server, ...patch };
+    next.url = next.url.trim();
+    const problem = next.url ? serverUrlProblem(next.url) : next.enabled ? 'invalid' : null;
+    this.serverError = problem && `settings.serverUrl_${problem}`;
+    if (problem && next.enabled) return;
+    await this.#save((s) => ({ ...s, mad: { ...s.mad, server: next } }));
   }
 
   async setLocale(locale: Settings['locale']): Promise<void> {

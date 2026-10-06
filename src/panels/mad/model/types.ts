@@ -43,7 +43,8 @@ export interface Task {
   kind: TaskKind;
   state: TaskState;
   attempts: number;
-  provider: ProviderId | null;
+  /** `local`: the organization's vLLM pool behind the MAD server. */
+  provider: ProviderId | 'local' | null;
   model: string | null;
   startedAt: number | null;
   endedAt: number | null;
@@ -144,17 +145,18 @@ export interface GoalSummary {
   error: string | null;
 }
 
-export interface ApprovalView {
+interface ApprovalBase {
   id: string;
   goalId: string;
   taskId: string | null;
-  kind: 'budget';
-  spentUsd: number;
-  budgetUsd: number;
-  proposedUsd: number;
   daily: boolean;
   createdAt: number;
 }
+
+/** `budget`: estimated USD (MAD on this machine). `tokens`: the MAD server's token budget. */
+export type ApprovalView =
+  | (ApprovalBase & { kind: 'budget'; spentUsd: number; budgetUsd: number; proposedUsd: number })
+  | (ApprovalBase & { kind: 'tokens'; spentTokens: number; budgetTokens: number; proposedTokens: number });
 
 export interface QuestionView {
   id: string;
@@ -213,8 +215,10 @@ export interface Hit {
   semantic: boolean;
 }
 
-export type AuditKind = 'goal' | 'plan' | 'task' | 'tool' | 'model' | 'approval' | 'artifact' | 'knowledge';
-export const AUDIT_KINDS: readonly AuditKind[] = ['goal', 'plan', 'task', 'tool', 'model', 'approval', 'artifact', 'knowledge'];
+export type AuditKind = 'goal' | 'plan' | 'task' | 'tool' | 'model' | 'approval' | 'artifact' | 'knowledge' | 'guard';
+export const AUDIT_KINDS: readonly AuditKind[] = [
+  'goal', 'plan', 'task', 'tool', 'model', 'approval', 'artifact', 'knowledge', 'guard',
+];
 
 export interface AuditEntry {
   at: number;
@@ -228,6 +232,16 @@ export interface CostSnapshot {
   budgetUsd: number;
   daySpentUsd: number;
   dayBudgetUsd: number;
+}
+
+export type RemoteState = 'off' | 'connecting' | 'connected' | 'offline' | 'unauthorized' | 'noToken' | 'badUrl';
+export const REMOTE_STATES: readonly RemoteState[] = ['off', 'connecting', 'connected', 'offline', 'unauthorized', 'noToken', 'badUrl'];
+
+export interface RemoteStatus {
+  state: RemoteState;
+  url: string | null;
+  /** "Name · Department" of the employee, once connected. */
+  who: string | null;
 }
 
 export type MadEvent =
@@ -253,4 +267,5 @@ export type MadEvent =
   | { type: 'questionClosed'; id: string }
   | { type: 'kb'; collections: CollectionInfo[] }
   | { type: 'kbProgress'; progress: KbProgress }
-  | { type: 'goalDeleted'; goalId: string };
+  | { type: 'goalDeleted'; goalId: string }
+  | ({ type: 'remote' } & RemoteStatus);

@@ -52,6 +52,51 @@
     </section>
 
     <section class="card">
+      <h2>{t('settings.server')}</h2>
+      <p class="muted">{t('settings.serverHint')}</p>
+      <div class="key-row">
+        <span class="label">{t('settings.serverUrl')}</span>
+        <input
+          type="url"
+          spellcheck="false"
+          placeholder="https://mad.empresa.local"
+          value={s.mad.server.url}
+          onchange={(e) => vm.setServer({ url: (e.currentTarget as HTMLInputElement).value })}
+          aria-label={t('settings.serverUrl')}
+        />
+      </div>
+      {#if vm.serverError}<p class="error small">{t(vm.serverError)}</p>{/if}
+      <div class="key-row">
+        <span class="label">{t('secrets.mad_server_token')}</span>
+        {#if vm.hasSecret('mad_server_token')}
+          <span class="badge ok">{t('settings.saved')}</span>
+          <button type="button" class="btn small danger" onclick={() => vm.deleteSecret('mad_server_token')}>{t('common.remove')}</button>
+        {:else}
+          <input
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder={t('settings.pasteToken')}
+            bind:value={vm.drafts.mad_server_token}
+            aria-label={t('secrets.mad_server_token')}
+          />
+          <button type="button" class="btn small primary" disabled={!vm.drafts.mad_server_token?.trim()} onclick={() => vm.saveSecret('mad_server_token')}>
+            {t('common.save')}
+          </button>
+        {/if}
+      </div>
+      <label class="toggle">
+        <input
+          type="checkbox"
+          checked={s.mad.server.enabled}
+          disabled={!s.mad.server.url}
+          onchange={(e) => vm.setServer({ enabled: (e.currentTarget as HTMLInputElement).checked })}
+        />
+        <span><strong>{t('settings.serverEnabled')}</strong><br /><span class="muted small">{t('settings.serverEnabledHint')}</span></span>
+      </label>
+    </section>
+
+    <section class="card">
       <h2>{t('settings.folders')}</h2>
       <p class="muted">{t('settings.foldersHint')}</p>
       <ul class="folders">
@@ -260,6 +305,10 @@
   }
   .small {
     font-size: 0.82rem;
+  }
+  p.error {
+    color: var(--error);
+    margin: 0.2rem 0;
   }
   .banner.error {
     background: var(--error-soft);

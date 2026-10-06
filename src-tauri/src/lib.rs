@@ -26,6 +26,7 @@ use crate::error::{AppError, AppResult};
 use crate::llm::LlmChain;
 use crate::mad::brain::{Brain, SettingsSource};
 use crate::mad::events::{CHANNEL, Emitter, MadEvent};
+use crate::mad::remote::{RawEmitter, Remote};
 use crate::secrets::Secrets;
 use crate::settings::SettingsStore;
 
@@ -35,11 +36,13 @@ pub struct AppState {
     pub settings: Arc<SettingsStore>,
     pub llm: Arc<LlmChain>,
     pub brain: Arc<Brain>,
+    /// Organization MAD server; when enabled, MAD commands go there.
+    pub remote: Arc<Remote>,
     chats: Mutex<HashMap<String, CancellationToken>>,
 }
 
 impl AppState {
-    fn init(emit: Emitter) -> AppResult<Self> {
+    fn init(emit: Emitter, raw: RawEmitter) -> AppResult<Self> {
         let data_dir = paths::data_dir()?;
         std::fs::create_dir_all(&data_dir)?;
         let secrets = Arc::new(Secrets::os());
@@ -53,12 +56,18 @@ impl AppState {
             Arc::new(move || settings.get())
         };
         let brain = Brain::new(&data_dir.join("mad"), llm.clone(), source, emit);
+        let server = {
+            let settings = settings.clone();
+            Arc::new(move || settings.get().mad.server)
+        };
+        let remote = Remote::new(secrets.clone(), server, raw)?;
         Ok(Self {
             data_dir,
             secrets,
             settings,
             llm,
             brain,
+            remote,
             chats: Mutex::new(HashMap::new()),
         })
     }
@@ -109,9 +118,16 @@ pub fn run() {
                     log::warn!("mad event not delivered: {e}");
                 }
             });
-            let state = AppState::init(emit).map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            let handle = app.handle().clone();
+            let raw: RawEmitter = Arc::new(move |event: serde_json::Value| {
+                if let Err(e) = handle.emit(CHANNEL, event) {
+                    log::warn!("mad server event not delivered: {e}");
+                }
+            });
+            let state = AppState::init(emit, raw).map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
             log::info!("MADI started");
             state.sync_knowledge();
+            state.remote.sync();
             app.manage(Arc::new(state));
             Ok(())
         })
@@ -147,6 +163,7 @@ pub fn run() {
             mad::commands::kb_cancel,
             mad::commands::kb_remove,
             mad::commands::kb_search,
+            mad::commands::mad_remote_status,
         ]);
     if let Err(e) = builder.run(tauri::generate_context!()) {
         eprintln!("MADI could not start: {e}");

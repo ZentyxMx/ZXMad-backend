@@ -33,6 +33,8 @@ export interface MadService {
   kbReindex(): Promise<unknown>;
   kbSearch(query: string, k: number): Promise<unknown>;
   kbRemove(id: string): Promise<void>;
+  /** Connection to the organization's MAD server (`state: 'off'` when MAD runs here). */
+  remoteStatus(): Promise<unknown>;
   /** Subscribes to `madi:mad`; resolves to an unsubscribe function. */
   subscribe(handler: (event: unknown) => void): Promise<() => void>;
 }

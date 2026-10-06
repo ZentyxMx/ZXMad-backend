@@ -9,6 +9,7 @@ import type {
   GoalSummary,
   MadEvent,
   QuestionView,
+  RemoteStatus,
   Task,
 } from './types';
 
@@ -23,10 +24,21 @@ export interface MadState {
   approvals: ApprovalView[];
   questions: QuestionView[];
   collections: CollectionInfo[];
+  /** Where MAD runs: this machine (`off`) or the organization's server. */
+  remote: RemoteStatus;
 }
 
 export function emptyMadState(): MadState {
-  return { goals: [], details: {}, streaming: {}, costs: {}, approvals: [], questions: [], collections: [] };
+  return {
+    goals: [],
+    details: {},
+    streaming: {},
+    costs: {},
+    approvals: [],
+    questions: [],
+    collections: [],
+    remote: { state: 'off', url: null, who: null },
+  };
 }
 
 function skeleton(s: GoalSummary): Goal {
@@ -196,6 +208,8 @@ export function applyMadEvent(state: MadState, e: MadEvent): MadState {
       const { [e.goalId]: _, ...details } = state.details;
       return { ...state, details, goals: state.goals.filter((g) => g.id !== e.goalId) };
     }
+    case 'remote':
+      return { ...state, remote: { state: e.state, url: e.url, who: e.who } };
   }
 }
 

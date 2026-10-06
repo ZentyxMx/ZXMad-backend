@@ -52,6 +52,25 @@ describe('MadViewModel', () => {
     await vm.submit();
     expect(vm.selectedGoalId).toBeNull();
   });
+
+  it('reloads from scratch when MAD moves to the server', async () => {
+    const service = new FakeMadService();
+    const vm = new MadViewModel(service);
+    await vm.init();
+    expect(vm.onServer).toBe(false);
+    vm.handle({ type: 'goal', goal: { id: 'g-local', title: 'local', state: 'done', autonomy: 'assistant', createdAt: 1, updatedAt: 1, spentUsd: 0, budgetUsd: 2, tasks: 0, done: 0, failed: 0, error: null } });
+    expect(vm.state.goals.map((g) => g.id)).toEqual(['g-local']);
+    service.push({ type: 'remote', state: 'connected', url: 'https://mad.example.com', who: 'Ana · Finanzas' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(vm.onServer).toBe(true);
+    expect(vm.remote.who).toBe('Ana · Finanzas');
+    expect(vm.state.goals.some((g) => g.id === 'g-local')).toBe(false);
+    expect(vm.agents.length).toBeGreaterThan(4);
+    service.push({ type: 'remote', state: 'offline', url: 'https://mad.example.com', who: null });
+    expect(vm.remote.state).toBe('offline');
+    expect(vm.onServer).toBe(true);
+    vm.dispose();
+  });
 });
 
 describe('ChatViewModel', () => {
@@ -89,5 +108,18 @@ describe('SettingsViewModel', () => {
     await vm.addFolder();
     expect(vm.settings?.projectRoots).toHaveLength(2);
     expect(saved.length).toBeGreaterThan(1);
+  });
+
+  it('only enables the MAD server on a safe address', async () => {
+    const service = new FakeSettingsService();
+    const vm = new SettingsViewModel(service);
+    await vm.load();
+    await vm.setServer({ url: 'http://10.0.0.5:8080' });
+    expect(vm.serverError).toBe('settings.serverUrl_insecure');
+    await vm.setServer({ enabled: true });
+    expect(service.settings.mad.server.enabled).toBe(false);
+    await vm.setServer({ url: ' https://mad.example.com ', enabled: true });
+    expect(vm.serverError).toBeNull();
+    expect(service.settings.mad.server).toEqual({ enabled: true, url: 'https://mad.example.com' });
   });
 });

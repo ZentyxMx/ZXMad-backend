@@ -46,6 +46,7 @@ export function defaultSettings(): Settings {
       semanticSearch: true,
       rerank: false,
       verify: true,
+      server: { enabled: false, url: '' },
     },
   };
 }
@@ -62,7 +63,7 @@ export class FakeSettingsService implements SettingsService {
     return structuredClone(s);
   }
   async secrets() {
-    const all: SecretKey[] = ['anthropic_api_key', 'nvidia_api_key', 'nvidia_media_api_key', 'openai_api_key', 'gemini_api_key'];
+    const all: SecretKey[] = ['anthropic_api_key', 'nvidia_api_key', 'nvidia_media_api_key', 'openai_api_key', 'gemini_api_key', 'mad_server_token'];
     return all.map((key) => ({ key, present: this.keys.has(key) }));
   }
   async setSecret(key: SecretKey) {
@@ -328,4 +329,12 @@ export class FakeMadService implements MadService {
     }));
   }
   async kbRemove() {}
+  remote: unknown = { state: 'off', url: null, who: null };
+  async remoteStatus() {
+    return structuredClone(this.remote);
+  }
+  /** Sends a raw event as if it came from the backend (tests). */
+  push(e: unknown) {
+    this.#emit(e);
+  }
 }

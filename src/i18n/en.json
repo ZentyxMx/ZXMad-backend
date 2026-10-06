@@ -165,14 +165,32 @@
     "theme": "Theme",
     "themeSystem": "Follow the system",
     "themeLight": "Light",
-    "themeDark": "Dark"
+    "themeDark": "Dark",
+    "server": "Organization MAD server",
+    "serverHint": "With the server on, goals run on your organization's server (local models behind the Safety Guard and your department's knowledge base) instead of on this computer. Your token is stored only in the system's secure store.",
+    "serverUrl": "Server address",
+    "serverUrl_invalid": "The address is not valid (no user, password or query).",
+    "serverUrl_insecure": "Use https://. Plain http:// is only allowed for a server on this computer.",
+    "pasteToken": "Paste your employee token",
+    "serverEnabled": "Use the MAD server",
+    "serverEnabledHint": "Turn it off to run MAD on this computer again with your API keys."
   },
   "secrets": {
     "anthropic_api_key": "Anthropic (Claude)",
     "nvidia_api_key": "NVIDIA (text and embeddings)",
     "nvidia_media_api_key": "NVIDIA (image and video, optional)",
     "openai_api_key": "OpenAI",
-    "gemini_api_key": "Google Gemini"
+    "gemini_api_key": "Google Gemini",
+    "mad_server_token": "Employee token"
+  },
+  "remote": {
+    "off": "On this computer",
+    "connecting": "Connecting to the server…",
+    "connected": "MAD server",
+    "offline": "Server offline",
+    "unauthorized": "Token rejected",
+    "noToken": "Token missing",
+    "badUrl": "Invalid address"
   },
   "autonomy": {
     "advisor": "Advisor",
@@ -186,6 +204,7 @@
   "mad": {
     "newGoal": "+ New goal",
     "knowledge": "Knowledge base",
+    "localPool": "Local pool",
     "agents": "Agents",
     "history": "History",
     "noHistory": "Goals will show up here.",
@@ -250,7 +269,9 @@
     "budgetBody": "It has spent {spent} of {budget}. Raise the limit to {proposed} and continue?",
     "deny": "Stop here",
     "allowBudget": "Raise and continue",
-    "allowDaily": "Continue today"
+    "allowDaily": "Continue today",
+    "tokensBody": "It has used {spent} of {budget} tokens. Raise the limit to {proposed} tokens and continue?",
+    "tokensDailyBody": "You have used {spent} of {budget} tokens today. Continue with this goal for today?"
   },
   "question": { "title": "{agent} asks you", "placeholder": "Your answer", "send": "Reply" },
   "audit": {
@@ -266,7 +287,8 @@
       "model": "Model",
       "approval": "Approval",
       "artifact": "Artifact",
-      "knowledge": "Knowledge"
+      "knowledge": "Knowledge",
+      "guard": "Safety Guard"
     }
   },
   "agentsView": {

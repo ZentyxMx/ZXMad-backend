@@ -10,6 +10,7 @@ import {
   GOAL_STATES,
   KB_PHASES,
   LOG_KINDS,
+  REMOTE_STATES,
   TASK_KINDS,
   TASK_STATES,
   type AgentInfo,
@@ -26,12 +27,14 @@ import {
   type LogLine,
   type MadEvent,
   type QuestionView,
+  type RemoteStatus,
   type Task,
   type Verification,
 } from './types';
 
 const AUTONOMIES: readonly Autonomy[] = ['advisor', 'assistant', 'autonomous'];
 const LOCALES: readonly Locale[] = ['es', 'en'];
+const TASK_PROVIDERS = [...PROVIDERS, 'local'] as const;
 
 function nullable<T>(v: unknown, parse: (x: unknown) => T | null): T | null | undefined {
   if (v === null || v === undefined) return null;
@@ -87,7 +90,7 @@ export function parseTask(v: unknown): Task | null {
   const state = oneOf(v.state, TASK_STATES);
   const dependsOn = strings(v.dependsOn, 100);
   if (id === null || agent === null || title === null || kind === null || state === null || dependsOn === null) return null;
-  const provider = nullable(v.provider, (x) => oneOf(x, PROVIDERS));
+  const provider = nullable(v.provider, (x) => oneOf(x, TASK_PROVIDERS));
   const nullableStr = (x: unknown, max: number) => nullable(x, (y) => str(y, max)) ?? null;
   return {
     id,
@@ -229,17 +232,33 @@ export function parseApproval(v: unknown): ApprovalView | null {
   if (!isObj(v)) return null;
   const id = str(v.id, 100);
   const goalId = str(v.goalId, 64);
-  if (id === null || goalId === null || v.kind !== 'budget') return null;
-  return {
+  if (id === null || goalId === null) return null;
+  const base = {
     id,
     goalId,
     taskId: nullable(v.taskId, (x) => str(x, 64)) ?? null,
-    kind: 'budget',
-    spentUsd: num(v.spentUsd) ?? 0,
-    budgetUsd: num(v.budgetUsd) ?? 0,
-    proposedUsd: num(v.proposedUsd) ?? 0,
     daily: bool(v.daily) ?? false,
     createdAt: num(v.createdAt) ?? 0,
+  };
+  if (v.kind === 'budget') {
+    return { ...base, kind: 'budget', spentUsd: num(v.spentUsd) ?? 0, budgetUsd: num(v.budgetUsd) ?? 0, proposedUsd: num(v.proposedUsd) ?? 0 };
+  }
+  if (v.kind === 'tokens') {
+    const proposedTokens = num(v.proposedTokens);
+    if (proposedTokens === null) return null;
+    return { ...base, kind: 'tokens', spentTokens: num(v.spentTokens) ?? 0, budgetTokens: num(v.budgetTokens) ?? 0, proposedTokens };
+  }
+  return null;
+}
+
+export function parseRemoteStatus(v: unknown): RemoteStatus | null {
+  if (!isObj(v)) return null;
+  const state = oneOf(v.state, REMOTE_STATES);
+  if (state === null) return null;
+  return {
+    state,
+    url: nullable(v.url, (x) => str(x, 500)) ?? null,
+    who: nullable(v.who, (x) => str(x, 200)) ?? null,
   };
 }
 
@@ -417,6 +436,10 @@ export function parseMadEvent(v: unknown): MadEvent | null {
     }
     case 'goalDeleted':
       return goalId === null ? null : { type: 'goalDeleted', goalId };
+    case 'remote': {
+      const status = parseRemoteStatus(v);
+      return status && { type: 'remote', ...status };
+    }
     default:
       return null;
   }

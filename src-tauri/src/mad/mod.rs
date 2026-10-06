@@ -19,7 +19,8 @@ pub mod plan;
 mod policy;
 mod prompts;
 pub mod rag;
+pub mod remote;
 mod settings;
 mod store;
 
-pub use settings::MadSettings;
+pub use settings::{MadSettings, ServerSettings};

@@ -56,5 +56,6 @@ export const tauriMad: MadService = {
   kbReindex: () => invoke('kb_reindex'),
   kbSearch: (query, k) => invoke('kb_search', { query, k }),
   kbRemove: (id) => invoke('kb_remove', { id }),
+  remoteStatus: () => invoke('mad_remote_status'),
   subscribe: (handler) => listen<unknown>('madi:mad', (e) => handler(e.payload)),
 };

@@ -1,0 +1,1204 @@
+{
+ "goal": {
+  "id": "g-5a48a11f45d4",
+  "title": "¿Cómo aprueba permisos MADI?",
+  "text": "¿Cómo aprueba permisos MADI?",
+  "attachments": [],
+  "projectRoot": null,
+  "autonomy": "assistant",
+  "budgetUsd": 0.0,
+  "allowOverDaily": false,
+  "locale": "es",
+  "state": "done",
+  "createdAt": 1791306290994,
+  "updatedAt": 1791306291142,
+  "planSummary": "Buscar en paralelo y combinar",
+  "tasks": [
+   {
+    "id": "r1",
+    "agent": "retriever",
+    "title": "Aprobaciones",
+    "instructions": "Busca cómo se aprueban permisos",
+    "dependsOn": [],
+    "kind": "planned",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-work",
+    "startedAt": 1791306291066,
+    "endedAt": 1791306291088,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "- Hallazgo [S1]",
+    "error": null,
+    "artifacts": [],
+    "evidence": [
+     "S1"
+    ],
+    "log": [
+     {
+      "at": 1791306291068,
+      "kind": "info",
+      "text": "start: retriever · mad-work"
+     },
+     {
+      "at": 1791306291072,
+      "kind": "tool",
+      "text": "kb_search \"aprobaciones permisos\""
+     },
+     {
+      "at": 1791306291088,
+      "kind": "info",
+      "text": "done"
+     }
+    ]
+   },
+   {
+    "id": "r2",
+    "agent": "retriever",
+    "title": "Respuesta tardía",
+    "instructions": "Qué pasa si nadie responde",
+    "dependsOn": [],
+    "kind": "planned",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-work",
+    "startedAt": 1791306291069,
+    "endedAt": 1791306291096,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "- Hallazgo [S1]",
+    "error": null,
+    "artifacts": [],
+    "evidence": [
+     "S1"
+    ],
+    "log": [
+     {
+      "at": 1791306291072,
+      "kind": "info",
+      "text": "start: retriever · mad-work"
+     },
+     {
+      "at": 1791306291078,
+      "kind": "tool",
+      "text": "kb_search \"aprobaciones permisos\""
+     },
+     {
+      "at": 1791306291096,
+      "kind": "info",
+      "text": "done"
+     }
+    ]
+   },
+   {
+    "id": "a1",
+    "agent": "analyst",
+    "title": "Combinar",
+    "instructions": "Combina",
+    "dependsOn": [
+     "r1",
+     "r2"
+    ],
+    "kind": "planned",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "startedAt": 1791306291103,
+    "endedAt": 1791306291112,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "Análisis combinado [S1].",
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": [
+     {
+      "at": 1791306291106,
+      "kind": "info",
+      "text": "start: analyst · mad-plan"
+     },
+     {
+      "at": 1791306291112,
+      "kind": "info",
+      "text": "done"
+     }
+    ]
+   },
+   {
+    "id": "synthesis",
+    "agent": "mad",
+    "title": "Respuesta final",
+    "instructions": "",
+    "dependsOn": [
+     "r1",
+     "r2",
+     "a1"
+    ],
+    "kind": "synthesis",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "startedAt": 1791306291122,
+    "endedAt": 1791306291128,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 200,
+     "outputTokens": 40,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "MADI aprueba permisos con Permitir o Denegar [S1].",
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": []
+   },
+   {
+    "id": "verification",
+    "agent": "verifier",
+    "title": "Verificar contra la evidencia",
+    "instructions": "",
+    "dependsOn": [],
+    "kind": "verification",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "startedAt": 1791306291137,
+    "endedAt": 1791306291142,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 100,
+     "outputTokens": 20,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "Respaldado.",
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": [
+     {
+      "at": 1791306291142,
+      "kind": "info",
+      "text": "supported=1 unsupported=0 contradicted=0"
+     }
+    ]
+   }
+  ],
+  "answer": "MADI aprueba permisos con Permitir o Denegar [S1].",
+  "verification": {
+   "supported": 1,
+   "unsupported": 0,
+   "contradicted": 0,
+   "claims": [
+    {
+     "claim": "MADI aprueba permisos",
+     "status": "supported",
+     "sources": [
+      "S1"
+     ],
+     "note": ""
+    }
+   ],
+   "summary": "Respaldado."
+  },
+  "evidence": [
+   {
+    "id": "S1",
+    "collection": "dept-d-1855131892",
+    "collectionName": "Demo",
+    "source": "aprobaciones.md",
+    "startLine": 2,
+    "endLine": 4,
+    "heading": "Aprobaciones en MADI",
+    "excerpt": "MADI aprueba permisos con una tarjeta: Denegar (N), Permitir (Y) o Siempre.\nSi nadie responde a tiempo, el hook no decide y Claude Code pregunta en la terminal.",
+    "taskId": "r1",
+    "root": ""
+   }
+  ],
+  "artifacts": [
+   {
+    "id": "a-ff439b7bdfb54b499ffb91a5ae4521f2",
+    "taskId": "synthesis",
+    "name": "respuesta-c-mo-aprueba-permisos-madi.md",
+    "kind": "markdown",
+    "size": 50,
+    "path": "g-5a48a11f45d4/respuesta-c-mo-aprueba-permisos-madi.md",
+    "createdAt": 1791306291133
+   }
+  ],
+  "spentUsd": 0.0,
+  "usage": {
+   "inputTokens": 550,
+   "outputTokens": 110,
+   "cacheReadTokens": 0,
+   "cacheWriteTokens": 0
+  },
+  "error": null
+ },
+ "goals": [
+  {
+   "id": "g-5a48a11f45d4",
+   "title": "¿Cómo aprueba permisos MADI?",
+   "state": "done",
+   "autonomy": "assistant",
+   "createdAt": 1791306290994,
+   "updatedAt": 1791306291142,
+   "spentUsd": 0.0,
+   "budgetUsd": 0.0,
+   "tasks": 3,
+   "done": 3,
+   "failed": 0,
+   "error": null
+  }
+ ],
+ "agents": [
+  {
+   "id": "mad",
+   "description": "Plans the goal as a task graph, runs the specialists in parallel, retries failures and writes the final cited answer.",
+   "color": "#ff6b8b",
+   "purpose": "plan",
+   "tools": [],
+   "plannable": false,
+   "available": true
+  },
+  {
+   "id": "verifier",
+   "description": "Checks every claim of the final answer against the retrieved evidence.",
+   "color": "#f5b942",
+   "purpose": "plan",
+   "tools": [],
+   "plannable": false,
+   "available": true
+  },
+  {
+   "id": "retriever",
+   "description": "Finds evidence for ONE focused sub-question in the department's knowledge base with several hybrid searches; returns cited findings and gaps. Use one retriever per sub-question so they run in parallel.",
+   "color": "#4f8cff",
+   "purpose": "work",
+   "tools": [
+    "kb_search"
+   ],
+   "plannable": true,
+   "available": true
+  },
+  {
+   "id": "research",
+   "description": "Investigates a broader question across the knowledge base, combining several searches and asking the user when a requirement is ambiguous. Returns cited findings.",
+   "color": "#34b3e4",
+   "purpose": "work",
+   "tools": [
+    "kb_search",
+    "ask_user"
+   ],
+   "plannable": true,
+   "available": true
+  },
+  {
+   "id": "analyst",
+   "description": "Reasons over the results of earlier tasks: compares, decides, designs, estimates risks, proposes steps. Use it to combine parallel findings (fan-in) when no document is needed.",
+   "color": "#9b6dff",
+   "purpose": "plan",
+   "tools": [
+    "kb_search",
+    "ask_user"
+   ],
+   "plannable": true,
+   "available": true
+  },
+  {
+   "id": "docs",
+   "description": "Writes a complete Markdown document (guide, report, policy draft, summary) grounded in earlier results; it is saved as a file. Use it only when the user wants a document.",
+   "color": "#2fbf71",
+   "purpose": "plan",
+   "tools": [
+    "kb_search"
+   ],
+   "plannable": true,
+   "available": true
+  },
+  {
+   "id": "code",
+   "description": "Writes code (functions, scripts, patches, tests) as a file grounded in earlier results and the knowledge base. It does not run or apply code yet. Use it when the user wants code.",
+   "color": "#f2994a",
+   "purpose": "code",
+   "tools": [
+    "kb_search"
+   ],
+   "plannable": true,
+   "available": true
+  },
+  {
+   "id": "image",
+   "description": "Generates and edits images.",
+   "color": "#eb5a9a",
+   "purpose": "work",
+   "tools": [],
+   "plannable": false,
+   "available": false
+  },
+  {
+   "id": "video",
+   "description": "Generates short videos.",
+   "color": "#c86bfa",
+   "purpose": "work",
+   "tools": [],
+   "plannable": false,
+   "available": false
+  },
+  {
+   "id": "mcp",
+   "description": "Uses tools of connected MCP servers.",
+   "color": "#2bb3a3",
+   "purpose": "work",
+   "tools": [],
+   "plannable": false,
+   "available": false
+  },
+  {
+   "id": "remote",
+   "description": "Delegates to external agents over A2A.",
+   "color": "#7a8aa0",
+   "purpose": "work",
+   "tools": [],
+   "plannable": false,
+   "available": false
+  },
+  {
+   "id": "scrum",
+   "description": "Works with the project's backlog.",
+   "color": "#e0b03c",
+   "purpose": "work",
+   "tools": [],
+   "plannable": false,
+   "available": false
+  },
+  {
+   "id": "ops",
+   "description": "Reads CI/CD and integrations status.",
+   "color": "#5aa0eb",
+   "purpose": "work",
+   "tools": [],
+   "plannable": false,
+   "available": false
+  }
+ ],
+ "audit": [
+  {
+   "at": 1791306290998,
+   "kind": "goal",
+   "taskId": null,
+   "detail": "submitted autonomy=advisor"
+  },
+  {
+   "at": 1791306291002,
+   "kind": "guard",
+   "taskId": null,
+   "detail": "input: ok"
+  },
+  {
+   "at": 1791306291009,
+   "kind": "model",
+   "taskId": null,
+   "detail": "mad-plan in=100 out=20"
+  },
+  {
+   "at": 1791306291013,
+   "kind": "plan",
+   "taskId": null,
+   "detail": "3 tasks: r1=retriever, r2=retriever, a1=analyst"
+  },
+  {
+   "at": 1791306291059,
+   "kind": "approval",
+   "taskId": null,
+   "detail": "plan approved by the user"
+  },
+  {
+   "at": 1791306291066,
+   "kind": "task",
+   "taskId": "r1",
+   "detail": "start agent=retriever"
+  },
+  {
+   "at": 1791306291069,
+   "kind": "task",
+   "taskId": "r2",
+   "detail": "start agent=retriever"
+  },
+  {
+   "at": 1791306291073,
+   "kind": "tool",
+   "taskId": "r1",
+   "detail": "kb_search \"aprobaciones permisos\""
+  },
+  {
+   "at": 1791306291076,
+   "kind": "knowledge",
+   "taskId": "r1",
+   "detail": "1 new excerpts"
+  },
+  {
+   "at": 1791306291078,
+   "kind": "tool",
+   "taskId": "r2",
+   "detail": "kb_search \"aprobaciones permisos\""
+  },
+  {
+   "at": 1791306291085,
+   "kind": "model",
+   "taskId": "r1",
+   "detail": "mad-work in=50 out=10"
+  },
+  {
+   "at": 1791306291088,
+   "kind": "task",
+   "taskId": "r1",
+   "detail": "done"
+  },
+  {
+   "at": 1791306291094,
+   "kind": "model",
+   "taskId": "r2",
+   "detail": "mad-work in=50 out=10"
+  },
+  {
+   "at": 1791306291096,
+   "kind": "task",
+   "taskId": "r2",
+   "detail": "done"
+  },
+  {
+   "at": 1791306291103,
+   "kind": "task",
+   "taskId": "a1",
+   "detail": "start agent=analyst"
+  },
+  {
+   "at": 1791306291109,
+   "kind": "model",
+   "taskId": "a1",
+   "detail": "mad-plan in=50 out=10"
+  },
+  {
+   "at": 1791306291113,
+   "kind": "task",
+   "taskId": "a1",
+   "detail": "done"
+  },
+  {
+   "at": 1791306291126,
+   "kind": "model",
+   "taskId": "synthesis",
+   "detail": "mad-plan in=200 out=40"
+  },
+  {
+   "at": 1791306291129,
+   "kind": "guard",
+   "taskId": null,
+   "detail": "answer: ok"
+  },
+  {
+   "at": 1791306291140,
+   "kind": "model",
+   "taskId": "verification",
+   "detail": "mad-plan in=100 out=20"
+  },
+  {
+   "at": 1791306291145,
+   "kind": "goal",
+   "taskId": null,
+   "detail": "done; evidence=1 cited=1"
+  }
+ ],
+ "kb": [
+  {
+   "id": "dept-d-1855131892",
+   "name": "Demo",
+   "kind": "project",
+   "root": "",
+   "files": 1,
+   "chunks": 1,
+   "semantic": false,
+   "embedModel": null,
+   "updatedAt": 1791306255481,
+   "skipped": 0,
+   "truncated": false,
+   "progress": null
+  }
+ ],
+ "hits": [
+  {
+   "collection": "dept-d-1855131892",
+   "collectionName": "Demo",
+   "chunk": {
+    "source": "aprobaciones.md",
+    "startLine": 2,
+    "endLine": 4,
+    "heading": "Aprobaciones en MADI",
+    "text": "MADI aprueba permisos con una tarjeta: Denegar (N), Permitir (Y) o Siempre.\nSi nadie responde a tiempo, el hook no decide y Claude Code pregunta en la terminal."
+   },
+   "score": 0.5,
+   "lexical": true,
+   "semantic": false
+  }
+ ],
+ "events": [
+  {
+   "type": "goal",
+   "goal": {
+    "id": "g-5a48a11f45d4",
+    "title": "¿Cómo aprueba permisos MADI?",
+    "state": "running",
+    "autonomy": "assistant",
+    "createdAt": 1791306290994,
+    "updatedAt": 1791306291062,
+    "spentUsd": 0.0,
+    "budgetUsd": 0.0,
+    "tasks": 3,
+    "done": 0,
+    "failed": 0,
+    "error": null
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5a48a11f45d4",
+   "task": {
+    "id": "r1",
+    "agent": "retriever",
+    "title": "Aprobaciones",
+    "instructions": "Busca cómo se aprueban permisos",
+    "dependsOn": [],
+    "kind": "planned",
+    "state": "running",
+    "attempts": 1,
+    "provider": null,
+    "model": null,
+    "startedAt": 1791306291066,
+    "endedAt": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": null,
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": []
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5a48a11f45d4",
+   "taskId": "r1",
+   "line": {
+    "at": 1791306291068,
+    "kind": "info",
+    "text": "start: retriever · mad-work"
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5a48a11f45d4",
+   "task": {
+    "id": "r2",
+    "agent": "retriever",
+    "title": "Respuesta tardía",
+    "instructions": "Qué pasa si nadie responde",
+    "dependsOn": [],
+    "kind": "planned",
+    "state": "running",
+    "attempts": 1,
+    "provider": null,
+    "model": null,
+    "startedAt": 1791306291069,
+    "endedAt": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": null,
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": []
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5a48a11f45d4",
+   "taskId": "r2",
+   "line": {
+    "at": 1791306291072,
+    "kind": "info",
+    "text": "start: retriever · mad-work"
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5a48a11f45d4",
+   "taskId": "r1",
+   "line": {
+    "at": 1791306291072,
+    "kind": "tool",
+    "text": "kb_search \"aprobaciones permisos\""
+   }
+  },
+  {
+   "type": "evidence",
+   "goalId": "g-5a48a11f45d4",
+   "items": [
+    {
+     "id": "S1",
+     "collection": "dept-d-1855131892",
+     "collectionName": "Demo",
+     "source": "aprobaciones.md",
+     "startLine": 2,
+     "endLine": 4,
+     "heading": "Aprobaciones en MADI",
+     "excerpt": "MADI aprueba permisos con una tarjeta: Denegar (N), Permitir (Y) o Siempre.\nSi nadie responde a tiempo, el hook no decide y Claude Code pregunta en la terminal.",
+     "taskId": "r1",
+     "root": ""
+    }
+   ]
+  },
+  {
+   "type": "log",
+   "goalId": "g-5a48a11f45d4",
+   "taskId": "r2",
+   "line": {
+    "at": 1791306291078,
+    "kind": "tool",
+    "text": "kb_search \"aprobaciones permisos\""
+   }
+  },
+  {
+   "type": "cost",
+   "goalId": "g-5a48a11f45d4",
+   "spentUsd": 0.0,
+   "budgetUsd": 0.0,
+   "daySpentUsd": 0.0,
+   "dayBudgetUsd": 0.0,
+   "usage": {
+    "inputTokens": 150,
+    "outputTokens": 30,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5a48a11f45d4",
+   "taskId": "r1",
+   "line": {
+    "at": 1791306291088,
+    "kind": "info",
+    "text": "done"
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5a48a11f45d4",
+   "task": {
+    "id": "r1",
+    "agent": "retriever",
+    "title": "Aprobaciones",
+    "instructions": "Busca cómo se aprueban permisos",
+    "dependsOn": [],
+    "kind": "planned",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-work",
+    "startedAt": 1791306291066,
+    "endedAt": 1791306291088,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "- Hallazgo [S1]",
+    "error": null,
+    "artifacts": [],
+    "evidence": [
+     "S1"
+    ],
+    "log": []
+   }
+  },
+  {
+   "type": "cost",
+   "goalId": "g-5a48a11f45d4",
+   "spentUsd": 0.0,
+   "budgetUsd": 0.0,
+   "daySpentUsd": 0.0,
+   "dayBudgetUsd": 0.0,
+   "usage": {
+    "inputTokens": 200,
+    "outputTokens": 40,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5a48a11f45d4",
+   "taskId": "r2",
+   "line": {
+    "at": 1791306291096,
+    "kind": "info",
+    "text": "done"
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5a48a11f45d4",
+   "task": {
+    "id": "r2",
+    "agent": "retriever",
+    "title": "Respuesta tardía",
+    "instructions": "Qué pasa si nadie responde",
+    "dependsOn": [],
+    "kind": "planned",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-work",
+    "startedAt": 1791306291069,
+    "endedAt": 1791306291096,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "- Hallazgo [S1]",
+    "error": null,
+    "artifacts": [],
+    "evidence": [
+     "S1"
+    ],
+    "log": []
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5a48a11f45d4",
+   "task": {
+    "id": "a1",
+    "agent": "analyst",
+    "title": "Combinar",
+    "instructions": "Combina",
+    "dependsOn": [
+     "r1",
+     "r2"
+    ],
+    "kind": "planned",
+    "state": "running",
+    "attempts": 1,
+    "provider": null,
+    "model": null,
+    "startedAt": 1791306291103,
+    "endedAt": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": null,
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": []
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5a48a11f45d4",
+   "taskId": "a1",
+   "line": {
+    "at": 1791306291106,
+    "kind": "info",
+    "text": "start: analyst · mad-plan"
+   }
+  },
+  {
+   "type": "cost",
+   "goalId": "g-5a48a11f45d4",
+   "spentUsd": 0.0,
+   "budgetUsd": 0.0,
+   "daySpentUsd": 0.0,
+   "dayBudgetUsd": 0.0,
+   "usage": {
+    "inputTokens": 250,
+    "outputTokens": 50,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5a48a11f45d4",
+   "taskId": "a1",
+   "line": {
+    "at": 1791306291112,
+    "kind": "info",
+    "text": "done"
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5a48a11f45d4",
+   "task": {
+    "id": "a1",
+    "agent": "analyst",
+    "title": "Combinar",
+    "instructions": "Combina",
+    "dependsOn": [
+     "r1",
+     "r2"
+    ],
+    "kind": "planned",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "startedAt": 1791306291103,
+    "endedAt": 1791306291112,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "Análisis combinado [S1].",
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": []
+   }
+  },
+  {
+   "type": "goal",
+   "goal": {
+    "id": "g-5a48a11f45d4",
+    "title": "¿Cómo aprueba permisos MADI?",
+    "state": "synthesizing",
+    "autonomy": "assistant",
+    "createdAt": 1791306290994,
+    "updatedAt": 1791306291119,
+    "spentUsd": 0.0,
+    "budgetUsd": 0.0,
+    "tasks": 3,
+    "done": 3,
+    "failed": 0,
+    "error": null
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5a48a11f45d4",
+   "task": {
+    "id": "synthesis",
+    "agent": "mad",
+    "title": "Respuesta final",
+    "instructions": "",
+    "dependsOn": [
+     "r1",
+     "r2",
+     "a1"
+    ],
+    "kind": "synthesis",
+    "state": "running",
+    "attempts": 1,
+    "provider": null,
+    "model": null,
+    "startedAt": 1791306291122,
+    "endedAt": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": null,
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": []
+   }
+  },
+  {
+   "type": "answerDelta",
+   "goalId": "g-5a48a11f45d4",
+   "text": "MADI aprue"
+  },
+  {
+   "type": "answerDelta",
+   "goalId": "g-5a48a11f45d4",
+   "text": "ba permiso"
+  },
+  {
+   "type": "answerDelta",
+   "goalId": "g-5a48a11f45d4",
+   "text": "s con Perm"
+  },
+  {
+   "type": "answerDelta",
+   "goalId": "g-5a48a11f45d4",
+   "text": "itir o Den"
+  },
+  {
+   "type": "answerDelta",
+   "goalId": "g-5a48a11f45d4",
+   "text": "egar [S1]."
+  },
+  {
+   "type": "cost",
+   "goalId": "g-5a48a11f45d4",
+   "spentUsd": 0.0,
+   "budgetUsd": 0.0,
+   "daySpentUsd": 0.0,
+   "dayBudgetUsd": 0.0,
+   "usage": {
+    "inputTokens": 450,
+    "outputTokens": 90,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5a48a11f45d4",
+   "task": {
+    "id": "synthesis",
+    "agent": "mad",
+    "title": "Respuesta final",
+    "instructions": "",
+    "dependsOn": [
+     "r1",
+     "r2",
+     "a1"
+    ],
+    "kind": "synthesis",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "startedAt": 1791306291122,
+    "endedAt": 1791306291128,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 200,
+     "outputTokens": 40,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "MADI aprueba permisos con Permitir o Denegar [S1].",
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": []
+   }
+  },
+  {
+   "type": "artifact",
+   "goalId": "g-5a48a11f45d4",
+   "artifact": {
+    "id": "a-ff439b7bdfb54b499ffb91a5ae4521f2",
+    "taskId": "synthesis",
+    "name": "respuesta-c-mo-aprueba-permisos-madi.md",
+    "kind": "markdown",
+    "size": 50,
+    "path": "g-5a48a11f45d4/respuesta-c-mo-aprueba-permisos-madi.md",
+    "createdAt": 1791306291133
+   }
+  },
+  {
+   "type": "goal",
+   "goal": {
+    "id": "g-5a48a11f45d4",
+    "title": "¿Cómo aprueba permisos MADI?",
+    "state": "verifying",
+    "autonomy": "assistant",
+    "createdAt": 1791306290994,
+    "updatedAt": 1791306291134,
+    "spentUsd": 0.0,
+    "budgetUsd": 0.0,
+    "tasks": 3,
+    "done": 3,
+    "failed": 0,
+    "error": null
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5a48a11f45d4",
+   "task": {
+    "id": "verification",
+    "agent": "verifier",
+    "title": "Verificar contra la evidencia",
+    "instructions": "",
+    "dependsOn": [],
+    "kind": "verification",
+    "state": "running",
+    "attempts": 1,
+    "provider": null,
+    "model": null,
+    "startedAt": 1791306291137,
+    "endedAt": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": null,
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": []
+   }
+  },
+  {
+   "type": "cost",
+   "goalId": "g-5a48a11f45d4",
+   "spentUsd": 0.0,
+   "budgetUsd": 0.0,
+   "daySpentUsd": 0.0,
+   "dayBudgetUsd": 0.0,
+   "usage": {
+    "inputTokens": 550,
+    "outputTokens": 110,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5a48a11f45d4",
+   "taskId": "verification",
+   "line": {
+    "at": 1791306291142,
+    "kind": "info",
+    "text": "supported=1 unsupported=0 contradicted=0"
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5a48a11f45d4",
+   "task": {
+    "id": "verification",
+    "agent": "verifier",
+    "title": "Verificar contra la evidencia",
+    "instructions": "",
+    "dependsOn": [],
+    "kind": "verification",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "startedAt": 1791306291137,
+    "endedAt": 1791306291142,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 100,
+     "outputTokens": 20,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "Respaldado.",
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": []
+   }
+  },
+  {
+   "type": "goal",
+   "goal": {
+    "id": "g-5a48a11f45d4",
+    "title": "¿Cómo aprueba permisos MADI?",
+    "state": "done",
+    "autonomy": "assistant",
+    "createdAt": 1791306290994,
+    "updatedAt": 1791306291142,
+    "spentUsd": 0.0,
+    "budgetUsd": 0.0,
+    "tasks": 3,
+    "done": 3,
+    "failed": 0,
+    "error": null
+   }
+  },
+  {
+   "type": "done",
+   "goalId": "g-5a48a11f45d4",
+   "state": "done",
+   "answer": "MADI aprueba permisos con Permitir o Denegar [S1].",
+   "verification": {
+    "supported": 1,
+    "unsupported": 0,
+    "contradicted": 0,
+    "claims": [
+     {
+      "claim": "MADI aprueba permisos",
+      "status": "supported",
+      "sources": [
+       "S1"
+      ],
+      "note": ""
+     }
+    ],
+    "summary": "Respaldado."
+   },
+   "error": null
+  }
+ ],
+ "tokensApproval": {
+  "id": "ap-0",
+  "goalId": "g-5a48a11f45d4",
+  "taskId": null,
+  "createdAt": 1,
+  "kind": "tokens",
+  "spentTokens": 210,
+  "budgetTokens": 200,
+  "proposedTokens": 50210,
+  "daily": false
+ }
+}

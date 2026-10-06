@@ -13,6 +13,7 @@ import {
   parseList,
   parseMadEvent,
   parseQuestion,
+  parseRemoteStatus,
 } from '../model/parse';
 import { applyMadEvent, emptyMadState, loadGoal, runningTasks, type MadState } from '../model/reducer';
 import {
@@ -26,6 +27,7 @@ import {
   type GoalSummary,
   type Hit,
   type QuestionView,
+  type RemoteStatus,
   type Task,
 } from '../model/types';
 
@@ -94,6 +96,15 @@ export class MadViewModel {
     return runningTasks(this.state);
   }
 
+  get remote(): RemoteStatus {
+    return this.state.remote;
+  }
+
+  /** MAD runs on the organization's server (even while reconnecting). */
+  get onServer(): boolean {
+    return this.state.remote.state !== 'off';
+  }
+
   get approvals(): ApprovalView[] {
     return this.state.approvals;
   }
@@ -123,6 +134,25 @@ export class MadViewModel {
 
   async init(): Promise<void> {
     this.#unsubscribe = await this.#service.subscribe((raw) => this.handle(raw));
+    const remote = parseRemoteStatus(await this.#service.remoteStatus().catch(() => null));
+    if (remote) this.state = applyMadEvent(this.state, { type: 'remote', ...remote });
+    await this.refresh();
+    const active = this.activeGoals[0];
+    if (active) await this.select(active.id);
+  }
+
+  /**
+   * Loads goals, pending prompts, agents and knowledge. With `reset`, drops what was shown
+   * first: MAD moved between this machine and the server, or the server stream reconnected
+   * and events may have been missed.
+   */
+  async refresh(reset = false): Promise<void> {
+    if (reset) {
+      this.state = { ...emptyMadState(), remote: this.state.remote };
+      this.audit = [];
+      this.preview = null;
+      this.kbResults = [];
+    }
     await this.#guard(async () => {
       const [goals, agents, pending, kb] = await Promise.all([
         this.#service.goals(),
@@ -139,8 +169,11 @@ export class MadViewModel {
       this.state = s;
       this.agents = parseList(agents, parseAgent);
     });
-    const active = this.activeGoals[0];
-    if (active) await this.select(active.id);
+    const selected = this.selectedGoalId;
+    if (reset && selected) {
+      if (this.state.goals.some((g) => g.id === selected)) await this.select(selected);
+      else if (this.view === 'goal') this.compose();
+    }
   }
 
   dispose(): void {
@@ -151,7 +184,11 @@ export class MadViewModel {
   handle(raw: unknown): void {
     const e = parseMadEvent(raw);
     if (!e) return;
+    const before = this.state.remote.state;
     this.state = applyMadEvent(this.state, e);
+    if (e.type === 'remote' && e.state !== before && (e.state === 'connected' || e.state === 'off')) {
+      void this.refresh(true);
+    }
     if (e.type === 'done') this.lastFinished = { id: e.goalId, ok: e.state === 'done', at: this.#now() };
     if (e.type === 'plan' && e.goalId === this.selectedGoalId && this.tab !== 'plan') this.tab = 'plan';
     if (e.type === 'done' && e.goalId === this.selectedGoalId && e.state === 'done') this.tab = 'answer';

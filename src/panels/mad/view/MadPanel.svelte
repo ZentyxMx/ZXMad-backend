@@ -16,6 +16,8 @@
 
   let { vm, roots, locale }: Props = $props();
 
+  const remoteTone: Record<string, string> = { connected: 'ok', connecting: 'info', offline: 'warn' };
+
   const tone: Record<string, string> = {
     done: 'ok',
     failed: 'error',
@@ -27,6 +29,12 @@
 
 <div class="mad">
   <aside>
+    {#if vm.onServer}
+      <div class="server" title={vm.remote.url ?? ''}>
+        <span class="badge {remoteTone[vm.remote.state] ?? 'error'}">{t(`remote.${vm.remote.state}`)}</span>
+        {#if vm.remote.who}<span class="muted small">{vm.remote.who}</span>{/if}
+      </div>
+    {/if}
     <button type="button" class="btn primary wide" onclick={() => vm.compose()}>{t('mad.newGoal')}</button>
     <nav>
       <button type="button" class:active={vm.view === 'knowledge'} onclick={() => (vm.view = 'knowledge')}>
@@ -77,6 +85,12 @@
 </div>
 
 <style>
+  .server {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.2rem 0.1rem 0.4rem;
+  }
   .mad {
     display: grid;
     grid-template-columns: 260px minmax(0, 1fr);

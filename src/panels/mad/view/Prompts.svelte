@@ -1,7 +1,7 @@
 <script lang="ts">
   // Approval and question cards. Text is rendered as plain text; buttons never take focus
   // automatically.
-  import { formatUsd } from '../../../lib/format';
+  import { formatInt, formatUsd } from '../../../lib/format';
   import { t } from '../../../lib/i18n.svelte';
   import type { Locale } from '../../../services/types';
   import type { ApprovalView, QuestionView } from '../model/types';
@@ -28,11 +28,19 @@
   <div class="card prompt warn" role="alert">
     <strong>{t(a.daily ? 'approval.dailyTitle' : 'approval.budgetTitle')}</strong>
     <p class="plain">
-      {t('approval.budgetBody', {
-        spent: formatUsd(a.spentUsd, locale),
-        budget: formatUsd(a.budgetUsd, locale),
-        proposed: formatUsd(a.proposedUsd, locale),
-      })}
+      {#if a.kind === 'tokens'}
+        {t(a.daily ? 'approval.tokensDailyBody' : 'approval.tokensBody', {
+          spent: formatInt(a.spentTokens, locale),
+          budget: formatInt(a.budgetTokens, locale),
+          proposed: formatInt(a.proposedTokens, locale),
+        })}
+      {:else}
+        {t('approval.budgetBody', {
+          spent: formatUsd(a.spentUsd, locale),
+          budget: formatUsd(a.budgetUsd, locale),
+          proposed: formatUsd(a.proposedUsd, locale),
+        })}
+      {/if}
     </p>
     <div class="row">
       <button type="button" class="btn" onclick={() => vm.approve(a.id, false)}>{t('approval.deny')}</button>

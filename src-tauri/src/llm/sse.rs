@@ -34,6 +34,11 @@ impl SseParser {
         out
     }
 
+    /// Bytes held for an event not finished yet, so callers can cap runaway streams.
+    pub fn pending_len(&self) -> usize {
+        self.buf.len() + self.data.iter().map(String::len).sum::<usize>()
+    }
+
     /// Flushes a trailing event when the stream ends without a blank line.
     pub fn finish(&mut self) -> Vec<SseEvent> {
         let mut out = Vec::new();

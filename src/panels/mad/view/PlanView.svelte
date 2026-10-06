@@ -68,7 +68,7 @@
               <span class="deps muted">← {task.dependsOn.join(', ')}</span>
             {/if}
             <span class="foot muted">
-              {#if task.provider}{PROVIDER_LABELS[task.provider]}{/if}
+              {#if task.provider}{task.provider === 'local' ? t('mad.localPool') : PROVIDER_LABELS[task.provider]}{/if}
               {#if duration(task, now) !== null}· {formatDuration(duration(task, now) ?? 0)}{/if}
               {#if task.costUsd > 0}· {formatUsd(task.costUsd, locale)}{/if}
               {#if task.evidence.length}· {t('mad.sourcesN', { n: task.evidence.length })}{/if}

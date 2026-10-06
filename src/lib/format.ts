@@ -11,6 +11,10 @@ export function formatUsd(value: number, locale: Locale): string {
   }).format(value);
 }
 
+export function formatInt(value: number, locale: Locale): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
+}
+
 export function formatTokens(usage: Usage): string {
   const n = usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
   if (n < 1000) return `${n}`;

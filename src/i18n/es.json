@@ -165,14 +165,32 @@
     "theme": "Tema",
     "themeSystem": "Según el sistema",
     "themeLight": "Claro",
-    "themeDark": "Oscuro"
+    "themeDark": "Oscuro",
+    "server": "Servidor MAD de la organización",
+    "serverHint": "Con el servidor activo, los objetivos se ejecutan en el servidor de tu organización (modelos locales con Safety Guard y la base de conocimiento de tu departamento) en vez de en este equipo. Tu token solo se guarda en el almacén seguro del sistema.",
+    "serverUrl": "Dirección del servidor",
+    "serverUrl_invalid": "La dirección no es válida (sin usuario, contraseña ni parámetros).",
+    "serverUrl_insecure": "Usa https://. Solo se permite http:// para un servidor en este mismo equipo.",
+    "pasteToken": "Pega tu token de empleado",
+    "serverEnabled": "Usar el servidor MAD",
+    "serverEnabledHint": "Desactívalo para volver a ejecutar MAD en este equipo con tus API keys."
   },
   "secrets": {
     "anthropic_api_key": "Anthropic (Claude)",
     "nvidia_api_key": "NVIDIA (texto y embeddings)",
     "nvidia_media_api_key": "NVIDIA (imagen y video, opcional)",
     "openai_api_key": "OpenAI",
-    "gemini_api_key": "Google Gemini"
+    "gemini_api_key": "Google Gemini",
+    "mad_server_token": "Token de empleado"
+  },
+  "remote": {
+    "off": "En este equipo",
+    "connecting": "Conectando al servidor…",
+    "connected": "Servidor MAD",
+    "offline": "Servidor sin conexión",
+    "unauthorized": "Token rechazado",
+    "noToken": "Falta el token",
+    "badUrl": "Dirección no válida"
   },
   "autonomy": {
     "advisor": "Consejero",
@@ -186,6 +204,7 @@
   "mad": {
     "newGoal": "+ Nuevo objetivo",
     "knowledge": "Base de conocimiento",
+    "localPool": "Pool local",
     "agents": "Agentes",
     "history": "Historial",
     "noHistory": "Los objetivos aparecerán aquí.",
@@ -250,7 +269,9 @@
     "budgetBody": "Lleva gastado {spent} de {budget}. ¿Subir el límite a {proposed} y continuar?",
     "deny": "Parar aquí",
     "allowBudget": "Subir y continuar",
-    "allowDaily": "Continuar hoy"
+    "allowDaily": "Continuar hoy",
+    "tokensBody": "Lleva {spent} tokens de {budget}. ¿Subir el límite a {proposed} tokens y continuar?",
+    "tokensDailyBody": "Hoy llevas {spent} tokens de {budget}. ¿Continuar con este objetivo por hoy?"
   },
   "question": { "title": "{agent} te pregunta", "placeholder": "Tu respuesta", "send": "Responder" },
   "audit": {
@@ -266,7 +287,8 @@
       "model": "Modelo",
       "approval": "Aprobación",
       "artifact": "Artefacto",
-      "knowledge": "Conocimiento"
+      "knowledge": "Conocimiento",
+      "guard": "Safety Guard"
     }
   },
   "agentsView": {

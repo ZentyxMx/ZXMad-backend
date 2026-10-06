@@ -43,6 +43,7 @@
     {/if}
     {#if vm.attachmentError}<p class="error">{t(`attachments.${vm.attachmentError}`)}</p>{/if}
     <div class="options">
+      {#if !vm.onServer}
       <label>
         {t('mad.project')}
         <select bind:value={vm.projectRoot}>
@@ -50,6 +51,7 @@
           {#each roots as r (r)}<option value={r}>{baseName(r)}</option>{/each}
         </select>
       </label>
+      {/if}
       <label>
         {t('settings.autonomy')}
         <select bind:value={vm.autonomy}>
@@ -57,10 +59,12 @@
           {#each ['advisor', 'assistant', 'autonomous'] as a (a)}<option value={a as Autonomy}>{t(`autonomy.${a}`)}</option>{/each}
         </select>
       </label>
+      {#if !vm.onServer}
       <label>
         {t('mad.budget')}
         <input type="number" min="0" step="0.5" placeholder={t('mad.budgetDefault')} bind:value={vm.budgetUsd} />
       </label>
+      {/if}
     </div>
     <div class="row">
       <input type="file" multiple hidden bind:this={fileInput} onchange={onFiles} />
