@@ -290,8 +290,17 @@ class Brain:
             "questions": [p.view for p in mine if p.view["id"].startswith("q-")],
         }
 
+    def _has_model(self, spec_id: str) -> bool:
+        s = spec(spec_id)
+        return s is not None and bool(self.router.chain(s.model_role))
+
     def agents(self) -> list[dict[str, Any]]:
-        return agent_infos()
+        """Agents without a configured model (e.g. `code` with `MAD_CODE=null`) show as
+        unavailable and are never offered to the planner."""
+        return [
+            {**a, "available": a["available"] and self._has_model(a["id"])} if a["plannable"] else a
+            for a in agent_infos()
+        ]
 
     # ---- commands -------------------------------------------------------------------------
 
@@ -525,7 +534,7 @@ class Brain:
         if not await self._ask_budget(run):
             await self._fail(run, "token budget reached before planning")
             return False
-        agents = [s.info() for s in SPECS]
+        agents = [s.info() for s in SPECS if self._has_model(s.id)]
         ids = [a["id"] for a in agents]
         system = planner_system(agents, self._knowledge_summary(g.department_id), self.s.max_tasks, g.locale)
         messages = [

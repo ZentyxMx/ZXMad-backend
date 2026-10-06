@@ -132,7 +132,8 @@ class OpenAICompat:
         body: dict[str, Any] = {
             "model": ep.model,
             "messages": messages,
-            "max_completion_tokens": max_tokens or ep.max_tokens,
+            # `max_tokens`: accepted by vLLM and by NVIDIA's API (which ignores the newer name).
+            "max_tokens": max_tokens or ep.max_tokens,
             "stream": on_text is not None,
         }
         if temperature is not None:
@@ -219,11 +220,13 @@ class OpenAICompat:
             on_text(rest)
         return Completion("".join(text).strip(), model, usage, "".join(reasoning), [], finish)
 
-    async def embed(self, ep: Endpoint, texts: list[str]) -> list[list[float]]:
+    async def embed(self, ep: Endpoint, texts: list[str], kind: str = "passage") -> list[list[float]]:
+        """`kind`: "passage" for indexed text, "query" for searches (asymmetric models)."""
+        body: dict[str, Any] = {"model": ep.model, "input": texts}
+        if ep.api == "nvidia":
+            body |= {"input_type": kind, "truncate": "END"}
         try:
-            r = await self.http.post(
-                f"{ep.url}/embeddings", json={"model": ep.model, "input": texts}, headers=self._headers(), timeout=120.0
-            )
+            r = await self.http.post(f"{ep.url}/embeddings", json=body, headers=self._headers(), timeout=120.0)
         except httpx.HTTPError as e:
             raise LlmError("unavailable", type(e).__name__) from e
         if r.status_code != 200:

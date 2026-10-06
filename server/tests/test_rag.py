@@ -5,7 +5,7 @@ from qdrant_client import AsyncQdrantClient
 from mad_api.rag import KnowledgeBase, sparse_vector
 
 
-async def fake_embed(texts: list[str]) -> list[list[float]]:
+async def fake_embed(texts: list[str], kind: str) -> list[list[float]]:
     out = []
     for t in texts:
         v = [0.0] * 16

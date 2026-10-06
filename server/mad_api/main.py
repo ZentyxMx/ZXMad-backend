@@ -84,12 +84,18 @@ def build_services(
     if settings.embed is not None:
         ep = settings.embed
 
-        async def embed(texts: list[str]) -> list[list[float]]:
-            return await llm.embed(ep, texts)
+        async def embed(texts: list[str], kind: str) -> list[list[float]]:
+            return await llm.embed(ep, texts, kind)
 
-    client = qdrant or AsyncQdrantClient(
-        url=settings.qdrant_url, api_key=settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None
-    )
+    if qdrant is not None:
+        client = qdrant
+    elif settings.qdrant_path:
+        client = AsyncQdrantClient(path=settings.qdrant_path)
+    else:
+        client = AsyncQdrantClient(
+            url=settings.qdrant_url,
+            api_key=settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None,
+        )
     kb = KnowledgeBase(client, settings.qdrant_collection, embed=embed)
     guard = SafetyGuard(llm, settings.guard, settings.guard_required)
     brain = Brain(
@@ -103,11 +109,15 @@ def create_app(services: Services | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        svc = services or build_services(get_settings(), Path("/data/artifacts"))
+        if services is None:
+            settings = get_settings()
+            svc = build_services(settings, Path(settings.artifacts_dir))
+        else:
+            svc = services
         svc.store.create_all()
         if svc.settings.embed is not None and svc.kb.dims is None:
             try:
-                svc.kb.dims = len((await svc.llm.embed(svc.settings.embed, ["dimension probe"]))[0])
+                svc.kb.dims = len((await svc.llm.embed(svc.settings.embed, ["dimension probe"], "query"))[0])
             except Exception:
                 log.warning("embedding model unavailable; knowledge base is lexical only")
                 svc.kb.embed = None
@@ -143,6 +153,19 @@ def create_app(services: Services | None = None) -> FastAPI:
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/v1/info")
+    async def info() -> dict[str, Any]:
+        """Public: lets clients (MADI) check compatibility before asking for a token."""
+        router = svc().router
+        return {
+            "name": "mad-api",
+            "version": app.version,
+            "api": 1,
+            "guard": svc().settings.guard_required,
+            "semantic": svc().kb.semantic,
+            "roles": [r for r in ("plan", "work", "code", "vision") if router.chain(r)],
+        }
 
     @app.get("/v1/me")
     async def me(emp: Employee = Depends(employee)) -> dict[str, Any]:

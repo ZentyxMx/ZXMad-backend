@@ -119,3 +119,16 @@ async def test_token_budget_pauses_and_asks(env):
             break
     assert approvals >= 1
     assert env.brain.goal(ana, gid).state == "done"
+
+
+async def test_code_agent_off_is_hidden_from_planner(env):
+    _, ana = await setup_people(env)
+    env.settings.code_enabled = False
+    code = next(a for a in env.brain.agents() if a["id"] == "code")
+    assert code["available"] is False
+    q = env.brain.bus.subscribe(ana.id)
+    await env.brain.submit(ana, "¿Cómo aprueba permisos MADI?", [], None, "es")
+    await wait_done(q)
+    planner = next(c for c in env.pool.calls if "planner of MAD" in c["messages"][0]["content"])
+    assert '"code"' not in planner["messages"][0]["content"]
+    assert '"retriever"' in planner["messages"][0]["content"]

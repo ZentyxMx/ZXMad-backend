@@ -44,7 +44,7 @@ async def test_chat_parses_text_reasoning_usage_and_sends_auth():
     assert out.usage.input_tokens == 11 and out.usage.output_tokens == 4
     assert seen["auth"] == "Bearer k"
     assert seen["body"]["chat_template_kwargs"] == {"enable_thinking": False}
-    assert seen["body"]["max_completion_tokens"] == 8192
+    assert seen["body"]["max_tokens"] == 8192
 
 
 async def test_chat_streams_and_maps_errors():
@@ -102,7 +102,7 @@ async def test_guard_fails_closed_and_checks_once_per_chunk():
     def handler(request):
         body = json.loads(request.content)
         calls.append(body)
-        assert body["temperature"] == 0 and body["max_completion_tokens"] == 100
+        assert body["temperature"] == 0 and body["max_tokens"] == 100
         assert [m["role"] for m in body["messages"]] == ["user"]
         return httpx.Response(200, json=chat_body('{"User Safety": "safe"}'))
 
@@ -147,3 +147,30 @@ async def test_router_health_fallback_and_cache():
     assert (await router.pick("work")).model == "work-model"
     with pytest.raises(RouterUnavailable):
         await router.pick("vision")
+
+
+NV = Endpoint(url="https://integrate.api.nvidia.com/v1", model="nvidia/x", api="nvidia")
+
+
+async def test_nvidia_dialect_for_guard_and_embeddings():
+    bodies = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if request.url.path.endswith("/embeddings"):
+            return httpx.Response(200, json={"data": [{"index": 0, "embedding": [0.1, 0.2]}]})
+        return httpx.Response(200, json=chat_body('{"User Safety": "safe", "Response Safety": "safe"}'))
+
+    llm = client(handler)
+    guard = SafetyGuard(llm, NV, required=True)
+    assert (await guard.check_input("hola")).safe
+    assert bodies[-1]["messages"] == [{"role": "user", "content": "hola"}]
+    assert (await guard.check_output("pregunta", "respuesta")).safe
+    assert [m["role"] for m in bodies[-1]["messages"]] == ["user", "assistant"]
+    assert "Output JSON" not in json.dumps(bodies[-1])
+
+    assert await llm.embed(NV, ["texto"], "query") == [[0.1, 0.2]]
+    assert bodies[-1]["input_type"] == "query" and bodies[-1]["truncate"] == "END"
+    await llm.embed(EP, ["texto"], "passage")
+    assert "input_type" not in bodies[-1]

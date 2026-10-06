@@ -9,16 +9,21 @@ from __future__ import annotations
 
 import os
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Endpoint(BaseModel):
-    """One model served by vLLM (OpenAI-compatible)."""
+    """One OpenAI-compatible model: a vLLM server of the pool, or NVIDIA's hosted API
+    (`api="nvidia"`, https://integrate.api.nvidia.com/v1) when there is no GPU server."""
 
     url: str  # base URL ending in /v1
-    model: str  # --served-model-name
+    model: str  # --served-model-name, or the catalog id on NVIDIA
+    # Request dialect. "nvidia": embeddings take `input_type`/`truncate`, and the hosted
+    # Safety Guard builds its own prompt template from plain user/assistant messages.
+    api: Literal["vllm", "nvidia"] = "vllm"
     # Nemotron-style reasoning switch (chat_template_kwargs.enable_thinking).
     thinking_switch: bool = False
     max_tokens: int = 8_192
@@ -29,14 +34,20 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://mad:mad@postgres:5432/mad"
     qdrant_url: str = "http://qdrant:6333"
+    # Embedded Qdrant on disk instead of a server (single process; for running on a PC).
+    qdrant_path: str | None = None
     qdrant_api_key: SecretStr | None = None
     qdrant_collection: str = "mad_chunks"
     vllm_api_key: SecretStr | None = None
+    artifacts_dir: str = "/data/artifacts"
 
     # The local model pool, one vLLM server per role.
     plan: Endpoint = Endpoint(url="http://vllm-plan:8000/v1", model="mad-plan", thinking_switch=True)
     work: Endpoint | None = None  # retrieval agents; defaults to `plan`
+    # The code agent only ever runs on this model (owner's decision, 2026-10-06);
+    # `MAD_CODE_ENABLED=false` turns the agent off, e.g. on NVIDIA's hosted API.
     code: Endpoint = Endpoint(url="http://vllm-code:8000/v1", model="mad-code")
+    code_enabled: bool = True
     vision: Endpoint | None = None
     guard: Endpoint = Endpoint(url="http://vllm-guard:8000/v1", model="mad-guard", max_tokens=100)
     embed: Endpoint | None = None  # dense vectors for Qdrant; sparse BM25 works without it

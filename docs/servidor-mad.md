@@ -72,7 +72,35 @@ MADI (escritorio)  ──https + Bearer token──►  mad-api (FastAPI, :8080)
 Los documentos de la base de conocimiento se suben con `POST /v1/kb/documents` (la UI de
 MADI todavía no tiene un botón para subirlos).
 
-## Probar sin GPU
+## Correr MAD en tu PC con la nube de NVIDIA (sin GPU ni Docker)
+
+Mientras no haya servidor GPU, `server/local.ps1` levanta la misma API en
+`http://127.0.0.1:8080` contra los modelos alojados de NVIDIA:
+
+| Rol | Modelo (catálogo NVIDIA, listado el 2026-10-06) |
+|---|---|
+| plan / síntesis / verificación | `nvidia/nemotron-3-super-120b-a12b` |
+| work (recuperadores) | `nvidia/nemotron-3.5-lightning-30b-a3b` |
+| Safety Guard (fail-closed) | `nvidia/llama-3.1-nemotron-safety-guard-8b-v3` |
+| embeddings | `nvidia/nemotron-3-embed-1b` |
+| code | **apagado** (`MAD_CODE_ENABLED=false`): por decisión solo corre en el modelo propio |
+
+```powershell
+cd server
+.\local.ps1 admin create-department "Mi equipo"         # una vez
+.\local.ps1 admin create-employee <department-id> "Tu nombre"   # guarda el token que imprime
+.\local.ps1                                              # pide la key nvapi- y arranca
+```
+
+Datos en `%LOCALAPPDATA%\MAD\server` (SQLite, Qdrant embebido, artefactos). La key solo vive en
+ese proceso. Los endpoints gratuitos de NVIDIA son de prueba según sus términos. Endpoints con
+`api="nvidia"`: embeddings con `input_type`/`truncate` y el guard alojado recibe turnos
+user/assistant (arma él su plantilla). Verificación en vivo pendiente con tu key:
+`$env:MAD_LIVE_NVIDIA_KEY = "<key>"; uv run pytest tests/test_live_nvidia.py -q -s`.
+
+El contrato para clientes (MADI) está en [api.md](api.md).
+
+## Probar sin GPU (pool simulado, sin gastar créditos)
 
 ```bash
 cd server

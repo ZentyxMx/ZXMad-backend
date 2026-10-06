@@ -34,7 +34,7 @@ class Router:
         chains: dict[str, list[Endpoint | None]] = {
             "plan": [s.plan],
             "work": [s.work, s.plan],
-            "code": [s.code],
+            "code": [s.code if s.code_enabled else None],
             "vision": [s.vision],
             "guard": [s.guard],
             "embed": [s.embed],

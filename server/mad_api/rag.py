@@ -23,7 +23,8 @@ SPARSE = "bm25"
 DENSE = "dense"
 PER_SOURCE = 40
 
-Embed = Callable[[list[str]], Awaitable[list[list[float]]]]
+# (texts, kind): kind is "passage" when indexing and "query" when searching.
+Embed = Callable[[list[str], str], Awaitable[list[list[float]]]]
 
 
 def sparse_vector(text: str, query: bool = False) -> models.SparseVector:
@@ -119,7 +120,7 @@ class KnowledgeBase:
         dense: list[list[float]] = []
         if self.semantic and self.embed is not None:
             for i in range(0, len(texts), 32):
-                dense.extend(await self.embed(texts[i : i + 32]))
+                dense.extend(await self.embed(texts[i : i + 32], "passage"))
         points = []
         for i, c in enumerate(chunks):
             vector: dict = {SPARSE: sparse_vector(texts[i])}
@@ -164,7 +165,7 @@ class KnowledgeBase:
         sparse_q = sparse_vector(query, query=True)
         prefetch = [models.Prefetch(query=sparse_q, using=SPARSE, limit=PER_SOURCE, filter=tenant)]
         if self.semantic and self.embed is not None:
-            dense_q = (await self.embed([query]))[0]
+            dense_q = (await self.embed([query], "query"))[0]
             prefetch.append(models.Prefetch(query=dense_q, using=DENSE, limit=PER_SOURCE, filter=tenant))
         result = await self.client.query_points(
             self.collection,

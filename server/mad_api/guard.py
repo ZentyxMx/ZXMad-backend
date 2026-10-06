@@ -119,12 +119,22 @@ class SafetyGuard:
         self.endpoint = endpoint
         self.required = required
 
-    async def _ask(self, prompt: str, field_name: str) -> Verdict:
+    def _messages(self, query: str, response: str | None) -> list[dict[str, str]]:
+        assert self.endpoint is not None
+        if self.endpoint.api == "nvidia":
+            # The hosted model applies this same template itself to plain turns.
+            msgs = [{"role": "user", "content": query}]
+            if response is not None:
+                msgs.append({"role": "assistant", "content": response})
+            return msgs
+        return [{"role": "user", "content": render(query, response)}]
+
+    async def _ask(self, query: str, response: str | None, field_name: str) -> Verdict:
         if self.endpoint is None:
             return Verdict(not self.required, reason="disabled")
         try:
             out = await self.llm.chat(
-                self.endpoint, [{"role": "user", "content": prompt}], max_tokens=100, temperature=0.0, timeout=60.0
+                self.endpoint, self._messages(query, response), max_tokens=100, temperature=0.0, timeout=60.0
             )
         except LlmError:
             return Verdict(not self.required, reason="unavailable")
@@ -139,7 +149,7 @@ class SafetyGuard:
         """User-side content: goal text, attachments, chat messages."""
         pieces = [text[i : i + CHUNK_CHARS] for i in range(0, len(text), CHUNK_CHARS)] or [""]
         for piece in pieces:
-            v = await self._ask(render(piece), "User Safety")
+            v = await self._ask(piece, None, "User Safety")
             if not v.safe:
                 return v
         return Verdict(True)
@@ -150,7 +160,7 @@ class SafetyGuard:
         prompt = prompt[-4_000:]
         pieces = [response[i : i + CHUNK_CHARS] for i in range(0, len(response), CHUNK_CHARS)] or [""]
         for piece in pieces:
-            v = await self._ask(render(prompt, piece), "Response Safety")
+            v = await self._ask(prompt, piece, "Response Safety")
             if not v.safe:
                 return v
         return Verdict(True)
