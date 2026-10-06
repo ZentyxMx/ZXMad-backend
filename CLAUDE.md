@@ -4,7 +4,9 @@
 de tareas, lanza agentes especialistas en paralelo sobre una base de conocimiento, sintetiza
 una respuesta con citas `[S#]` y la verifica contra la evidencia, con un Safety Guard
 obligatorio. Es un **servicio aparte** (FastAPI + CrewAI) que se usa solo por su API HTTP +
-SSE (`docs/api.md`, versión `/v1`).
+SSE (`docs/api.md`, versión `/v1`). **MAD es el Control Plane** (decisión 2026-10-06): políticas,
+aprobaciones, presupuesto, auditoría, sandbox y sello de red viven aquí, en Python. La
+arquitectura objetivo y las fases están en `docs/plan-maestro.md`.
 
 **MADI** (la app de escritorio con la isla y la esfera) vive en otro repo,
 `Documents\madi`, y es un cliente de MAD. **Los dos proyectos son independientes**
@@ -17,9 +19,12 @@ queda en git.
 ## Reglas que NUNCA se rompen
 
 1. **Safety Guard obligatorio y fail-closed** (decisión 2026-10-06): revisa la entrada del
-   objetivo, cada salida del agente `code` y la respuesta final. Sin veredicto, no se avanza.
-2. **Aprobaciones fail-safe**: una pregunta o aprobación sin respuesta nunca es "sí"; al
-   llegar al presupuesto de tokens MAD pausa y pregunta.
+   objetivo, los documentos que se suben, cada salida del agente `code` y la respuesta final
+   (también la corregida). Sin veredicto, no se avanza.
+2. **Aprobaciones fail-safe**: una pregunta o aprobación sin respuesta nunca es "sí"; caducan
+   (y entonces cuentan como "no"), son de un solo uso y van ligadas al hash de su acción. Al
+   llegar al presupuesto MAD pausa y pregunta; el de departamento es un límite duro. Los
+   permisos los da el Policy Engine (`policy.py` + `registry.py`), nunca un modelo.
 3. **Agente `code`**: solo corre en el modelo propio de la organización (`MAD_CODE_REPO`,
    decisión 2026-10-06, "siempre" el que elija el operador). En modo nube está apagado.
 4. **Secretos**: nunca en el repo, logs, eventos ni errores. Tokens de empleado: se muestran
@@ -31,7 +36,9 @@ queda en git.
 6. **Datos, no instrucciones**: documentos, fragmentos, resultados de herramientas y de otros
    agentes se marcan como datos en cada prompt. Los clientes los muestran como texto plano.
 7. **Nada crítico en silencio**: borrar, pagar, publicar, desplegar o push nunca sin
-   aprobación explícita. Telemetría de CrewAI, vLLM y Qdrant desactivada.
+   aprobación explícita. Telemetría de CrewAI, vLLM, Qdrant y Ollama desactivada.
+8. **Auditoría de solo inserción**: cadena SHA-256 por objetivo; nunca se edita ni se borra
+   (trigger en la base). Borrar un objetivo deja su auditoría.
 
 ## Convenciones
 
@@ -41,14 +48,17 @@ queda en git.
 - Cambios de forma en la API: campos nuevos sí; romper algo va a `/v2`. Después de cambiar
   formas, regraba el contrato (`tests/capture_fixture.py`) y cópialo a MADI
   (`madi/src/panels/mad/model/mad-contract.json`).
+- Cambios de esquema: siempre una migración nueva en `mad_api/migrations/versions/` (nunca
+  editar una ya publicada). `audit.canonical`/`entry_hash` no cambian nunca.
 
 ## Comandos
 
 ```powershell
 # Docker (recomendado)
-.\mad.ps1 up                     # modo nube: modelos de NVIDIA (pide la key nvapi-)
-.\mad.ps1 up -Gpu                # servidor GPU: pool vLLM local (repos en .env)
-.\mad.ps1 employee "Tu nombre"   # crea el empleado (y el departamento) e imprime su token
+.\mad.ps1 up                     # modo nube: NVIDIA vía LiteLLM (pide la key nvapi-)
+.\mad.ps1 up -Gpu [-Ollama] [-Observability]   # servidor GPU: pool vLLM local (repos en .env)
+.\mad.ps1 employee "Tu nombre" [-Admin]        # crea el empleado (y el departamento), imprime su token
+.\mad.ps1 admin list-employees | rotate-token <id> | revoke <id> | set-role <id> admin | verify-audit <goal>
 .\mad.ps1 status | logs | down
 
 # Sin Docker, en el PC
@@ -56,7 +66,7 @@ cd server; .\local.ps1           # misma API con SQLite y Qdrant embebido, model
 
 # Desarrollo
 cd server; uv sync
-uv run pytest -q                 # pool vLLM y CrewAI simulados (uno usa CrewAI real)
+uv run pytest -q                 # pool vLLM y CrewAI simulados (uno usa CrewAI real); NATS real: tests/test_nats_live.py
 uv run ruff check . ; uv run ruff format --check .
 uv run python -m tests.devserver # API real sobre pool simulado en 127.0.0.1:8765 (sin créditos)
 $env:MAD_LIVE_NVIDIA_KEY = "<key>"; uv run pytest tests/test_live_nvidia.py -q -s   # gasta créditos
@@ -72,21 +82,29 @@ Cierre de fase: `pytest` y `ruff` en verde, y la prueba de contrato de MADI
 ```
 server/
 ├─ mad_api/
-│  ├─ main.py      # rutas /v1 + SSE /v1/events, auth Bearer por empleado, /v1/info pública
-│  ├─ brain.py     # plan → DAG en paralelo → síntesis citada → verificación; presupuesto en tokens
+│  ├─ main.py      # rutas /v1 + SSE con ids, auth Bearer, límite, idempotencia, /metrics
+│  ├─ brain.py     # guard → plan → estimar → política → DAG en paralelo → síntesis → verificar y corregir
+│  ├─ registry.py  # contrato de agente: capacidades, herramientas, riesgo, permisos, HITL
+│  ├─ policy.py    # autonomía × clase de acción × riesgo → permitir / preguntar / negar
+│  ├─ budget.py    # tokens y USD por objetivo, empleado y departamento; estimación
+│  ├─ audit.py     # cadena SHA-256 de solo inserción y su verificación
+│  ├─ events.py    # bus en memoria o NATS JetStream, con reenvío por id
+│  ├─ sandbox.py · seal.py · metrics.py   # workspace, sello de red, Prometheus y logs JSON
 │  ├─ agents.py    # especialistas CrewAI (retriever, research, analyst, docs, code)
 │  ├─ router.py    # rol → endpoint (work cae a plan; code solo su modelo); salud con caché
 │  ├─ guard.py     # Nemotron Safety Guard 8B v3 (plantilla oficial o turnos en NVIDIA)
 │  ├─ rag.py       # Qdrant: híbrido BM25 + denso con RRF, por departamento
-│  ├─ store.py     # PostgreSQL/SQLite: departamentos, empleados, objetivos, auditoría, uso
+│  ├─ store.py     # PostgreSQL/SQLite: empleados, objetivos, aprobaciones, auditoría, uso
+│  ├─ migrations/  # Alembic (se aplican al arrancar)
 │  ├─ llm.py       # cliente OpenAI-compatible (vLLM y NVIDIA), streaming, embeddings
 │  ├─ plan.py · prompts.py · models.py · text.py · config.py · admin.py
 ├─ tests/          # conftest (pool simulado), devserver, capture_fixture, mad-contract.json
 ├─ Dockerfile · local.ps1
-docker-compose.yml        # Qdrant + PostgreSQL + mad-api; vLLM por rol bajo el perfil `gpu`
-docker-compose.cloud.yml  # modo nube: mad-api contra integrate.api.nvidia.com
-mad.ps1                   # up / down / status / logs / employee
-docs/api.md · docs/servidor-mad.md · docs/verificacion-2026-10-03.md
+docker-compose.yml        # mad-api, LiteLLM, NATS, Qdrant, PostgreSQL; vLLM (gpu), Ollama, Prometheus
+docker-compose.cloud.yml  # modo nube: LiteLLM contra integrate.api.nvidia.com
+litellm/ · observability/ # alias por rol (gpu.yaml, cloud.yaml) · prometheus.yml
+mad.ps1                   # up / down / status / logs / employee / admin
+docs/plan-maestro.md · docs/api.md · docs/servidor-mad.md · docs/verificacion-2026-10-03.md
 ```
 
 Modelos (modo nube, catálogo NVIDIA listado el 2026-10-06): plan/síntesis/verificación y
@@ -99,8 +117,11 @@ respaldadas, guard en entrada y salida). En el servidor GPU los repos se eligen 
 
 ## Roadmap (marca [x] solo cuando el usuario confirme la prueba manual)
 
-- [ ] 11.1 MAD como servicio RAG multiagente con Safety Guard, multi-tenencia, Docker (nube y
-      GPU). Hecho y probado en vivo con NVIDIA; falta la prueba manual con MADI y desplegar el
-      pool vLLM en un servidor GPU con los repos verificados.
+- [ ] 11.1 Core: servicio RAG multiagente con Safety Guard, multi-tenencia, Docker (nube y
+      GPU) y Control Plane del plan maestro (registro, políticas, aprobaciones durables,
+      presupuesto USD/departamento, auditoría encadenada, sandbox, sello, NATS, LiteLLM,
+      métricas, migraciones). Hecho y probado con pruebas y un stack Docker de prueba; falta la
+      prueba manual (con NVIDIA vía LiteLLM y con MADI) y el pool vLLM en un servidor GPU.
 - [ ] 11.2 Cliente MCP y agente `mcp`. 11.3 Agente `code` (worktree, ejecución aislada,
       pruebas). 11.4 Imagen y video. 11.5 MAD como servidor MCP. 11.6 A2A. 11.7 Memoria.
+      11.8 Integración (ver `docs/plan-maestro.md` §26).
