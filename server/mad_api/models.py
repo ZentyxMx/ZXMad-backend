@@ -1,0 +1,232 @@
+"""Goal, task and event shapes. JSON is identical to the Rust side (serde camelCase), so the
+MADI desktop UI renders server goals with the same parsers (`panels/mad/model/parse.ts`)."""
+
+from __future__ import annotations
+
+import time
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+GoalState = Literal[
+    "planning", "proposed", "running", "paused", "synthesizing", "verifying", "done", "failed", "cancelled"
+]
+TaskState = Literal["queued", "running", "waitingApproval", "waitingUser", "done", "failed", "cancelled"]
+TaskKind = Literal["planned", "synthesis", "verification"]
+LogKind = Literal["info", "tool", "warn", "error"]
+Autonomy = Literal["advisor", "assistant", "autonomous"]
+ACTIVE: frozenset[str] = frozenset({"planning", "running", "paused", "synthesizing", "verifying"})
+MAX_LOG = 200
+MAX_LOG_CHARS = 500
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+class Camel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    def dump(self) -> dict[str, Any]:
+        return self.model_dump(by_alias=True, mode="json")
+
+
+class Usage(Camel):
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+
+    def add(self, other: Usage) -> None:
+        self.input_tokens += other.input_tokens
+        self.output_tokens += other.output_tokens
+        self.cache_read_tokens += other.cache_read_tokens
+        self.cache_write_tokens += other.cache_write_tokens
+
+    @property
+    def total(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+
+class LogLine(Camel):
+    at: int
+    kind: LogKind
+    text: str
+
+
+class Task(Camel):
+    id: str
+    agent: str
+    title: str
+    instructions: str = ""
+    depends_on: list[str] = Field(default_factory=list)
+    kind: TaskKind = "planned"
+    state: TaskState = "queued"
+    attempts: int = 0
+    provider: str | None = None
+    model: str | None = None
+    started_at: int | None = None
+    ended_at: int | None = None
+    cost_usd: float = 0.0
+    usage: Usage = Field(default_factory=Usage)
+    result: str | None = None
+    error: str | None = None
+    artifacts: list[str] = Field(default_factory=list)
+    evidence: list[str] = Field(default_factory=list)
+    log: list[LogLine] = Field(default_factory=list)
+
+    def push_log(self, kind: LogKind, text: str) -> LogLine:
+        line = LogLine(
+            at=now_ms(), kind=kind, text=text if len(text) <= MAX_LOG_CHARS else text[: MAX_LOG_CHARS - 1] + "…"
+        )
+        self.log = [*self.log, line][-MAX_LOG:]
+        return line
+
+    def light(self) -> dict[str, Any]:
+        """Task as sent in events: without its log (logs travel as `log` events)."""
+        data = self.dump()
+        data["log"] = []
+        return data
+
+
+class Evidence(Camel):
+    id: str
+    collection: str
+    collection_name: str
+    source: str
+    start_line: int
+    end_line: int
+    heading: str | None = None
+    excerpt: str
+    task_id: str
+    root: str = ""
+
+
+class ClaimCheck(Camel):
+    claim: str
+    status: Literal["supported", "unsupported", "contradicted"]
+    sources: list[str] = Field(default_factory=list)
+    note: str = ""
+
+
+class Verification(Camel):
+    supported: int
+    unsupported: int
+    contradicted: int
+    claims: list[ClaimCheck]
+    summary: str
+
+
+class Artifact(Camel):
+    id: str
+    task_id: str
+    name: str
+    kind: Literal["markdown", "text", "json"]
+    size: int
+    path: str
+    created_at: int
+
+
+class Attachment(Camel):
+    name: str
+    text: str
+
+
+class Goal(Camel):
+    id: str
+    title: str
+    text: str
+    attachments: list[Attachment] = Field(default_factory=list)
+    project_root: str | None = None
+    autonomy: Autonomy = "assistant"
+    budget_usd: float = 0.0
+    allow_over_daily: bool = False
+    locale: Literal["es", "en"] = "es"
+    state: GoalState = "planning"
+    created_at: int = Field(default_factory=now_ms)
+    updated_at: int = Field(default_factory=now_ms)
+    plan_summary: str = ""
+    tasks: list[Task] = Field(default_factory=list)
+    answer: str | None = None
+    verification: Verification | None = None
+    evidence: list[Evidence] = Field(default_factory=list)
+    artifacts: list[Artifact] = Field(default_factory=list)
+    spent_usd: float = 0.0
+    usage: Usage = Field(default_factory=Usage)
+    error: str | None = None
+    # Server-only fields (not part of the desktop schema; ignored by its parser).
+    owner_id: str = ""
+    department_id: str = ""
+    token_budget: int = 0
+
+    def task(self, task_id: str) -> Task | None:
+        return next((t for t in self.tasks if t.id == task_id), None)
+
+    def summary(self) -> dict[str, Any]:
+        planned = [t for t in self.tasks if t.kind == "planned"]
+        return {
+            "id": self.id,
+            "title": self.title,
+            "state": self.state,
+            "autonomy": self.autonomy,
+            "createdAt": self.created_at,
+            "updatedAt": self.updated_at,
+            "spentUsd": self.spent_usd,
+            "budgetUsd": self.budget_usd,
+            "tasks": len(planned),
+            "done": sum(t.state == "done" for t in planned),
+            "failed": sum(t.state == "failed" for t in planned),
+            "error": self.error,
+        }
+
+    def ready(self) -> list[str]:
+        done = {t.id for t in self.tasks if t.state == "done"}
+        return [
+            t.id
+            for t in self.tasks
+            if t.kind == "planned" and t.state == "queued" and all(d in done for d in t.depends_on)
+        ]
+
+    def cascade_blocked(self) -> list[str]:
+        """Cancels queued tasks that (transitively) depend on a failed or cancelled task."""
+        changed: list[str] = []
+        while True:
+            dead = {t.id for t in self.tasks if t.state in ("failed", "cancelled")}
+            blocked = [
+                t
+                for t in self.tasks
+                if t.kind == "planned" and t.state == "queued" and any(d in dead for d in t.depends_on)
+            ]
+            if not blocked:
+                return changed
+            for t in blocked:
+                t.state = "cancelled"
+                t.ended_at = now_ms()
+                t.error = "a task it depends on did not finish"
+                changed.append(t.id)
+
+    def planned_terminal(self) -> bool:
+        return all(t.state in ("done", "failed", "cancelled") for t in self.tasks if t.kind == "planned")
+
+    def reset_for_retry(self, task_id: str) -> list[str]:
+        reset: list[str] = []
+        frontier = [task_id]
+        while frontier:
+            current = frontier.pop()
+            t = self.task(current)
+            if t is None or t.state not in ("failed", "cancelled"):
+                continue
+            dependents = [x.id for x in self.tasks if current in x.depends_on and x.state == "cancelled"]
+            t.state, t.error, t.ended_at, t.attempts = "queued", None, None, 0
+            reset.append(current)
+            frontier.extend(dependents)
+        return reset
+
+
+def event(kind: str, **fields: Any) -> dict[str, Any]:
+    """A `madi:mad` event: `{"type": kind, ...camelCase fields}`."""
+    out: dict[str, Any] = {"type": kind}
+    for key, value in fields.items():
+        out[to_camel(key)] = value.dump() if isinstance(value, Camel) else value
+    return out

@@ -9,3 +9,11 @@ Thumbs.db
 .env.*
 .vscode/*
 !.vscode/extensions.json
+
+# MAD server
+server/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+!.env.example
