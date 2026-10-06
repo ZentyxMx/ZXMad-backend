@@ -1,26 +1,28 @@
-# Cloud mode: MAD's models come from NVIDIA's hosted API, so it runs on any PC (no GPU).
-# Used together with docker-compose.yml by `.\mad.ps1 up`. The NVIDIA key is read from the
-# shell's environment at start-up (`.\mad.ps1` asks for it); it is never written to a file.
+# Cloud mode: MAD's models come from NVIDIA's hosted API through LiteLLM, so it runs on any PC
+# (no GPU). Used together with docker-compose.yml by `.\mad.ps1 up`. The NVIDIA key is read from
+# the shell's environment at start-up (`.\mad.ps1` asks for it), goes only to the LiteLLM
+# container and is never written to a file.
 #
-# Models (NVIDIA catalog, listed 2026-10-06); the code agent stays off: by the owner's
-# decision it only runs on the organization's own model (GPU mode).
+# Models (NVIDIA catalog, listed 2026-10-06) are in litellm/cloud.yaml; the code agent stays
+# off: by the owner's decision it only runs on the organization's own model (GPU mode).
 
 services:
+  litellm:
+    environment:
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:?set NVIDIA_API_KEY (.\mad.ps1 up asks for it)}
+    volumes:
+      - ./litellm/cloud.yaml:/app/config.yaml:ro
+
   mad-api:
     environment:
-      MAD_VLLM_API_KEY: ${NVIDIA_API_KEY:?set NVIDIA_API_KEY (.\mad.ps1 up asks for it)}
-      MAD_PLAN__URL: https://integrate.api.nvidia.com/v1
-      MAD_PLAN__MODEL: nvidia/nemotron-3-super-120b-a12b
       MAD_PLAN__API: nvidia
       MAD_PLAN__THINKING_SWITCH: "true"
-      MAD_WORK__URL: https://integrate.api.nvidia.com/v1
-      MAD_WORK__MODEL: nvidia/nemotron-3.5-lightning-30b-a3b
+      MAD_WORK__URL: http://litellm:4000/v1
+      MAD_WORK__MODEL: mad-work
       MAD_WORK__API: nvidia
       MAD_WORK__THINKING_SWITCH: "true"
-      MAD_GUARD__URL: https://integrate.api.nvidia.com/v1
-      MAD_GUARD__MODEL: nvidia/llama-3.1-nemotron-safety-guard-8b-v3
       MAD_GUARD__API: nvidia
-      MAD_EMBED__URL: https://integrate.api.nvidia.com/v1
-      MAD_EMBED__MODEL: nvidia/nemotron-3-embed-1b
+      MAD_EMBED__URL: http://litellm:4000/v1
+      MAD_EMBED__MODEL: mad-embed
       MAD_EMBED__API: nvidia
       MAD_CODE_ENABLED: "false"

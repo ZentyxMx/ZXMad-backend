@@ -1,0 +1,37 @@
+# LiteLLM Proxy in cloud mode: MAD's role aliases on NVIDIA's hosted API
+# (catalog listed 2026-10-06). The NVIDIA key only lives in the LiteLLM container's
+# environment; MAD itself never sees it. Verified against LiteLLM v1.104.0: `nvidia_nim/`
+# forwards `chat_template_kwargs` (chat) and `input_type`/`truncate` (embeddings);
+# `stream_options` must be allowed explicitly so NVIDIA reports real token usage.
+# The code agent stays off in this mode (owner's decision: only the organization's own model).
+
+model_list:
+  - model_name: mad-plan
+    litellm_params:
+      model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
+      api_key: os.environ/NVIDIA_API_KEY
+      allowed_openai_params: ["stream_options"]
+  - model_name: mad-work
+    litellm_params:
+      model: nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b
+      api_key: os.environ/NVIDIA_API_KEY
+      allowed_openai_params: ["stream_options"]
+  - model_name: mad-guard
+    litellm_params:
+      model: nvidia_nim/nvidia/llama-3.1-nemotron-safety-guard-8b-v3
+      api_key: os.environ/NVIDIA_API_KEY
+  - model_name: mad-embed
+    litellm_params:
+      model: nvidia_nim/nvidia/nemotron-3-embed-1b
+      api_key: os.environ/NVIDIA_API_KEY
+
+litellm_settings:
+  num_retries: 2
+  request_timeout: 900
+
+router_settings:
+  num_retries: 2
+  timeout: 900
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

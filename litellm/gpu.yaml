@@ -1,0 +1,48 @@
+# LiteLLM Proxy on the GPU server: one alias per MAD role in front of the local vLLM pool.
+# MAD only knows the aliases (mad-plan, mad-code, mad-guard…); this file decides which server
+# answers. Verified against LiteLLM v1.104.0 (2026-10-06): `hosted_vllm/` for vLLM,
+# `ollama_chat/` for Ollama, `chat_template_kwargs` is passed through to the backend.
+
+model_list:
+  - model_name: mad-plan
+    litellm_params:
+      model: hosted_vllm/mad-plan
+      api_base: http://vllm-plan:8000/v1
+      api_key: os.environ/VLLM_API_KEY
+  - model_name: mad-code
+    litellm_params:
+      model: hosted_vllm/mad-code
+      api_base: http://vllm-code:8000/v1
+      api_key: os.environ/VLLM_API_KEY
+  - model_name: mad-guard
+    litellm_params:
+      model: hosted_vllm/mad-guard
+      api_base: http://vllm-guard:8000/v1
+      api_key: os.environ/VLLM_API_KEY
+
+  # Optional: retrieval agents on a smaller model served by Ollama (`.\mad.ps1 up -Gpu -Ollama`,
+  # then `docker compose exec ollama ollama pull <model>`). Without it, `work` uses mad-plan.
+  # - model_name: mad-work
+  #   litellm_params:
+  #     model: ollama_chat/<model>
+  #     api_base: http://ollama:11434
+  #     keep_alive: 30m
+
+  # Optional: a reasoning fallback for the planner (e.g. a DeepSeek-R1 distill on another vLLM).
+  # - model_name: mad-plan-fallback
+  #   litellm_params:
+  #     model: hosted_vllm/mad-plan-fallback
+  #     api_base: http://vllm-plan-fallback:8000/v1
+  #     api_key: os.environ/VLLM_API_KEY
+
+litellm_settings:
+  num_retries: 1
+  request_timeout: 900
+  # fallbacks: [{"mad-plan": ["mad-plan-fallback"]}]
+
+router_settings:
+  num_retries: 1
+  timeout: 900
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

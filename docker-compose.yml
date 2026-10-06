@@ -1,10 +1,16 @@
-# MAD in Docker: the API plus Qdrant and PostgreSQL. Use `.\mad.ps1` (it prepares `.env`).
+# MAD in Docker. Use `.\mad.ps1` (it prepares `.env`).
 #
-#   Cloud mode (any PC, models from NVIDIA's hosted API):
+#   Cloud mode (any PC, models from NVIDIA's hosted API through LiteLLM):
 #     .\mad.ps1 up                      # = docker compose -f docker-compose.yml -f docker-compose.cloud.yml up -d
 #   GPU server (local vLLM pool, one server per role; see docs/servidor-mad.md):
 #     .\mad.ps1 up -Gpu                 # = docker compose --profile gpu up -d
+#   Optional profiles: -Ollama (local small models), -Observability (Prometheus).
 #
+# Networks (network seal, docs/plan-maestro.md §11.2):
+#   backend  internal, no internet: PostgreSQL, Qdrant, NATS, vLLM, Ollama, LiteLLM, MAD.
+#   egress   internet access, only for what needs it: LiteLLM (NVIDIA in cloud mode) and the
+#            model servers (to download weights from Hugging Face / Ollama the first time).
+#   edge     the published port of mad-api (and of Prometheus, on 127.0.0.1).
 # Only the MAD API is published, on 127.0.0.1 by default. Put a TLS reverse proxy in front of it
 # before exposing it to the LAN (employee tokens travel in the Authorization header).
 
@@ -13,11 +19,12 @@ x-vllm: &vllm
   profiles: [gpu]
   restart: unless-stopped
   ipc: host
-  networks: [mad]
+  networks: [backend, egress]
   volumes:
     - hf-cache:/root/.cache/huggingface
   environment:
     HF_TOKEN: ${HF_TOKEN:-}
+    HF_HUB_OFFLINE: ${MAD_HF_OFFLINE:-0}
     VLLM_NO_USAGE_STATS: "1"
     DO_NOT_TRACK: "1"
 
@@ -73,10 +80,53 @@ services:
         device_ids: ["${MAD_GUARD_GPUS:-0}"]
         capabilities: [gpu]
 
+  ollama:
+    image: ollama/ollama:${OLLAMA_IMAGE_TAG:-0.35.1}
+    profiles: [ollama]
+    restart: unless-stopped
+    networks: [backend, egress]
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_KEEP_ALIVE: 30m
+    volumes:
+      - ollama-data:/root/.ollama
+
+  litellm:
+    # Inference gateway: one alias per MAD role (litellm/gpu.yaml or litellm/cloud.yaml).
+    # Docker Hub copy of ghcr.io/berriai/litellm (same digest for v1.104.0, checked 2026-10-06).
+    image: litellm/litellm:${LITELLM_IMAGE_TAG:-v1.104.0}
+    restart: unless-stopped
+    networks: [backend, egress]
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?run .\mad.ps1 up (it creates .env)}
+      VLLM_API_KEY: ${VLLM_API_KEY:-}
+      # No downloads from GitHub/docs at start-up: use the copies bundled in the image.
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS: "True"
+      LITELLM_LOCAL_AUTOROUTER_PRESETS: "True"
+      LITELLM_LOCAL_BLOG_POSTS: "True"
+      LITELLM_LOCAL_POLICY_TEMPLATES: "True"
+    volumes:
+      - ./litellm/gpu.yaml:/app/config.yaml:ro
+
+  nats:
+    # Event fabric: JetStream stream MAD on mad.> (docs/plan-maestro.md §25).
+    image: nats:${NATS_IMAGE_TAG:-2.15.0-alpine3.22}
+    restart: unless-stopped
+    networks: [backend]
+    command: ["-js", "-sd", "/data", "--auth", "${NATS_TOKEN:?run .\\mad.ps1 up (it creates .env)}", "-m", "8222"]
+    volumes:
+      - nats-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8222/healthz >/dev/null"]
+      interval: 5s
+      retries: 20
+
   qdrant:
     image: qdrant/qdrant:v1.19.1-unprivileged
     restart: unless-stopped
-    networks: [mad]
+    networks: [backend]
     environment:
       QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?run .\mad.ps1 up (it creates .env)}
       QDRANT__TELEMETRY_DISABLED: "true"
@@ -86,7 +136,7 @@ services:
   postgres:
     image: postgres:18.6
     restart: unless-stopped
-    networks: [mad]
+    networks: [backend]
     environment:
       POSTGRES_USER: mad
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run .\mad.ps1 up (it creates .env)}
@@ -102,11 +152,15 @@ services:
   mad-api:
     build: ./server
     restart: unless-stopped
-    networks: [mad]
+    networks: [backend, edge]
     depends_on:
       postgres:
         condition: service_healthy
+      nats:
+        condition: service_healthy
       qdrant:
+        condition: service_started
+      litellm:
         condition: service_started
     ports:
       - "${MAD_API_BIND:-127.0.0.1}:${MAD_API_PORT:-8080}:8080"
@@ -114,25 +168,54 @@ services:
       MAD_DATABASE_URL: postgresql+psycopg://mad:${POSTGRES_PASSWORD}@postgres:5432/mad
       MAD_QDRANT_URL: http://qdrant:6333
       MAD_QDRANT_API_KEY: ${QDRANT_API_KEY}
-      MAD_VLLM_API_KEY: ${VLLM_API_KEY:-}
-      MAD_PLAN__URL: http://vllm-plan:8000/v1
+      MAD_NATS_URL: nats://nats:4222
+      MAD_NATS_TOKEN: ${NATS_TOKEN}
+      # MAD talks to the models only through LiteLLM (role aliases).
+      MAD_VLLM_API_KEY: ${LITELLM_MASTER_KEY}
+      MAD_PLAN__URL: http://litellm:4000/v1
       MAD_PLAN__MODEL: mad-plan
       MAD_PLAN__THINKING_SWITCH: ${MAD_PLAN_THINKING_SWITCH:-false}
-      MAD_CODE__URL: http://vllm-code:8000/v1
+      MAD_CODE__URL: http://litellm:4000/v1
       MAD_CODE__MODEL: mad-code
-      MAD_GUARD__URL: http://vllm-guard:8000/v1
+      MAD_GUARD__URL: http://litellm:4000/v1
       MAD_GUARD__MODEL: mad-guard
       MAD_GUARD__MAX_TOKENS: "100"
       MAD_GUARD_REQUIRED: "true"
       MAD_USD_PER_MTOK: ${MAD_USD_PER_MTOK:-0}
+      MAD_METRICS_TOKEN: ${MAD_METRICS_TOKEN:-}
+      MAD_LOG_JSON: "true"
     volumes:
       - mad-artifacts:/data/artifacts
 
+  prometheus:
+    image: prom/prometheus:${PROMETHEUS_IMAGE_TAG:-v3.15.0}
+    profiles: [observability]
+    restart: unless-stopped
+    networks: [backend, edge]
+    ports:
+      - "127.0.0.1:${MAD_PROMETHEUS_PORT:-9090}:9090"
+    secrets:
+      - source: metrics_token
+        target: /etc/prometheus/metrics-token
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
 networks:
-  mad:
+  backend:
+    internal: true
+  egress:
+  edge:
+
+secrets:
+  metrics_token:
+    environment: MAD_METRICS_TOKEN
 
 volumes:
   hf-cache:
+  ollama-data:
+  nats-data:
   qdrant-data:
   pg-data:
   mad-artifacts:
+  prometheus-data:
