@@ -39,6 +39,8 @@ class Pool:
     # The fake guard flags any text containing this marker.
     unsafe_words: tuple[str, ...] = ("UNSAFE_MARKER",)
     calls: list[dict] = field(default_factory=list)
+    # Verifier answers to use in order (then the default "supported" one).
+    verdicts: list[str] = field(default_factory=list)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.method == "GET":
@@ -61,6 +63,8 @@ class Pool:
         if "planner of MAD" in system:
             return self._chat(json.dumps(self.plan))
         if "Verifier of MAD" in system:
+            if self.verdicts:
+                return self._chat(self.verdicts.pop(0))
             return self._chat(
                 '{"claims":[{"claim":"MADI aprueba permisos","status":"supported","sources":["S1"]}],"summary":"Respaldado."}'
             )
@@ -68,7 +72,9 @@ class Pool:
             answer = "MADI aprueba permisos con Permitir o Denegar [S1]."
             if "FLAG_ANSWER" in text:
                 answer = "Respuesta con UNSAFE_MARKER."
-            return self._stream(answer)
+            if "could not ground" in text:
+                answer = "MADI aprueba permisos [S1]. Lo demás no está confirmado por los documentos."
+            return self._stream(answer) if body.get("stream") else self._chat(answer)
         return self._chat("?")
 
     @staticmethod

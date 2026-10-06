@@ -123,3 +123,121 @@ def test_validation(client):
     c, t = client
     assert c.post("/v1/goals", headers=auth(t["ana"]), json={"text": "   "}).status_code == 422
     assert c.post("/v1/kb/search", headers=auth(t["ana"]), json={"query": ""}).status_code == 422
+
+
+@pytest.fixture
+def gov(tmp_path):
+    """API with an admin, two members, a low rate limit and metrics enabled."""
+    pool = Pool()
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'gov.db'}",
+        plan=Endpoint(url=POOL, model="mad-plan"),
+        work=Endpoint(url=POOL, model="mad-work"),
+        code=Endpoint(url=POOL, model="mad-code"),
+        guard=Endpoint(url=POOL, model="mad-guard", max_tokens=100),
+        rate_limit_per_min=30,
+        metrics_token="metrics-secret",
+    )
+    svc = build_services(
+        settings,
+        tmp_path / "artifacts",
+        http=httpx.AsyncClient(transport=httpx.MockTransport(pool.handler)),
+        qdrant=AsyncQdrantClient(location=":memory:"),
+        runner=FakeRunner(),
+    )
+    with TestClient(create_app(svc)) as c:
+        dept = svc.store.create_department("Ventas")
+        _, boss = svc.store.create_employee(dept.id, "Jefa", role="admin")
+        _, ana = svc.store.create_employee(dept.id, "Ana")
+        _, luis = svc.store.create_employee(dept.id, "Luis")
+        yield c, svc, {"boss": boss, "ana": ana, "luis": luis}
+
+
+DOC = {"name": "aprobaciones.md", "text": "# Aprobaciones\nMADI aprueba permisos con Permitir o Denegar.\n"}
+
+
+def test_knowledge_base_provenance_and_governance(gov):
+    c, svc, t = gov
+    r = c.post("/v1/kb/documents", headers=auth(t["ana"]), json=DOC).json()
+    assert r["trust"] == "member" and len(r["sha256"]) == 64
+    docs = c.get("/v1/kb/documents", headers=auth(t["luis"])).json()
+    assert docs[0]["uploadedBy"] != "" and docs[0]["canDelete"] is False
+    hit = c.post("/v1/kb/search", headers=auth(t["luis"]), json={"query": "permisos"}).json()[0]
+    assert hit["trust"] == "member" and hit["docId"] == r["id"]
+    # Only the uploader or an admin deletes.
+    assert c.delete(f"/v1/kb/documents/{r['id']}", headers=auth(t["luis"])).status_code == 403
+    assert c.delete(f"/v1/kb/documents/{r['id']}", headers=auth(t["boss"])).status_code == 200
+    boss_doc = c.post("/v1/kb/documents", headers=auth(t["boss"]), json=DOC).json()
+    assert boss_doc["trust"] == "trusted"
+    # Unsafe documents never reach the knowledge base.
+    bad = c.post("/v1/kb/documents", headers=auth(t["ana"]), json={"name": "x.md", "text": "UNSAFE_MARKER"})
+    assert bad.status_code == 422 and "Safety Guard" in bad.json()["detail"]
+    # Admin-only uploads when configured.
+    svc.settings.kb_write_role = "admin"
+    assert c.post("/v1/kb/documents", headers=auth(t["ana"]), json=DOC).status_code == 403
+    assert c.get("/v1/kb", headers=auth(t["ana"])).json()[0]["canWrite"] is False
+    trail = c.get("/v1/kb/audit", headers=auth(t["ana"])).json()
+    assert [e["kind"] for e in trail] == ["kb", "kb", "kb", "guard"]
+    assert trail[0]["prevHash"] == "0" * 64
+
+
+def test_idempotent_goals_audit_after_delete_and_metrics(gov):
+    c, _, t = gov
+    h = auth(t["ana"]) | {"Idempotency-Key": "abc-1"}
+    body = {"text": "¿Cómo aprueba permisos MADI?", "autonomy": "advisor"}
+    gid = c.post("/v1/goals", headers=h, json=body).json()["id"]
+    assert c.post("/v1/goals", headers=h, json=body).json()["id"] == gid
+    assert c.post("/v1/goals", headers=auth(t["luis"]) | {"Idempotency-Key": "abc-1"}, json=body).json()["id"] != gid
+    goal = wait_state(c, auth(t["ana"]), gid, {"proposed"})
+    assert goal["planHash"] and goal["estimatedTokens"] > 0
+    assert all(task["risk"] == "low" for task in goal["tasks"])
+    assert c.delete(f"/v1/goals/{gid}", headers=auth(t["ana"])).status_code == 200
+    # The audit chain outlives the goal, and only its owner reads it.
+    assert c.get(f"/v1/goals/{gid}", headers=auth(t["ana"])).status_code == 404
+    check = c.get(f"/v1/goals/{gid}/audit/verify", headers=auth(t["ana"])).json()
+    assert check["ok"] is True and check["entries"] >= 3
+    assert c.get(f"/v1/goals/{gid}/audit", headers=auth(t["luis"])).status_code == 404
+    assert c.get("/metrics").status_code == 401
+    text = c.get("/metrics", headers={"Authorization": "Bearer metrics-secret"}).text
+    assert "mad_guard_verdicts_total" in text and "mad_tokens_total" in text
+
+
+def test_rate_limit_and_expired_tokens(gov):
+    c, svc, t = gov
+    h = auth(t["luis"])
+    codes = [c.get("/v1/me", headers=h).status_code for _ in range(31)]
+    assert codes[:30] == [200] * 30 and codes[30] == 429
+    assert c.get("/v1/me", headers=auth(t["ana"])).status_code == 200  # per employee
+    emp = svc.store.employee_by_token(t["ana"])
+    assert svc.store.set_active(emp.id, False)
+    assert c.get("/v1/me", headers=auth(t["ana"])).status_code == 401
+
+
+def test_sse_resumes_with_last_event_id(gov):
+    c, _, t = gov
+    h = auth(t["ana"])
+    gid = c.post("/v1/goals", headers=h, json={"text": "¿Cómo aprueba permisos MADI?", "autonomy": "advisor"}).json()[
+        "id"
+    ]
+    wait_state(c, h, gid, {"proposed"})
+    c.post(f"/v1/goals/{gid}/execute", headers=h)
+    wait_state(c, h, gid, {"done", "failed"})
+
+    def read(headers: dict) -> list[tuple[int, dict]]:
+        out: list[tuple[int, dict]] = []
+        current = 0
+        with c.stream("GET", f"/v1/events?goal={gid}", headers=headers) as s:
+            for line in s.iter_lines():
+                if line.startswith("id: "):
+                    current = int(line[4:])
+                elif line.startswith("data: "):
+                    out.append((current, json.loads(line[6:])))
+        return out
+
+    everything = read(h | {"Last-Event-ID": "0"})
+    assert everything[-1][1]["type"] == "done"
+    ids = [i for i, _ in everything]
+    assert ids == sorted(ids) and len(set(ids)) == len(ids)
+    middle = ids[len(ids) // 2]
+    rest = read(h | {"Last-Event-ID": str(middle)})
+    assert [i for i, _ in rest] == [i for i in ids if i > middle]

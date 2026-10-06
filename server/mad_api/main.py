@@ -1,12 +1,15 @@
-"""MAD API (FastAPI). Employees authenticate with `Authorization: Bearer mad_â€¦`; every route
-works only on the caller's goals and department. Events stream as SSE with the same JSON as
-the desktop's `madi:mad` channel."""
+"""MAD API (FastAPI), the entry to the Control Plane. Employees authenticate with
+`Authorization: Bearer mad_…`; every route works only on the caller's goals and department.
+Events stream as SSE with ids, so clients can resume with `Last-Event-ID`."""
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
+import time
+from collections import deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -16,18 +19,23 @@ from typing import Any
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import Field
 from qdrant_client import AsyncQdrantClient
 
+from . import audit as chain
+from . import metrics
 from .agents import AgentRunner, CrewAIRunner
-from .brain import Brain, EventBus, GoalError
+from .brain import Brain, GoalError
 from .config import Settings, get_settings
+from .events import EventBus, build_bus
 from .guard import SafetyGuard
 from .llm import OpenAICompat
 from .models import Attachment, Camel
+from .policy import can_delete_document, can_write_kb
 from .rag import KnowledgeBase
 from .router import Router
+from .seal import sealed_client
 from .store import Employee, Store
 
 log = logging.getLogger("mad")
@@ -42,6 +50,8 @@ class Services:
     llm: OpenAICompat
     router: Router
     brain: Brain
+    guard: SafetyGuard
+    bus: EventBus
 
 
 class SubmitIn(Camel):
@@ -57,6 +67,8 @@ class ReplyIn(Camel):
 
 class ApproveIn(Camel):
     allow: bool
+    # Optional: the hash shown on the card. When sent, the decision only applies to that action.
+    action_hash: str | None = Field(default=None, max_length=64)
 
 
 class DocumentIn(Camel):
@@ -69,6 +81,27 @@ class SearchIn(Camel):
     k: int = Field(8, ge=1, le=30)
 
 
+class RateLimiter:
+    """Requests per employee in a sliding minute (per process)."""
+
+    def __init__(self, per_min: int, clock=time.monotonic):
+        self.per_min = per_min
+        self.clock = clock
+        self.hits: dict[str, deque[float]] = {}
+
+    def allow(self, key: str) -> bool:
+        if self.per_min <= 0:
+            return True
+        now = self.clock()
+        q = self.hits.setdefault(key, deque())
+        while q and now - q[0] > 60:
+            q.popleft()
+        if len(q) >= self.per_min:
+            return False
+        q.append(now)
+        return True
+
+
 def build_services(
     settings: Settings,
     artifacts_dir: Path,
@@ -76,9 +109,10 @@ def build_services(
     http: httpx.AsyncClient | None = None,
     qdrant: AsyncQdrantClient | None = None,
     runner: AgentRunner | None = None,
+    bus: EventBus | None = None,
 ) -> Services:
     store = Store(settings.database_url)
-    llm = OpenAICompat(http or httpx.AsyncClient(), settings.vllm_key())
+    llm = OpenAICompat(http or sealed_client(settings), settings.vllm_key())
     router = Router(settings, llm)
     embed = None
     if settings.embed is not None:
@@ -98,14 +132,23 @@ def build_services(
         )
     kb = KnowledgeBase(client, settings.qdrant_collection, embed=embed)
     guard = SafetyGuard(llm, settings.guard, settings.guard_required)
-    brain = Brain(
-        settings, store, kb, llm, router, guard, runner or CrewAIRunner(settings.vllm_key()), EventBus(), artifacts_dir
+    events = bus or build_bus(
+        settings.nats_url,
+        settings.nats_token.get_secret_value() if settings.nats_token else None,
+        settings.nats_stream,
+        settings.event_replay,
     )
-    return Services(settings, store, kb, llm, router, brain)
+    brain = Brain(
+        settings, store, kb, llm, router, guard, runner or CrewAIRunner(settings.vllm_key()), events, artifacts_dir
+    )
+    return Services(settings, store, kb, llm, router, brain, guard, events)
 
 
 def create_app(services: Services | None = None) -> FastAPI:
     holder: dict[str, Services] = {}
+    settings0 = services.settings if services else get_settings()
+    metrics.setup_logging(settings0.log_json)
+    limiter = RateLimiter(settings0.rate_limit_per_min)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -114,24 +157,28 @@ def create_app(services: Services | None = None) -> FastAPI:
             svc = build_services(settings, Path(settings.artifacts_dir))
         else:
             svc = services
-        svc.store.create_all()
+        svc.store.migrate()
         if svc.settings.embed is not None and svc.kb.dims is None:
             try:
                 svc.kb.dims = len((await svc.llm.embed(svc.settings.embed, ["dimension probe"], "query"))[0])
             except Exception:
                 log.warning("embedding model unavailable; knowledge base is lexical only")
                 svc.kb.embed = None
+        await svc.bus.start()
         svc.brain.start()
         holder["svc"] = svc
-        yield
+        try:
+            yield
+        finally:
+            await svc.brain.stop()
+            await svc.bus.stop()
 
-    app = FastAPI(title="MAD API", version="0.1.0", lifespan=lifespan)
-    cors = (services.settings if services else get_settings()).cors_origins
+    app = FastAPI(title="MAD API", version="0.2.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=cors,
+        allow_origins=settings0.cors_origins,
         allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
     )
 
     def svc() -> Services:
@@ -141,7 +188,10 @@ def create_app(services: Services | None = None) -> FastAPI:
         token = authorization.removeprefix("Bearer ").strip()
         emp = svc().store.employee_by_token(token) if token else None
         if emp is None:
-            raise HTTPException(401, "invalid or missing token")
+            raise HTTPException(401, "invalid, expired or missing token")
+        if not limiter.allow(emp.id):
+            metrics.HTTP_LIMITED.inc()
+            raise HTTPException(429, "too many requests; try again in a minute")
         return emp
 
     def guarded(f: Any) -> Any:
@@ -150,27 +200,50 @@ def create_app(services: Services | None = None) -> FastAPI:
         except GoalError as e:
             raise HTTPException(404 if "not found" in str(e) else 409, str(e)) from e
 
+    def kb_audit(emp: Employee, kind: str, detail: str) -> None:
+        entry = svc().store.audit(
+            f"kb-{emp.department_id}", emp.id, kind, None, detail, actor=emp.id, department_id=emp.department_id
+        )
+        svc().bus.domain("mad.audit.recorded", entry)
+
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/metrics")
+    async def metrics_route(authorization: str = Header(default="")) -> Response:
+        expected = svc().settings.metrics_token
+        if expected is None:
+            raise HTTPException(404, "metrics are disabled (set MAD_METRICS_TOKEN)")
+        if authorization.removeprefix("Bearer ").strip() != expected.get_secret_value():
+            raise HTTPException(401, "invalid metrics token")
+        return Response(metrics.render(), media_type="text/plain; version=0.0.4")
+
     @app.get("/v1/info")
     async def info() -> dict[str, Any]:
         """Public: lets clients (MADI) check compatibility before asking for a token."""
-        router = svc().router
+        s = svc()
         return {
             "name": "mad-api",
             "version": app.version,
             "api": 1,
-            "guard": svc().settings.guard_required,
-            "semantic": svc().kb.semantic,
-            "roles": [r for r in ("plan", "work", "code", "vision") if router.chain(r)],
+            "guard": s.settings.guard_required,
+            "semantic": s.kb.semantic,
+            "roles": [r for r in ("plan", "work", "code", "vision") if s.router.chain(r)],
+            "events": "nats" if s.settings.nats_url else "memory",
+            "approvalTtlS": s.settings.approval_ttl_s,
         }
 
     @app.get("/v1/me")
     async def me(emp: Employee = Depends(employee)) -> dict[str, Any]:
         dept = svc().store.department(emp.department_id)
-        return {"id": emp.id, "name": emp.name, "role": emp.role, "department": dept.name if dept else ""}
+        return {
+            "id": emp.id,
+            "name": emp.name,
+            "role": emp.role,
+            "department": dept.name if dept else "",
+            "tokenExpiresAt": emp.expires_at,
+        }
 
     @app.get("/v1/router")
     async def router_status(_: Employee = Depends(employee)) -> dict[str, Any]:
@@ -181,9 +254,15 @@ def create_app(services: Services | None = None) -> FastAPI:
         return svc().brain.agents()
 
     @app.post("/v1/goals")
-    async def submit(body: SubmitIn, emp: Employee = Depends(employee)) -> dict[str, str]:
+    async def submit(
+        body: SubmitIn,
+        emp: Employee = Depends(employee),
+        idempotency_key: str | None = Header(default=None, max_length=100),
+    ) -> dict[str, str]:
         try:
-            gid = await svc().brain.submit(emp, body.text, body.attachments, body.autonomy, body.locale)
+            gid = await svc().brain.submit(
+                emp, body.text, body.attachments, body.autonomy, body.locale, idempotency_key or None
+            )
         except GoalError as e:
             raise HTTPException(422, str(e)) from e
         return {"id": gid}
@@ -225,10 +304,24 @@ def create_app(services: Services | None = None) -> FastAPI:
         guarded(lambda: svc().brain.retry_task(emp, goal_id, task_id))
         return {"ok": True}
 
+    def owned_scope(emp: Employee, goal_id: str) -> None:
+        """A goal's audit is readable by its owner, also after the goal was deleted."""
+        try:
+            svc().brain.goal(emp, goal_id)
+        except GoalError:
+            entries = svc().store.audit_of(goal_id)
+            if not entries or entries[0]["employeeId"] != emp.id:
+                raise HTTPException(404, "goal not found") from None
+
     @app.get("/v1/goals/{goal_id}/audit")
     async def audit(goal_id: str, emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
-        guarded(lambda: svc().brain.goal(emp, goal_id))
+        owned_scope(emp, goal_id)
         return svc().store.audit_of(goal_id)
+
+    @app.get("/v1/goals/{goal_id}/audit/verify")
+    async def audit_verify(goal_id: str, emp: Employee = Depends(employee)) -> dict[str, Any]:
+        owned_scope(emp, goal_id)
+        return chain.verify(svc().store.audit_of(goal_id))
 
     @app.get("/v1/goals/{goal_id}/artifacts/{artifact_id}")
     async def artifact(goal_id: str, artifact_id: str, emp: Employee = Depends(employee)) -> dict[str, str]:
@@ -244,7 +337,7 @@ def create_app(services: Services | None = None) -> FastAPI:
 
     @app.post("/v1/approvals/{aid}")
     async def approve(aid: str, body: ApproveIn, emp: Employee = Depends(employee)) -> dict[str, bool]:
-        return {"ok": svc().brain.answer(emp, aid, body.allow)}
+        return {"ok": svc().brain.answer(emp, aid, body.allow, body.action_hash)}
 
     @app.get("/v1/kb")
     async def kb_list(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
@@ -265,32 +358,63 @@ def create_app(services: Services | None = None) -> FastAPI:
                 "skipped": 0,
                 "truncated": False,
                 "progress": None,
+                "canWrite": can_write_kb(emp.role, s.settings.kb_write_role),
             }
         ]
 
     @app.get("/v1/kb/documents")
     def kb_documents(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
         return [
-            {"id": d.id, "name": d.name, "chunks": d.chunks, "updatedAt": d.updated_at}
+            {
+                "id": d.id,
+                "name": d.name,
+                "chunks": d.chunks,
+                "updatedAt": d.updated_at,
+                "uploadedBy": d.uploaded_by,
+                "trust": d.trust,
+                "sha256": d.sha256,
+                "canDelete": can_delete_document(emp.role, emp.id, d.uploaded_by),
+            }
             for d in svc().store.documents_of(emp.department_id)
         ]
 
     @app.post("/v1/kb/documents")
     async def kb_upload(body: DocumentIn, emp: Employee = Depends(employee)) -> dict[str, Any]:
+        s = svc()
+        if not can_write_kb(emp.role, s.settings.kb_write_role):
+            raise HTTPException(403, "only department admins can upload documents")
         if len(body.text) > MAX_DOC_CHARS:
             raise HTTPException(413, "document too large")
-        s = svc()
-        doc_id = s.store.upsert_document(emp.department_id, body.name, 0, emp.id)
-        n = await s.kb.ingest(emp.department_id, doc_id, body.name, body.text)
-        s.store.upsert_document(emp.department_id, body.name, n, emp.id)
-        return {"id": doc_id, "chunks": n}
+        if s.settings.kb_guard:
+            verdict = await s.guard.check_input(f"Document {body.name}:\n{body.text}")
+            metrics.GUARD.labels("document", "safe" if verdict.safe else verdict.reason).inc()
+            if not verdict.safe:
+                kb_audit(emp, "guard", f"upload {body.name!r} blocked: {verdict.reason} {','.join(verdict.categories)}")
+                reason = (
+                    "the Safety Guard could not give a verdict"
+                    if verdict.reason != "unsafe"
+                    else f"blocked by the Safety Guard ({', '.join(verdict.categories) or 'unsafe content'})"
+                )
+                raise HTTPException(422, f"document {reason}")
+        digest = hashlib.sha256(body.text.encode()).hexdigest()
+        trust = "trusted" if emp.role == "admin" else "member"
+        doc_id = s.store.upsert_document(emp.department_id, body.name, 0, emp.id, digest, trust)
+        n = await s.kb.ingest(emp.department_id, doc_id, body.name, body.text, emp.id, trust)
+        s.store.upsert_document(emp.department_id, body.name, n, emp.id, digest, trust)
+        kb_audit(emp, "kb", f"upload {body.name!r} sha256={digest} chunks={n} trust={trust}")
+        return {"id": doc_id, "chunks": n, "sha256": digest, "trust": trust}
 
     @app.delete("/v1/kb/documents/{doc_id}")
     async def kb_delete(doc_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:
         s = svc()
-        if not s.store.delete_document(emp.department_id, doc_id):
+        doc = s.store.document(emp.department_id, doc_id)
+        if doc is None:
             raise HTTPException(404, "document not found")
+        if not can_delete_document(emp.role, emp.id, doc.uploaded_by):
+            raise HTTPException(403, "only the uploader or a department admin can delete this document")
+        s.store.delete_document(emp.department_id, doc_id)
         await s.kb.delete_document(emp.department_id, doc_id)
+        kb_audit(emp, "kb", f"delete {doc.name!r} sha256={doc.sha256}")
         return {"ok": True}
 
     @app.post("/v1/kb/search")
@@ -300,11 +424,26 @@ def create_app(services: Services | None = None) -> FastAPI:
         hits = await s.kb.search(emp.department_id, body.query, body.k, collection_name=dept.name if dept else "")
         return [h.dump() for h in hits]
 
+    @app.get("/v1/kb/audit")
+    async def kb_audit_list(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        return svc().store.audit_of(f"kb-{emp.department_id}")
+
     @app.get("/v1/events")
-    async def events(request: Request, goal: str | None = None, emp: Employee = Depends(employee)) -> StreamingResponse:
-        """All of the employee's events; with `?goal=<id>` the stream ends when that goal ends."""
-        bus = svc().brain.bus
-        q = bus.subscribe(emp.id)
+    async def events(
+        request: Request,
+        goal: str | None = None,
+        after: int | None = None,
+        emp: Employee = Depends(employee),
+        last_event_id: str | None = Header(default=None),
+    ) -> StreamingResponse:
+        """All of the employee's events. Each has an `id:`; reconnect with `Last-Event-ID` (or
+        `?after=<id>`) to receive what was missed. With `?goal=<id>` the stream ends when that
+        goal ends."""
+        bus = svc().bus
+        resume = after
+        if last_event_id and last_event_id.strip().isdigit():
+            resume = int(last_event_id.strip())
+        q = await bus.open(emp.id, resume)
 
         async def stream() -> AsyncIterator[str]:
             try:
@@ -315,11 +454,13 @@ def create_app(services: Services | None = None) -> FastAPI:
                     except TimeoutError:
                         yield ": keepalive\n\n"
                         continue
-                    yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+                    seq = getattr(ev, "seq", 0)
+                    head = f"id: {seq}\n" if seq else ""
+                    yield f"{head}data: {json.dumps(ev, ensure_ascii=False)}\n\n"
                     if goal is not None and ev.get("type") == "done" and ev.get("goalId") == goal:
                         return
             finally:
-                bus.unsubscribe(emp.id, q)
+                await bus.close(emp.id, q)
 
         return StreamingResponse(
             stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}

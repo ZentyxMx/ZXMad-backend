@@ -1,5 +1,5 @@
-"""Goal, task and event shapes. JSON is identical to the Rust side (serde camelCase), so the
-MADI desktop UI renders server goals with the same parsers (`panels/mad/model/parse.ts`)."""
+"""Goal, task and event shapes of the `/v1` API (camelCase JSON). Clients such as MADI parse
+them; new fields are allowed, breaking changes go to `/v2` (see docs/api.md)."""
 
 from __future__ import annotations
 
@@ -75,6 +75,11 @@ class Task(Camel):
     artifacts: list[str] = Field(default_factory=list)
     evidence: list[str] = Field(default_factory=list)
     log: list[LogLine] = Field(default_factory=list)
+    # Policy: risk of the task (from its agent) and whether it waits for the employee's approval.
+    risk: str = "low"
+    requires_approval: bool = False
+    # Per-task limit asked by the planner (never above MAD_TASK_TIMEOUT_S).
+    timeout_s: int | None = None
 
     def push_log(self, kind: LogKind, text: str) -> LogLine:
         line = LogLine(
@@ -101,6 +106,9 @@ class Evidence(Camel):
     excerpt: str
     task_id: str
     root: str = ""
+    # Provenance of the excerpt's document: who uploaded it and how much it is trusted.
+    doc_id: str = ""
+    trust: str = "member"
 
 
 class ClaimCheck(Camel):
@@ -155,6 +163,12 @@ class Goal(Camel):
     spent_usd: float = 0.0
     usage: Usage = Field(default_factory=Usage)
     error: str | None = None
+    # Why a `paused` goal waits: "approval" (a task or tool) or "budget".
+    pause_reason: str | None = None
+    # SHA-256 of the validated plan (also in the audit chain) and the estimate before running.
+    plan_hash: str = ""
+    estimated_tokens: int = 0
+    estimated_usd: float = 0.0
     # Server-only fields (not part of the desktop schema; ignored by its parser).
     owner_id: str = ""
     department_id: str = ""
@@ -178,6 +192,7 @@ class Goal(Camel):
             "done": sum(t.state == "done" for t in planned),
             "failed": sum(t.state == "failed" for t in planned),
             "error": self.error,
+            "pauseReason": self.pause_reason,
         }
 
     def ready(self) -> list[str]:

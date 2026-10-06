@@ -1,7 +1,10 @@
-"""MAD's orchestrator on the server: guard → plan (validated DAG) → specialists in parallel
-(CrewAI) → cited synthesis → guard → verification. Same behaviour and event schema as the
-desktop brain (`src-tauri/src/mad/brain.rs`), plus the mandatory Safety Guard, departments
-and token budgets.
+"""MAD's Brain, the heart of the Control Plane:
+
+guard → plan (validated DAG) → estimate → policy → specialists in parallel (CrewAI) → cited
+synthesis → guard → verification (with a correction round) → audit.
+
+Every decision that matters goes through the Policy Engine, the budget and the audit chain;
+approvals are durable, expire and are bound to the hash of their action.
 """
 
 from __future__ import annotations
@@ -16,8 +19,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .agents import SPECS, AgentRunner, AskUserTool, KbSearchTool, agent_infos, spec
+from . import metrics
+from .agents import AgentRunner, AskUserTool, KbSearchTool
+from .budget import Budget, Over
 from .config import Endpoint, Settings
+from .events import EventBus
 from .guard import SafetyGuard, Verdict
 from .llm import LlmError, OpenAICompat
 from .models import (
@@ -28,12 +34,15 @@ from .models import (
     Goal,
     Task,
     Usage,
+    Verification,
     event,
     now_ms,
 )
 from .plan import PlanError, parse_plan
+from .policy import Action, ActionClass, Decision, decide
 from .prompts import (
     cited_ids,
+    correction_user,
     format_evidence,
     goal_text,
     parse_verification,
@@ -46,7 +55,9 @@ from .prompts import (
     verifier_user,
 )
 from .rag import KnowledgeBase
+from .registry import SPECS, AgentSpec, agent_infos, spec
 from .router import Router, RouterUnavailable
+from .sandbox import SandboxError, Workspace
 from .store import Employee, Store
 
 log = logging.getLogger("mad")
@@ -55,10 +66,9 @@ MAX_GOAL_CHARS = 20_000
 MAX_ATTACHMENTS = 5
 MAX_ATTACHMENT_CHARS = 200_000
 MAX_RESULT_CHARS = 40_000
+# How often a waiting approval looks for a decision taken through another API process.
+DECISION_POLL_S = 2.0
 
-
-# Searches per task before the agent is told to answer with what it has.
-KB_SEARCH_LIMIT = 4
 STOP_SEARCHING = (
     "Search limit reached ({n} searches). Do not search again: write your findings now with the excerpts "
     "you already have, citing their ids, and say what the knowledge base does not cover."
@@ -67,29 +77,6 @@ STOP_SEARCHING = (
 
 class GoalError(Exception):
     """A request about a goal that cannot be honoured (not found, wrong state…)."""
-
-
-class EventBus:
-    """Per-employee fan-out of `madi:mad` events to SSE subscribers."""
-
-    def __init__(self) -> None:
-        self._subs: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
-        self.loop: asyncio.AbstractEventLoop | None = None
-
-    def subscribe(self, employee_id: str) -> asyncio.Queue[dict[str, Any]]:
-        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=2_000)
-        self._subs.setdefault(employee_id, set()).add(q)
-        return q
-
-    def unsubscribe(self, employee_id: str, q: asyncio.Queue[dict[str, Any]]) -> None:
-        self._subs.get(employee_id, set()).discard(q)
-
-    def publish(self, employee_id: str, ev: dict[str, Any]) -> None:
-        for q in list(self._subs.get(employee_id, ())):
-            if q.full():
-                with contextlib.suppress(asyncio.QueueEmpty):
-                    q.get_nowait()
-            q.put_nowait(ev)
 
 
 @dataclass
@@ -107,6 +94,7 @@ class Run:
     tasks: dict[str, asyncio.Task[Any]] = field(default_factory=dict)
     cancelled_tasks: set[str] = field(default_factory=set)
     running: bool = False
+    budget_note: str = ""
 
 
 class Brain:
@@ -130,7 +118,8 @@ class Brain:
         self.guard = guard
         self.runner = runner
         self.bus = bus
-        self.artifacts_dir = artifacts_dir
+        self.workspace = Workspace(artifacts_dir, settings.max_artifact_bytes)
+        self.budget = Budget(settings, store)
         self.runs: dict[str, Run] = {}
         self.pending: dict[str, Pending] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -140,15 +129,34 @@ class Brain:
     # ---- lifecycle -----------------------------------------------------------------------
 
     def start(self) -> None:
+        """Called once the event loop runs. Goals that were active when MAD stopped resume from
+        their last saved state (or fail, with `MAD_RESUME_ON_RESTART=false`)."""
         self.loop = asyncio.get_running_loop()
         self.bus.loop = self.loop
+        self.workspace.clean_temp()
         for g in self.store.active_goals():
-            g.state = "failed"
-            g.error = "interrupted: the MAD server restarted while this goal was running"
+            self.store.close_pending_of_goal(g.id, "expired")
+            if not self.s.resume_on_restart:
+                g.state, g.error = "failed", "interrupted: the MAD server restarted while this goal was running"
+                for t in g.tasks:
+                    if t.state not in ("done", "failed", "cancelled"):
+                        t.state, t.ended_at = "cancelled", now_ms()
+                self.store.save_goal(g)
+                continue
+            g.tasks = [t for t in g.tasks if t.kind == "planned"]
             for t in g.tasks:
-                if t.state not in ("done", "failed", "cancelled"):
-                    t.state, t.ended_at = "cancelled", now_ms()
-            self.store.save_goal(g)
+                if t.state in ("running", "waitingApproval", "waitingUser"):
+                    t.state, t.started_at = "queued", None
+            g.pause_reason = None
+            run = Run(g)
+            self.runs[g.id] = run
+            self._audit(run, "goal", None, f"resumed after a restart (state {g.state})")
+            self._start(run)
+
+    async def stop(self) -> None:
+        for run in self.runs.values():
+            for t in run.tasks.values():
+                t.cancel()
 
     # ---- helpers --------------------------------------------------------------------------
 
@@ -162,8 +170,11 @@ class Brain:
     def _emit_goal(self, run: Run) -> None:
         self._emit(run.goal, event("goal", goal=run.goal.summary()))
 
-    def _set_state(self, run: Run, state: str) -> None:
+    def _set_state(self, run: Run, state: str, pause_reason: str | None = None) -> None:
         run.goal.state = state  # type: ignore[assignment]
+        run.goal.pause_reason = pause_reason if state == "paused" else None
+        if state in ("done", "failed", "cancelled"):
+            metrics.GOALS.labels(state).inc()
         self._save(run)
         self._emit_goal(run)
 
@@ -174,12 +185,18 @@ class Brain:
         line = task.push_log(kind, text)  # type: ignore[arg-type]
         self._emit(run.goal, event("log", goal_id=run.goal.id, task_id=task.id, line=line))
 
-    def _audit(self, run: Run, kind: str, task_id: str | None, detail: str) -> None:
-        self.store.audit(run.goal.id, run.goal.owner_id, kind, task_id, detail)
+    def _audit(
+        self, run: Run, kind: str, task_id: str | None, detail: str, actor: str = "mad", model: str | None = None
+    ) -> None:
+        g = run.goal
+        entry = self.store.audit(
+            g.id, g.owner_id, kind, task_id, detail, actor=actor, model=model, department_id=g.department_id
+        )
+        self.bus.domain("mad.audit.recorded", entry)
 
     def _account(self, run: Run, task: Task | None, usage: Usage, model: str) -> None:
-        cost = usage.total * self.s.usd_per_mtok / 1_000_000
         g = run.goal
+        cost = self.budget.cost(model, usage)
         g.usage.add(usage)
         g.spent_usd += cost
         if task is not None:
@@ -187,7 +204,12 @@ class Brain:
             task.cost_usd += cost
             task.model = model
             task.provider = "local"
-        day = self.store.add_tokens(g.owner_id, usage.total)
+        self.budget.record(g, usage, cost)
+        metrics.TOKENS.labels(model, "input").inc(usage.input_tokens)
+        metrics.TOKENS.labels(model, "output").inc(usage.output_tokens)
+        metrics.TOKENS.labels(model, "cached").inc(usage.cache_read_tokens)
+        metrics.USD.labels(model).inc(cost)
+        _, day_usd = self.store.usage_today(g.owner_id)
         self._emit(
             g,
             event(
@@ -195,77 +217,153 @@ class Brain:
                 goal_id=g.id,
                 spent_usd=g.spent_usd,
                 budget_usd=g.budget_usd,
-                day_spent_usd=day * self.s.usd_per_mtok / 1_000_000,
-                day_budget_usd=0.0,
+                day_spent_usd=day_usd,
+                day_budget_usd=self.s.daily_usd_budget,
                 usage=g.usage,
             ),
         )
         self._audit(
-            run, "model", task.id if task else None, f"{model} in={usage.input_tokens} out={usage.output_tokens}"
+            run,
+            "model",
+            task.id if task else None,
+            f"in={usage.input_tokens} out={usage.output_tokens} cached={usage.cache_read_tokens} usd={cost:.6f}",
+            actor=task.agent if task else "mad",
+            model=model,
         )
 
-    def _over_budget(self, run: Run) -> tuple[str, int, int] | None:
-        g = run.goal
-        if g.usage.total >= g.token_budget:
-            return ("goal", g.usage.total, g.token_budget)
-        day = self.store.tokens_today(g.owner_id)
-        if not g.allow_over_daily and day >= self.s.daily_token_budget:
-            return ("daily", day, self.s.daily_token_budget)
-        return None
+    def _over_budget(self, run: Run) -> Over | None:
+        return self.budget.over(run.goal)
 
     async def _ask_budget(self, run: Run) -> bool:
+        """True when the goal may spend more: within limits, or the employee approved going over.
+        Department limits are hard and cannot be approved."""
         over = self._over_budget(run)
         if over is None:
             return True
-        scope, spent, budget = over
-        proposed = spent + max(budget, 50_000) if scope == "goal" else budget
+        if over.hard:
+            run.budget_note = f"department daily {over.unit} budget reached ({over.spent:g}/{over.budget:g})"
+            self._audit(run, "budget", None, run.budget_note)
+            return False
+        spent_tokens, budget_tokens = run.goal.usage.total, run.goal.token_budget
+        if over.scope == "daily" and over.unit == "tokens":
+            spent_tokens, budget_tokens = int(over.spent), int(over.budget)
+        proposed = self.budget.proposed(over)
         allowed = await self._wait(
             run,
             None,
             "approval",
             {
                 "kind": "tokens",
-                "spentTokens": spent,
-                "budgetTokens": budget,
-                "proposedTokens": proposed,
-                "daily": scope == "daily",
+                "scope": over.scope,
+                "unit": over.unit,
+                "spentTokens": spent_tokens,
+                "budgetTokens": budget_tokens,
+                "proposedTokens": int(proposed) if over.unit == "tokens" else budget_tokens,
+                "spentUsd": over.spent if over.unit == "usd" else run.goal.spent_usd,
+                "budgetUsd": over.budget if over.unit == "usd" else run.goal.budget_usd,
+                "proposedUsd": proposed if over.unit == "usd" else None,
+                "daily": over.daily,
+                "risk": "medium",
             },
+            action=Action(
+                kind="budget",
+                cls=ActionClass.WRITE,
+                actor="mad",
+                target=f"{over.scope}:{over.unit}",
+                summary=f"raise the {over.scope} {over.unit} budget from {over.budget:g} to {proposed:g}",
+            ),
         )
-        self._audit(run, "approval", None, f"token budget ({scope}): {'allowed' if allowed else 'denied'}")
+        self._audit(run, "approval", None, f"budget ({over.scope} {over.unit}): {'allowed' if allowed else 'denied'}")
         if allowed:
-            if scope == "daily":
-                run.goal.allow_over_daily = True
-            else:
-                run.goal.token_budget = proposed
+            self.budget.raise_limit(run.goal, over)
+        else:
+            run.budget_note = f"{over.scope} {over.unit} budget reached"
         return bool(allowed)
 
-    async def _wait(self, run: Run, task: Task | None, kind: str, payload: dict[str, Any]) -> Any:
-        """Opens an approval or a question and waits for the owner's answer (or cancellation)."""
+    async def _wait(
+        self, run: Run, task: Task | None, kind: str, payload: dict[str, Any], action: Action | None = None
+    ) -> Any:
+        """Opens an approval or a question and waits for the owner's answer, the goal's
+        cancellation or the expiry (which counts as "no"). The item is stored, so it survives
+        a lost connection and can be decided through any API process."""
         assert self.loop is not None
+        g = run.goal
         pid = f"{'ap' if kind == 'approval' else 'q'}-{uuid.uuid4().hex[:16]}"
+        created = now_ms()
+        expires = created + self.s.approval_ttl_s * 1_000
+        action_hash = action.hash(g.id) if action is not None else ""
+        view: dict[str, Any] = {
+            "id": pid,
+            "goalId": g.id,
+            "taskId": task.id if task else None,
+            "createdAt": created,
+            "expiresAt": expires,
+            **payload,
+        }
+        if action is not None:
+            view |= {
+                "actionHash": action_hash,
+                "action": action.summary,
+                "actor": action.actor,
+                "actionClass": action.cls.value,
+                "risk": payload.get("risk", action.effective_risk.label),
+            }
         fut: asyncio.Future[Any] = self.loop.create_future()
-        view = {"id": pid, "goalId": run.goal.id, "taskId": task.id if task else None, "createdAt": now_ms(), **payload}
-        self.pending[pid] = Pending(view, run.goal.id, run.goal.owner_id, fut)
-        previous = run.goal.state
+        self.store.open_pending(pid, g.id, g.owner_id, task.id if task else None, kind, view, expires, action_hash)
+        self.pending[pid] = Pending(view, g.id, g.owner_id, fut)
+        previous = g.state
+        approval_kind = str(payload.get("kind", kind))
         if kind == "approval":
-            self._set_state(run, "paused")
-            self._emit(run.goal, event("approval", approval=view))
+            self._set_state(run, "paused", "budget" if approval_kind == "tokens" else "approval")
+            self._emit(g, event("approval", approval=view))
         else:
-            self._emit(run.goal, event("question", question=view))
+            self._emit(g, event("question", question=view))
+        timer = metrics.Timer()
+        result: Any = None
+        outcome = "expired"
         waiter = asyncio.ensure_future(run.cancelled.wait())
-        done, _ = await asyncio.wait({fut, waiter}, return_when=asyncio.FIRST_COMPLETED)
-        waiter.cancel()
-        self.pending.pop(pid, None)
-        self._emit(run.goal, event("approvalClosed" if kind == "approval" else "questionClosed", id=pid))
+        try:
+            while True:
+                remaining = expires / 1_000 - now_ms() / 1_000
+                if remaining <= 0:
+                    self.store.close_pending(pid, "expired")
+                    break
+                done, _ = await asyncio.wait(
+                    {fut, waiter}, timeout=min(DECISION_POLL_S, remaining), return_when=asyncio.FIRST_COMPLETED
+                )
+                if fut in done and not fut.cancelled():
+                    result, outcome = fut.result(), "decided"
+                    break
+                if waiter in done:
+                    self.store.close_pending(pid, "cancelled")
+                    outcome = "cancelled"
+                    break
+                item = self.store.pending_item(pid)
+                if item is not None and item.status != "pending":
+                    # Decided through another API process.
+                    outcome = "decided" if item.status in ("approved", "denied", "answered") else item.status
+                    result = item.status == "approved" if kind == "approval" else item.answer
+                    break
+        finally:
+            waiter.cancel()
+            self.pending.pop(pid, None)
+        if kind == "approval":
+            label = "approved" if result is True else "denied" if outcome == "decided" else outcome
+            metrics.APPROVALS.labels(approval_kind, label).inc()
+            metrics.APPROVAL_SECONDS.labels(approval_kind).observe(timer.seconds)
+        self._emit(g, event("approvalClosed" if kind == "approval" else "questionClosed", id=pid))
         if kind == "approval" and not run.cancelled.is_set():
-            self._set_state(run, previous)
-        return fut.result() if fut in done and not fut.cancelled() else None
+            self._set_state(run, previous if previous != "paused" else "running")
+        return result
 
     def _guard_message(self, where: str, v: Verdict) -> str:
         if v.reason in ("unavailable", "unparsable", "disabled"):
             return f"{where}: the Safety Guard could not give a verdict ({v.reason}); MAD does not continue without it"
         cats = ", ".join(v.categories) or "unsafe content"
         return f"{where}: blocked by the Safety Guard ({cats})"
+
+    def _guard_metric(self, where: str, v: Verdict) -> None:
+        metrics.GUARD.labels(where, "safe" if v.safe else v.reason).inc()
 
     # ---- queries --------------------------------------------------------------------------
 
@@ -292,10 +390,10 @@ class Brain:
         return [g.summary() for g in sorted(stored.values(), key=lambda g: -g.created_at)]
 
     def pending_of(self, employee: Employee) -> dict[str, list[dict[str, Any]]]:
-        mine = [p for p in self.pending.values() if p.owner_id == employee.id]
+        mine = self.store.pending_of(employee.id)
         return {
-            "approvals": [p.view for p in mine if p.view["id"].startswith("ap-")],
-            "questions": [p.view for p in mine if p.view["id"].startswith("q-")],
+            "approvals": [p.view for p in mine if p.kind == "approval"],
+            "questions": [p.view for p in mine if p.kind == "question"],
         }
 
     def _has_model(self, spec_id: str) -> bool:
@@ -303,7 +401,7 @@ class Brain:
         return s is not None and bool(self.router.chain(s.model_role))
 
     def agents(self) -> list[dict[str, Any]]:
-        """Agents without a configured model (e.g. `code` with `MAD_CODE=null`) show as
+        """Agents without a configured model (e.g. `code` with `MAD_CODE_ENABLED=false`) show as
         unavailable and are never offered to the planner."""
         return [
             {**a, "available": a["available"] and self._has_model(a["id"])} if a["plannable"] else a
@@ -313,8 +411,18 @@ class Brain:
     # ---- commands -------------------------------------------------------------------------
 
     async def submit(
-        self, employee: Employee, text: str, attachments: list[Attachment], autonomy: str | None, locale: str
+        self,
+        employee: Employee,
+        text: str,
+        attachments: list[Attachment],
+        autonomy: str | None,
+        locale: str,
+        idempotency_key: str | None = None,
     ) -> str:
+        if idempotency_key:
+            existing = self.store.goal_by_idempotency(employee.id, idempotency_key)
+            if existing:
+                return existing
         text = text.strip()
         if not text or len(text) > MAX_GOAL_CHARS:
             raise GoalError("the goal must have between 1 and 20000 characters")
@@ -331,12 +439,21 @@ class Brain:
             owner_id=employee.id,
             department_id=employee.department_id,
             token_budget=self.s.goal_token_budget,
+            budget_usd=self.s.goal_usd_budget,
         )
         run = Run(goal)
+        goal.updated_at = now_ms()
+        try:
+            self.store.save_goal(goal, idempotency_key)
+        except Exception:
+            # Same key submitted twice at the same time: the first one wins.
+            existing = self.store.goal_by_idempotency(employee.id, idempotency_key) if idempotency_key else None
+            if existing:
+                return existing
+            raise
         self.runs[goal.id] = run
-        self._save(run)
         self._emit_goal(run)
-        self._audit(run, "goal", None, f"submitted autonomy={goal.autonomy}")
+        self._audit(run, "goal", None, f"submitted autonomy={goal.autonomy}", actor=employee.id)
         self._start(run)
         return goal.id
 
@@ -346,6 +463,7 @@ class Brain:
         run.running = True
 
         async def drive() -> None:
+            metrics.GOALS_ACTIVE.inc()
             try:
                 await self._drive(run)
             except Exception as e:  # defensive: a bug must not leave the goal "running" forever
@@ -353,6 +471,7 @@ class Brain:
                 await self._fail(run, f"internal error: {type(e).__name__}")
             finally:
                 run.running = False
+                metrics.GOALS_ACTIVE.dec()
 
         try:
             asyncio.get_running_loop()
@@ -391,7 +510,11 @@ class Brain:
         if run.goal.state != "proposed":
             raise GoalError("only a proposed plan can be executed")
         run.goal.autonomy = "assistant"
-        self._audit(run, "approval", None, "plan approved by the user")
+        self._audit(
+            run, "approval", None, f"plan approved by the employee (plan {run.goal.plan_hash[:16]})", actor=employee.id
+        )
+        for t in run.goal.tasks:
+            self._apply_policy(run, t)
         self._start(run)
 
     def cancel_goal(self, employee: Employee, goal_id: str) -> None:
@@ -402,9 +525,10 @@ class Brain:
         for p in list(self.pending.values()):
             if p.goal_id == goal_id and not p.future.done():
                 p.future.set_result(None)
-        if run.goal.state == "proposed":
+        self.store.close_pending_of_goal(goal_id, "cancelled")
+        if run.goal.state == "proposed" or (run.goal.state in ACTIVE and not run.running):
             self._finish_cancelled(run)
-        self._audit(run, "goal", None, "cancelled by the user")
+        self._audit(run, "goal", None, "cancelled by the employee", actor=employee.id)
 
     def cancel_task(self, employee: Employee, goal_id: str, task_id: str) -> None:
         run = self._owned(employee, goal_id)
@@ -435,27 +559,53 @@ class Brain:
             run.goal,
             event("plan", goal_id=goal_id, summary=run.goal.plan_summary, tasks=[t.light() for t in run.goal.tasks]),
         )
-        self._audit(run, "task", task_id, f"retry requested ({len(reset)} tasks reset)")
+        self._audit(run, "task", task_id, f"retry requested ({len(reset)} tasks reset)", actor=employee.id)
         self._start(run)
 
     def delete_goal(self, employee: Employee, goal_id: str) -> None:
+        """Deletes the goal and its artifacts; its audit chain stays."""
         run = self._owned(employee, goal_id)
         if run.goal.state in ACTIVE:
             raise GoalError("cancel the goal before deleting it")
+        self._audit(run, "goal", None, "deleted by the employee (content and artifacts removed)", actor=employee.id)
+        self.store.close_pending_of_goal(goal_id, "cancelled")
         self.runs.pop(goal_id, None)
         self.store.delete_goal(goal_id)
-        folder = self.artifacts_dir / goal_id
-        if folder.is_dir():
-            for f in folder.iterdir():
-                f.unlink(missing_ok=True)
-            folder.rmdir()
+        with contextlib.suppress(SandboxError):
+            self.workspace.remove(goal_id)
         self._emit(run.goal, event("goalDeleted", goal_id=goal_id))
 
-    def answer(self, employee: Employee, pending_id: str, value: Any) -> bool:
-        p = self.pending.get(pending_id)
-        if p is None or p.owner_id != employee.id or p.future.done():
+    def answer(self, employee: Employee, pending_id: str, value: Any, action_hash: str | None = None) -> bool:
+        """Decides an approval (`value` is a bool) or answers a question (`value` is text). Only
+        the owner, only once, only before it expires; with `action_hash`, only if it matches
+        what the card showed."""
+        item = self.store.pending_item(pending_id)
+        if item is None or item.owner_id != employee.id or item.status != "pending":
             return False
-        p.future.set_result(value)
+        if action_hash and item.action_hash and action_hash != item.action_hash:
+            return False
+        if item.kind == "approval":
+            status, text = ("approved" if value is True else "denied"), None
+        else:
+            status, text = "answered", str(value or "")
+        if not self.store.decide_pending(pending_id, employee.id, status, text):
+            return False
+        local = self.pending.get(pending_id)
+        if local is not None and not local.future.done():
+            local.future.set_result(value if item.kind == "question" else value is True)
+        if item.kind == "approval":
+            g = self.store.load_goal(item.goal_id)
+            if g is not None:
+                entry = self.store.audit(
+                    g.id,
+                    employee.id,
+                    "approval",
+                    item.task_id,
+                    f"{item.view.get('kind', 'approval')} {status} by the employee (hash {item.action_hash[:16]})",
+                    actor=employee.id,
+                    department_id=g.department_id,
+                )
+                self.bus.domain("mad.audit.recorded", entry)
         return True
 
     def artifact_text(self, employee: Employee, goal_id: str, artifact_id: str) -> str:
@@ -463,28 +613,21 @@ class Brain:
         art = next((a for a in goal.artifacts if a.id == artifact_id), None)
         if art is None:
             raise GoalError("artifact not found")
-        path = (self.artifacts_dir / art.path).resolve()
-        if not path.is_relative_to(self.artifacts_dir.resolve()):
-            raise GoalError("artifact not found")
-        return path.read_text(encoding="utf-8")
+        try:
+            return self.workspace.read(art.path)
+        except SandboxError as e:
+            raise GoalError("artifact not found") from e
 
     def _write_artifact(self, goal: Goal, task_id: str, title: str, text: str) -> Artifact:
         slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "documento"
-        folder = self.artifacts_dir / goal.id
-        folder.mkdir(parents=True, exist_ok=True)
-        name, n = f"{slug}.md", 2
-        while (folder / name).exists():
-            name, n = f"{slug}-{n}.md", n + 1
-        tmp = folder / f".{name}.tmp"
-        tmp.write_text(text, encoding="utf-8")
-        tmp.replace(folder / name)
+        path = self.workspace.write((goal.id,), f"{slug}.md", text)
         return Artifact(
             id=f"a-{uuid.uuid4().hex}",
             task_id=task_id,
-            name=name,
+            name=path.rsplit("/", 1)[-1],
             kind="markdown",
             size=len(text.encode()),
-            path=f"{goal.id}/{name}",
+            path=path,
             created_at=now_ms(),
         )
 
@@ -494,11 +637,14 @@ class Brain:
         g = run.goal
         if not g.tasks:
             verdict = await self.guard.check_input(goal_text(g.text, g.attachments))
+            self._guard_metric("input", verdict)
             self._audit(run, "guard", None, f"input: {verdict.reason} {', '.join(verdict.categories)}".strip())
             if not verdict.safe:
                 await self._fail(run, self._guard_message("goal", verdict))
                 return
             if not await self._plan(run):
+                return
+            if not await self._check_estimate(run):
                 return
             if g.autonomy == "advisor":
                 self._set_state(run, "proposed")
@@ -521,12 +667,15 @@ class Brain:
         self, run: Run, role: str, messages: list[dict[str, Any]], task: Task | None = None, **kw: Any
     ) -> str:
         ep: Endpoint = await self.router.pick(role)
+        timer = metrics.Timer()
         try:
             out = await self.llm.chat(ep, messages, **kw)
         except LlmError as e:
+            metrics.MODEL_ERRORS.labels(role, e.kind).inc()
             if e.kind in ("unavailable", "timeout"):
                 self.router.mark_down(ep)
             raise
+        metrics.MODEL_SECONDS.labels(role, ep.model).observe(timer.seconds)
         self._account(run, task, out.usage, ep.model)
         return out.text
 
@@ -537,29 +686,56 @@ class Brain:
         names = ", ".join(d.name for d in docs[:20])
         return f"{len(docs)} documents ({sum(d.chunks for d in docs)} excerpts): {names}"
 
+    def _task_action(self, task: Task, agent: AgentSpec) -> Action:
+        return Action(
+            kind="task",
+            cls=agent.action_class,
+            actor=agent.id,
+            target=task.id,
+            summary=f"{agent.id}: {task.title}",
+            risk=agent.effective_risk,
+            tags=agent.extra_tags,
+            detail={"permissions": list(agent.permissions), "instructions": task.instructions[:1_000]},
+        )
+
+    def _apply_policy(self, run: Run, task: Task) -> Decision:
+        agent = spec(task.agent)
+        if agent is None:
+            return Decision.DENY
+        action = self._task_action(task, agent)
+        autonomy = "assistant" if run.goal.autonomy == "advisor" else run.goal.autonomy
+        decision = decide(action, autonomy)
+        task.risk = action.effective_risk.label
+        task.requires_approval = decision == Decision.ASK
+        metrics.POLICY.labels("task", decision.value).inc()
+        return decision
+
     async def _plan(self, run: Run) -> bool:
         g = run.goal
         if not await self._ask_budget(run):
-            await self._fail(run, "token budget reached before planning")
+            await self._fail(run, f"{run.budget_note or 'budget reached'} before planning")
             return False
         agents = [s.info() for s in SPECS if self._has_model(s.id)]
         ids = [a["id"] for a in agents]
-        system = planner_system(agents, self._knowledge_summary(g.department_id), self.s.max_tasks, g.locale)
+        system = planner_system(
+            agents, self._knowledge_summary(g.department_id), self.s.max_tasks, g.locale, self.s.max_depth
+        )
         messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": goal_text(g.text, g.attachments)},
         ]
+        limits = (ids, self.s.max_tasks, self.s.max_depth, self.s.task_timeout_s)
         try:
             first = await self._model(run, "plan", messages, max_tokens=8_000, enable_thinking=True)
             try:
-                plan = parse_plan(first, ids, self.s.max_tasks)
+                plan = parse_plan(first, *limits)
             except PlanError as e:
                 messages += [
                     {"role": "assistant", "content": first},
                     {"role": "user", "content": repair_prompt(e.problems)},
                 ]
                 second = await self._model(run, "plan", messages, max_tokens=8_000, enable_thinking=True)
-                plan = parse_plan(second, ids, self.s.max_tasks)
+                plan = parse_plan(second, *limits)
         except PlanError as e:
             await self._fail(run, f"the plan is not valid: {'; '.join(e.problems)}")
             return False
@@ -567,13 +743,73 @@ class Brain:
             await self._fail(run, f"planning failed: {e}")
             return False
         g.plan_summary = plan.summary
+        g.plan_hash = plan.hash()
         g.tasks = [
-            Task(id=t.id, agent=t.agent, title=t.title, instructions=t.instructions, depends_on=t.depends_on)
+            Task(
+                id=t.id,
+                agent=t.agent,
+                title=t.title,
+                instructions=t.instructions,
+                depends_on=t.depends_on,
+                timeout_s=t.timeout_s,
+            )
             for t in plan.tasks
         ]
+        for t in g.tasks:
+            self._apply_policy(run, t)
+        plan_model = self.s.plan.model
+        g.estimated_tokens, g.estimated_usd = self.budget.estimate(len(g.tasks), plan_model)
         self._save(run)
         self._emit(g, event("plan", goal_id=g.id, summary=g.plan_summary, tasks=[t.light() for t in g.tasks]))
-        self._audit(run, "plan", None, f"{len(g.tasks)} tasks: " + ", ".join(f"{t.id}={t.agent}" for t in g.tasks))
+        self._audit(
+            run,
+            "plan",
+            None,
+            f"plan {g.plan_hash} · {len(g.tasks)} tasks: "
+            + ", ".join(f"{t.id}={t.agent}{'(approval)' if t.requires_approval else ''}" for t in g.tasks)
+            + f" · estimate {g.estimated_tokens} tokens ${g.estimated_usd:.4f}",
+        )
+        return True
+
+    async def _check_estimate(self, run: Run) -> bool:
+        """Before running, asks once when the estimate does not fit in the goal's budget."""
+        g = run.goal
+        remaining = g.token_budget - g.usage.total
+        if g.estimated_tokens <= remaining and not (g.budget_usd and g.estimated_usd > g.budget_usd - g.spent_usd):
+            return True
+        proposed = g.usage.total + g.estimated_tokens
+        allowed = await self._wait(
+            run,
+            None,
+            "approval",
+            {
+                "kind": "tokens",
+                "scope": "estimate",
+                "unit": "tokens",
+                "spentTokens": g.usage.total,
+                "budgetTokens": g.token_budget,
+                "proposedTokens": proposed,
+                "spentUsd": g.spent_usd,
+                "budgetUsd": g.budget_usd,
+                "proposedUsd": round(g.spent_usd + g.estimated_usd, 4),
+                "daily": False,
+                "risk": "medium",
+            },
+            action=Action(
+                kind="budget",
+                cls=ActionClass.WRITE,
+                actor="mad",
+                target="estimate",
+                summary=f"run a plan estimated at {g.estimated_tokens} tokens (${g.estimated_usd:.4f})",
+            ),
+        )
+        self._audit(run, "approval", None, f"estimate over budget: {'allowed' if allowed else 'denied'}")
+        if not allowed:
+            await self._fail(run, "the estimated cost of the plan is over the goal's budget")
+            return False
+        g.token_budget = max(g.token_budget, proposed)
+        if g.budget_usd:
+            g.budget_usd = max(g.budget_usd, round(g.spent_usd + g.estimated_usd, 4))
         return True
 
     async def _execute(self, run: Run) -> None:
@@ -596,7 +832,7 @@ class Brain:
                         continue
                     for t in g.tasks:
                         if t.state == "queued":
-                            t.state, t.ended_at, t.error = "cancelled", now_ms(), "token budget reached"
+                            t.state, t.ended_at, t.error = "cancelled", now_ms(), run.budget_note or "budget reached"
                             self._emit_task(run, t)
                 break
             done, _ = await asyncio.wait(set(run.tasks.values()), return_when=asyncio.FIRST_COMPLETED)
@@ -636,6 +872,8 @@ class Brain:
                     excerpt=excerpt,
                     task_id=task.id,
                     root="",
+                    doc_id=h.doc_id,
+                    trust=h.trust,
                 )
                 g.evidence.append(existing)
                 fresh.append(existing)
@@ -644,10 +882,10 @@ class Brain:
                 task.evidence.append(existing.id)
         if fresh:
             self._emit(g, event("evidence", goal_id=g.id, items=[e.dump() for e in fresh]))
-            self._audit(run, "knowledge", task.id, f"{len(fresh)} new excerpts")
+            self._audit(run, "knowledge", task.id, f"{len(fresh)} new excerpts", actor=task.agent)
         return out
 
-    def _tools(self, run: Run, task: Task, agent_spec: Any, cancelled: Callable[[], bool]) -> list:
+    def _tools(self, run: Run, task: Task, agent_spec: AgentSpec, cancelled: Callable[[], bool]) -> list:
         loop = self.loop
         assert loop is not None
         tools: list = []
@@ -656,16 +894,23 @@ class Brain:
 
         if agent_spec.kb:
             searches = {"n": 0, "empty": 0}
+            limit = agent_spec.max_kb_searches
 
             async def search(query: str, k: int) -> str:
                 # Agents tend to rephrase the same search over and over on a small knowledge
                 # base; every round is a model call. Tell them when to stop.
-                if searches["n"] >= KB_SEARCH_LIMIT:
+                if searches["n"] >= limit:
+                    metrics.TOOLS.labels("kb_search", "limited").inc()
                     return STOP_SEARCHING.format(n=searches["n"])
                 searches["n"] += 1
                 self._log(run, task, "tool", f'kb_search "{query[:120]}"')
-                self._audit(run, "tool", task.id, f'kb_search "{query[:120]}"')
-                hits = await self.kb.search(run.goal.department_id, query, k, collection_name=dept_name)
+                self._audit(run, "tool", task.id, f'kb_search "{query[:120]}"', actor=task.agent)
+                try:
+                    hits = await self.kb.search(run.goal.department_id, query, k, collection_name=dept_name)
+                except Exception:
+                    metrics.TOOLS.labels("kb_search", "error").inc()
+                    raise
+                metrics.TOOLS.labels("kb_search", "ok" if hits else "empty").inc()
                 if not hits:
                     searches["empty"] += 1
                     if searches["empty"] >= 2:
@@ -705,6 +950,7 @@ class Brain:
                     self._emit_task(run, task)
                     return answer
 
+                metrics.TOOLS.labels("ask_user", "ok").inc()
                 answer = asyncio.run_coroutine_threadsafe(ask(), loop).result(timeout=self.s.task_timeout_s)
                 if not answer:
                     return "The user did not answer. Continue with your best judgement and say what you assumed."
@@ -712,6 +958,36 @@ class Brain:
 
             tools.append(AskUserTool(ask_fn=ask_sync))
         return tools
+
+    async def _approve_task(self, run: Run, task: Task, agent: AgentSpec) -> bool:
+        """Re-evaluates the policy at run time (it is the authority, not the plan) and waits for
+        the employee when the task needs approval."""
+        decision = self._apply_policy(run, task)
+        if decision == Decision.ALLOW:
+            return True
+        if decision == Decision.DENY:
+            task.error = "denied by the policy for this autonomy level"
+            return False
+        action = self._task_action(task, agent)
+        task.state = "waitingApproval"
+        self._emit_task(run, task)
+        allowed = await self._wait(
+            run,
+            task,
+            "approval",
+            {
+                "kind": "task",
+                "taskTitle": task.title,
+                "agent": agent.id,
+                "impact": ", ".join(agent.outputs),
+                "risk": action.effective_risk.label,
+            },
+            action=action,
+        )
+        self._audit(run, "approval", task.id, f"task {'approved' if allowed else 'not approved'}")
+        if not allowed:
+            task.error = "not approved by the employee (denied or expired)"
+        return bool(allowed)
 
     async def _run_task(self, run: Run, task_id: str) -> None:
         g = run.goal
@@ -723,6 +999,17 @@ class Brain:
             task.state, task.error, task.ended_at = "failed", f"unknown agent '{task.agent}'", now_ms()
             self._emit_task(run, task)
             return
+        try:
+            approved = await self._approve_task(run, task, agent_spec)
+        except asyncio.CancelledError:
+            task.state, task.ended_at, task.error = "cancelled", now_ms(), "cancelled"
+            self._emit_task(run, task)
+            return
+        if not approved:
+            task.state, task.ended_at = "cancelled", now_ms()
+            self._audit(run, "task", task.id, task.error or "not approved")
+            self._emit_task(run, task)
+            return
         previous_error = task.error
         task.state, task.attempts, task.started_at, task.ended_at, task.error = (
             "running",
@@ -732,17 +1019,20 @@ class Brain:
             None,
         )
         self._emit_task(run, task)
-        self._audit(run, "task", task.id, f"start agent={task.agent}")
+        self._audit(run, "task", task.id, f"start agent={task.agent} risk={task.risk}", actor=task.agent)
         upstream = [t for t in (g.task(d) for d in task.depends_on) if t is not None]
         prompt = task_prompt(goal_text(g.text, g.attachments), task, upstream, previous_error, g.locale)
         cancelled_flag = {"value": False}
+        timeout = min(task.timeout_s or self.s.task_timeout_s, self.s.task_timeout_s)
+        timer = metrics.Timer()
+        metrics.TASKS_RUNNING.inc()
         try:
             endpoint = await self.router.pick(agent_spec.model_role)
             self._log(run, task, "info", f"start: {task.agent} · {endpoint.model}")
             tools = self._tools(run, task, agent_spec, lambda: cancelled_flag["value"] or run.cancelled.is_set())
             result = await asyncio.wait_for(
-                self.runner.run(agent_spec, prompt, endpoint, tools, self.s.max_rounds, self.s.task_timeout_s),
-                timeout=self.s.task_timeout_s,
+                self.runner.run(agent_spec, prompt, endpoint, tools, self.s.max_rounds, timeout),
+                timeout=timeout,
             )
             self._account(run, task, result.usage, result.model)
             text = result.result.strip()
@@ -750,20 +1040,24 @@ class Brain:
                 raise LlmError("bad_response", "the model returned an empty answer")
             if agent_spec.guard_output:
                 verdict = await self.guard.check_output(task.instructions or task.title, text)
+                self._guard_metric("agent", verdict)
                 self._audit(run, "guard", task.id, f"output: {verdict.reason}")
                 if not verdict.safe:
                     raise _Blocked(self._guard_message("result", verdict))
             if agent_spec.artifact:
-                art = self._write_artifact(g, task.id, task.title, text)
+                try:
+                    art = self._write_artifact(g, task.id, task.title, text)
+                except SandboxError as e:
+                    raise _Blocked(f"the artifact was refused by the sandbox: {e}") from e
                 g.artifacts.append(art)
                 task.artifacts.append(art.id)
                 self._emit(g, event("artifact", goal_id=g.id, artifact=art.dump()))
-                self._audit(run, "artifact", task.id, f"artifact {art.name}")
+                self._audit(run, "artifact", task.id, f"artifact {art.path} ({art.size} bytes)", actor=task.agent)
                 self._log(run, task, "info", f"document saved: {art.name}")
             task.state, task.ended_at = "done", now_ms()
             task.result = text if len(text) <= MAX_RESULT_CHARS else text[: MAX_RESULT_CHARS - 1] + "…"
             self._log(run, task, "info", "done")
-            self._audit(run, "task", task.id, "done")
+            self._audit(run, "task", task.id, "done", actor=task.agent, model=result.model)
         except asyncio.CancelledError:
             cancelled_flag["value"] = True
             task.state, task.ended_at, task.error = "cancelled", now_ms(), "cancelled"
@@ -771,6 +1065,7 @@ class Brain:
         except _Blocked as e:
             task.state, task.ended_at, task.error = "failed", now_ms(), str(e)
             self._log(run, task, "error", str(e))
+            self._audit(run, "task", task.id, f"failed: {str(e)[:200]}")
         except (TimeoutError, LlmError, RouterUnavailable, Exception) as e:
             cancelled_flag["value"] = True
             message = "the task exceeded its time limit" if isinstance(e, TimeoutError) else str(e) or type(e).__name__
@@ -783,6 +1078,11 @@ class Brain:
             else:
                 task.state, task.ended_at = "failed", now_ms()
             self._audit(run, "task", task.id, "failed, retrying" if retry else "failed")
+        finally:
+            metrics.TASKS_RUNNING.dec()
+        if task.state in ("done", "failed", "cancelled"):
+            metrics.TASKS.labels(task.agent, task.state).inc()
+            metrics.TASK_SECONDS.labels(task.agent).observe(timer.seconds)
         self._emit_task(run, task)
 
     async def _finish(self, run: Run) -> None:
@@ -842,23 +1142,88 @@ class Brain:
             answer = "\n\n".join(f"## {t.title}\n\n{t.result or ''}" for t in done)
 
         verdict = await self.guard.check_output(g.text, answer)
+        self._guard_metric("answer", verdict)
         self._audit(run, "guard", None, f"answer: {verdict.reason} {', '.join(verdict.categories)}".strip())
         if not verdict.safe:
             await self._fail(run, self._guard_message("answer", verdict))
             return
         g.answer = answer
-        art = self._write_artifact(g, "synthesis", f"respuesta {g.title}", answer)
-        g.artifacts.append(art)
-        self._emit(g, event("artifact", goal_id=g.id, artifact=art.dump()))
+        self._save_answer(run, answer)
 
         cited = cited_ids(answer)
         if affordable and cited and g.evidence and await self._ask_budget(run):
-            await self._verify(run, answer, cited)
+            v = await self._verify(run, answer, cited)
+            rounds = 0
+            while (
+                v is not None
+                and (v.unsupported or v.contradicted)
+                and rounds < self.s.verify_rounds
+                and await self._ask_budget(run)
+            ):
+                rounds += 1
+                fixed = await self._correct(run, answer, v)
+                if fixed is None:
+                    break
+                answer = fixed
+                cited = cited_ids(answer)
+                if not cited:
+                    break
+                v = await self._verify(run, answer, cited)
         self._set_state(run, "done")
         self._audit(run, "goal", None, f"done; evidence={len(g.evidence)} cited={len(cited)}")
         self._emit_done(run)
 
-    async def _verify(self, run: Run, answer: str, cited: list[str]) -> None:
+    def _save_answer(self, run: Run, answer: str, corrected: bool = False) -> None:
+        g = run.goal
+        title = f"respuesta {g.title}" + (" corregida" if corrected else "")
+        art = self._write_artifact(g, "synthesis", title, answer)
+        g.artifacts.append(art)
+        self._emit(g, event("artifact", goal_id=g.id, artifact=art.dump()))
+        self._audit(run, "artifact", "synthesis", f"answer {art.path}")
+
+    async def _correct(self, run: Run, answer: str, v: Verification) -> str | None:
+        """One correction round: rewrite the answer without the claims the verifier could not
+        ground. The new answer passes the Safety Guard again; if anything fails, the previous
+        (already checked) answer stays."""
+        g = run.goal
+        task = Task(
+            id="correction",
+            agent="mad",
+            title="Fix unsupported claims" if g.locale == "en" else "Corregir afirmaciones sin respaldo",
+            kind="synthesis",
+            state="running",
+            attempts=1,
+            started_at=now_ms(),
+        )
+        g.tasks = [t for t in g.tasks if t.id != "correction"] + [task]
+        self._emit_task(run, task)
+        messages = [
+            {"role": "system", "content": synthesis_system(g.locale)},
+            {"role": "user", "content": correction_user(answer, v)},
+        ]
+        try:
+            fixed = await self._model(run, "plan", messages, task=task, max_tokens=16_000, enable_thinking=True)
+        except (LlmError, RouterUnavailable) as e:
+            task.state, task.ended_at, task.error = "failed", now_ms(), str(e)
+            self._emit_task(run, task)
+            return None
+        verdict = await self.guard.check_output(g.text, fixed)
+        self._guard_metric("answer", verdict)
+        self._audit(run, "guard", task.id, f"corrected answer: {verdict.reason}")
+        if not fixed.strip() or not verdict.safe:
+            task.state, task.ended_at = "failed", now_ms()
+            task.error = "the corrected answer was empty or blocked; the previous answer stays"
+            self._emit_task(run, task)
+            return None
+        task.state, task.ended_at, task.result = "done", now_ms(), fixed[:MAX_RESULT_CHARS]
+        self._emit_task(run, task)
+        g.answer = fixed
+        self._save_answer(run, fixed, corrected=True)
+        detail = f"answer corrected ({v.unsupported} unsupported, {v.contradicted} contradicted)"
+        self._audit(run, "goal", task.id, detail)
+        return fixed
+
+    async def _verify(self, run: Run, answer: str, cited: list[str]) -> Verification | None:
         g = run.goal
         self._set_state(run, "verifying")
         task = Task(
@@ -882,7 +1247,7 @@ class Brain:
         except (LlmError, RouterUnavailable) as e:
             task.state, task.ended_at, task.error = "failed", now_ms(), str(e)
             self._emit_task(run, task)
-            return
+            return None
         v = parse_verification(text, g.evidence)
         if v is None:
             task.state, task.ended_at, task.error = "failed", now_ms(), "the verifier's answer was not valid JSON"
@@ -892,7 +1257,15 @@ class Brain:
             self._log(
                 run, task, "info", f"supported={v.supported} unsupported={v.unsupported} contradicted={v.contradicted}"
             )
+            self._audit(
+                run,
+                "verify",
+                task.id,
+                f"supported={v.supported} unsupported={v.unsupported} contradicted={v.contradicted}",
+                actor="verifier",
+            )
         self._emit_task(run, task)
+        return v
 
 
 class _Blocked(Exception):

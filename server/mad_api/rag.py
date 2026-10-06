@@ -53,6 +53,8 @@ class Hit:
     score: float
     lexical: bool
     semantic: bool
+    doc_id: str = ""
+    trust: str = "member"
 
     def dump(self) -> dict:
         return {
@@ -68,6 +70,8 @@ class Hit:
             "score": self.score,
             "lexical": self.lexical,
             "semantic": self.semantic,
+            "docId": self.doc_id,
+            "trust": self.trust,
         }
 
 
@@ -107,8 +111,10 @@ class KnowledgeBase:
             must.append(models.FieldCondition(key="doc_id", match=models.MatchValue(value=doc_id)))
         return models.Filter(must=must)
 
-    async def ingest(self, department: str, doc_id: str, name: str, text: str) -> int:
-        """(Re)indexes one document of a department. Returns the number of chunks."""
+    async def ingest(
+        self, department: str, doc_id: str, name: str, text: str, uploaded_by: str = "", trust: str = "member"
+    ) -> int:
+        """(Re)indexes one document of a department with its provenance. Returns the number of chunks."""
         await self.ensure()
         await self.client.delete(
             self.collection, points_selector=models.FilterSelector(filter=self._tenant(department, doc_id))
@@ -139,6 +145,8 @@ class KnowledgeBase:
                         "start_line": c.start_line,
                         "end_line": c.end_line,
                         "text": c.text,
+                        "uploaded_by": uploaded_by,
+                        "trust": trust,
                     },
                 )
             )
@@ -189,6 +197,8 @@ class KnowledgeBase:
                 score=float(p.score),
                 lexical=True,
                 semantic=self.semantic,
+                doc_id=str(pl.get("doc_id", "")),
+                trust=str(pl.get("trust", "member")),
             )
             overlaps = any(
                 h.source == hit.source

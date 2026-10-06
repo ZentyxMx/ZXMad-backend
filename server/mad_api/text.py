@@ -1,4 +1,4 @@
-"""Tokenizer and chunker shared by retrieval. Ports of `src-tauri/src/mad/rag/{text,chunk}.rs`.
+"""Tokenizer and chunker shared by retrieval.
 
 Lowercase, Spanish/English accent folding, identifier splitting (camelCase, snake_case,
 letters/digits) and a small stop list; chunks keep their source, line range and heading path.
@@ -61,7 +61,7 @@ class Chunk:
 
 
 def _lines(text: str) -> list[str]:
-    """Like Rust's `str::lines`: no extra empty line after a final newline."""
+    """Lines without an extra empty one after a final newline."""
     lines = text.split("\n")
     if lines and lines[-1] == "":
         lines.pop()
