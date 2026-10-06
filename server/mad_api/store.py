@@ -104,7 +104,11 @@ class Store:
     # ---- people ---------------------------------------------------------------------------
 
     def create_department(self, name: str) -> Department:
+        """Returns the department with that name, creating it the first time."""
         with self.session.begin() as s:
+            existing = s.scalars(select(Department).where(Department.name == name)).first()
+            if existing is not None:
+                return existing
             dept = Department(id=f"d-{uuid.uuid4().hex[:10]}", name=name)
             s.add(dept)
             return dept

@@ -132,3 +132,16 @@ async def test_code_agent_off_is_hidden_from_planner(env):
     planner = next(c for c in env.pool.calls if "planner of MAD" in c["messages"][0]["content"])
     assert '"code"' not in planner["messages"][0]["content"]
     assert '"retriever"' in planner["messages"][0]["content"]
+
+
+async def test_repeated_searches_are_told_to_stop(env):
+    _, ana = await setup_people(env)
+    q = env.brain.bus.subscribe(ana.id)
+    await env.brain.submit(ana, "SEARCH_MANY ¿Cómo aprueba permisos MADI?", [], None, "es")
+    await wait_done(q)
+    # Two retrievers in parallel, six searches each: 1 with excerpts, 3 "nothing new", then stop.
+    log = env.runner.search_log
+    assert len(log) == 12
+    assert sum("[S1]" in e for e in log) == 2
+    assert sum(e.startswith("Nothing new") for e in log) == 6
+    assert sum(e.startswith("Search limit reached") for e in log) == 4

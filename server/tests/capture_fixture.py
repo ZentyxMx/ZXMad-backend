@@ -1,5 +1,6 @@
-"""Records what a running MAD server sends for one goal, as a contract fixture for MADI's
-frontend parsers (`src/panels/mad/model/server-fixture.json`).
+"""Records what a running MAD server sends for one goal, as the API contract fixture
+(`tests/mad-contract.json`). MADI keeps a copy in `src/panels/mad/model/mad-contract.json`
+and its tests fail if the shapes drift: copy it there after a change.
 
     uv run python -m tests.devserver            # in one terminal
     uv run python -m tests.capture_fixture <token> [--url http://127.0.0.1:8765]
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import httpx
 
-OUT = Path(__file__).resolve().parents[2] / "src" / "panels" / "mad" / "model" / "server-fixture.json"
+OUT = Path(__file__).resolve().parent / "mad-contract.json"
 
 
 def main() -> None:

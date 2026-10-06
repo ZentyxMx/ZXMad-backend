@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
             args.department_id, args.name, args.email, "admin" if args.admin else "member"
         )
         print(f"employee: {emp.id}")
-        print(f"token (shown once, give it to the employee for MADI › Settings › MAD server): {token}")
+        print(f"token (shown once; paste it in MADI > MAD): {token}")
     return 0
 
 

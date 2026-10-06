@@ -238,12 +238,18 @@ class CrewAIRunner:
     async def run(
         self, spec: AgentSpec, prompt: str, endpoint: Endpoint, tools: list[BaseTool], max_rounds: int, timeout_s: int
     ) -> AgentRun:
+        extra: dict[str, Any] = {}
+        if endpoint.thinking_switch:
+            # Retrieval is search-and-report: reasoning only slows each tool round down.
+            # Planning-role agents (analyst, docs) keep it.
+            extra["extra_body"] = {"chat_template_kwargs": {"enable_thinking": spec.model_role != "work"}}
         llm = LLM(
             model=f"hosted_vllm/{endpoint.model}",
             base_url=endpoint.url,
             api_key=self.api_key,
             temperature=0.2,
             max_tokens=endpoint.max_tokens,
+            **extra,
         )
         agent = Agent(
             role=spec.role_name,

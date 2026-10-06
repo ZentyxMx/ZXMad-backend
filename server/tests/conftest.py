@@ -98,11 +98,16 @@ class FakeRunner:
 
     def __init__(self) -> None:
         self.outputs: dict[str, str] = {}
+        self.search_log: list[str] = []
 
     async def run(self, spec, prompt, endpoint, tools, max_rounds, timeout_s):
         usage = Usage(input_tokens=50, output_tokens=10)
         if spec.id == "retriever":
             kb = next(t for t in tools if t.name == "kb_search")
+            if "SEARCH_MANY" in prompt:
+                # An agent that keeps rephrasing the same search.
+                for _ in range(6):
+                    self.search_log.append(await asyncio.to_thread(kb._run, "aprobaciones permisos", 4))
             found = await asyncio.to_thread(kb._run, "aprobaciones permisos", 4)
             ids = [line.split("]")[0][1:] for line in found.splitlines() if line.startswith("[S")]
             return AgentRun(f"- Hallazgo [{ids[0]}]" if ids else "Nada.", usage, endpoint.model)

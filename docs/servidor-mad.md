@@ -49,28 +49,34 @@ MADI (escritorio)  ──https + Bearer token──►  mad-api (FastAPI, :8080)
   - vLLM: `VLLM_NO_USAGE_STATS` y `DO_NOT_TRACK`;
   - Qdrant: `QDRANT__TELEMETRY_DISABLED`.
 
-## Desplegar
+## Desplegar con Docker
 
-1. En el servidor GPU, con Docker y NVIDIA Container Toolkit instalados:
-   ```bash
-   cp .env.example .env    # completa todos los valores obligatorios
-   docker compose up -d    # añade --profile vision / --profile embed si los usas
-   ```
-2. Crea los departamentos y los empleados. El token se muestra una sola vez; entrégalo a la
-   persona por un canal seguro.
-   ```bash
-   docker compose exec mad-api python -m mad_api.admin create-department "Ventas"
-   docker compose exec mad-api python -m mad_api.admin create-employee <department-id> "Ana Pérez" --email ana@empresa.com
-   ```
-3. Pon un proxy TLS delante de `mad-api`. Por defecto el puerto solo escucha en
-   `127.0.0.1` (`MAD_API_BIND`). MADI rechaza `http://` salvo para un servidor en el mismo
-   equipo.
-4. En MADI, ve a **Ajustes › Servidor MAD de la organización**: pon la dirección, pega el
-   token y activa "Usar el servidor MAD". La pestaña MAD muestra el estado de la conexión y
-   el nombre del empleado.
+`mad.ps1` (raíz del repo) prepara `.env` con contraseñas locales aleatorias la primera vez y
+levanta el stack.
 
-Los documentos de la base de conocimiento se suben con `POST /v1/kb/documents` (la UI de
-MADI todavía no tiene un botón para subirlos).
+**Modo nube** (cualquier PC, también la laptop): la API, Qdrant y PostgreSQL en Docker y los
+modelos en NVIDIA.
+
+```powershell
+.\mad.ps1 up                       # pide la key nvapi- (solo vive en ese proceso)
+.\mad.ps1 employee "Tu nombre"     # imprime tu token una vez; departamento "General" por defecto
+```
+
+**Servidor GPU** (pool vLLM local): instala Docker y NVIDIA Container Toolkit, completa en `.env`
+los repos de `.env.example` (`MAD_PLAN_REPO`, `MAD_CODE_REPO`, parsers, GPUs) y:
+
+```powershell
+.\mad.ps1 up -Gpu
+.\mad.ps1 employee "Ana Pérez" -Department "Ventas"
+```
+
+Luego:
+
+1. Pon un proxy TLS delante de `mad-api` si lo vas a abrir a la red. Por defecto solo escucha
+   en `127.0.0.1` (`MAD_API_BIND`, `MAD_API_PORT` en `.env`). MADI rechaza `http://` salvo para
+   un MAD en el mismo equipo.
+2. En MADI, pestaña **MAD**: dirección (`http://127.0.0.1:8080`), "Probar", pega el token y
+   "Conectar". En **Documentos** sube los archivos de texto que MAD debe consultar.
 
 ## Correr MAD en tu PC con la nube de NVIDIA (sin GPU ni Docker)
 

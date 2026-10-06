@@ -83,7 +83,7 @@ async def test_crewai_runner_uses_the_local_pool_and_tools():
         run = await CrewAIRunner("test-key").run(
             spec("retriever"),
             "# Your task: ¿Cómo se aprueban los permisos?",
-            Endpoint(url=f"http://127.0.0.1:{port}/v1", model="mad-work"),
+            Endpoint(url=f"http://127.0.0.1:{port}/v1", model="mad-work", thinking_switch=True),
             [KbSearchTool(search_fn=search)],
             max_rounds=4,
             timeout_s=60,
@@ -97,3 +97,5 @@ async def test_crewai_runner_uses_the_local_pool_and_tools():
     assert calls and all(c["model"] == "mad-work" for c in calls)
     assert any(t["function"]["name"] == "kb_search" for t in calls[0].get("tools", []))
     assert run.usage.input_tokens > 0
+    # Retrieval agents run without reasoning (each tool round is a model call).
+    assert all(c.get("chat_template_kwargs") == {"enable_thinking": False} for c in calls)
