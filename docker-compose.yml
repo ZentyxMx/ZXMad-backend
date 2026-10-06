@@ -23,7 +23,7 @@ services:
     <<: *vllm
     # Planning, synthesis, verification and the analyst/docs agents (they use tools).
     command: >
-      ${MAD_PLAN_REPO:?set MAD_PLAN_REPO in .env}
+      --model ${MAD_PLAN_REPO:?set MAD_PLAN_REPO in .env}
       --served-model-name mad-plan
       --api-key ${VLLM_API_KEY:?set VLLM_API_KEY in .env}
       --max-model-len ${MAD_PLAN_MAX_LEN:-32768}
@@ -40,7 +40,7 @@ services:
     # The code agent. By decision of 2026-10-06 it always uses the model in MAD_CODE_REPO;
     # its outputs always go through the Safety Guard.
     command: >
-      ${MAD_CODE_REPO:?set MAD_CODE_REPO in .env}
+      --model ${MAD_CODE_REPO:?set MAD_CODE_REPO in .env}
       --served-model-name mad-code
       --api-key ${VLLM_API_KEY}
       --max-model-len ${MAD_CODE_MAX_LEN:-32768}
@@ -58,7 +58,7 @@ services:
     # model needed), revision pinned as verified on 2026-10-04. `--generation-config vllm`
     # stops the model's sampling defaults (temperature 0.6) from applying.
     command: >
-      nvidia/Llama-3.1-Nemotron-Safety-Guard-8B-v3
+      --model nvidia/Llama-3.1-Nemotron-Safety-Guard-8B-v3
       --revision 8fdc246ba3d56db9c469d534233b9f582d3afafa
       --served-model-name mad-guard
       --api-key ${VLLM_API_KEY}
@@ -74,7 +74,7 @@ services:
     <<: *vllm
     profiles: [vision]
     command: >
-      ${MAD_VISION_REPO:-}
+      --model ${MAD_VISION_REPO:-}
       --served-model-name mad-vision
       --api-key ${VLLM_API_KEY}
       --max-model-len ${MAD_VISION_MAX_LEN:-16384}
@@ -89,7 +89,7 @@ services:
     <<: *vllm
     profiles: [embed]
     command: >
-      ${MAD_EMBED_REPO:-}
+      --model ${MAD_EMBED_REPO:-}
       --served-model-name mad-embed
       --api-key ${VLLM_API_KEY}
       --gpu-memory-utilization ${MAD_EMBED_GPU_UTIL:-0.15}

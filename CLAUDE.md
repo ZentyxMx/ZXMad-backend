@@ -6,6 +6,12 @@ multiagente** que planifica objetivos como grafos de tareas, lanza agentes espec
 paralelo sobre una base de conocimiento, sintetiza una respuesta con citas y la verifica
 contra la evidencia. En la UI, MADI es la cara de MAD.
 
+**Dónde corre MAD** (decisión del usuario, 2026-10-06): en el **servidor de la organización**
+(`server/`, FastAPI + CrewAI sobre un pool vLLM local con Safety Guard obligatorio y
+fail-closed); MADI es su cliente (Ajustes › Servidor MAD). Con el servidor apagado, el cerebro
+de Rust sigue corriendo MAD en el equipo con las API keys del usuario. Detalles, despliegue y
+lo pendiente de verificar: `docs/servidor-mad.md`.
+
 Este repo (`Documents\mad`) se empezó desde cero el 2026-10-03. El repo original de MADI
 (isla, personaje halftone, `madi-hook`, IPC) está en `Documents\madi`; integrar ambos es una
 decisión pendiente con el usuario.
@@ -61,7 +67,19 @@ npm run check                    # svelte-check (0 errores, 0 avisos)
 cargo clippy --workspace --all-targets -- -D warnings
 # Pruebas en vivo (gastan créditos; la key solo vive en ese proceso):
 #   $env:MADI_LIVE_NVIDIA_KEY = "<key>"; cargo test -p madi live_ -- --ignored --nocapture
+
+# Servidor MAD (server/, Python 3.13 con uv)
+cd server; uv sync
+uv run pytest -q                 # tests (pool vLLM y CrewAI simulados; uno usa CrewAI real)
+uv run ruff check . ; uv run ruff format --check .
+uv run python -m tests.devserver # API real sobre pool simulado en 127.0.0.1:8765 (sin GPU)
+#   contrato Rust↔servidor: $env:MADI_LIVE_MAD_URL/$env:MADI_LIVE_MAD_TOKEN;
+#   cargo test -p madi live_server -- --ignored
+docker compose config --quiet    # valida el stack (necesita .env)
 ```
+
+Cierre de fase: `cargo test`, `npm test`, `npm run check`, `clippy -D warnings`, `pytest` y
+`ruff` en verde.
 
 Requisitos en Windows: Node LTS, Rust (rustup, MSVC), VS Build Tools con C++, WebView2.
 
@@ -104,7 +122,7 @@ src-tauri/src/
 │  ├─ tools.rs     # list_files / read_file / search_files con sandbox
 │  ├─ seal.rs · think.rs
 ├─ chat.rs         # pestaña Chat (Channel de Tauri)
-└─ mad/            # el cerebro (ver Módulo MAD)
+└─ mad/            # el cerebro local (ver Módulo MAD) + remote.rs (cliente del servidor)
 src/
 ├─ App.svelte (raíz de composición) · Shell.svelte · app.css (tokens de tema)
 ├─ services/       # interfaces + tauri/ (solo App.svelte la importa)
@@ -113,7 +131,20 @@ src/
 ├─ panels/{home,chat,mad,settings}/{model,viewmodel,view}
 ├─ lib/            # markdown (sin HTML), i18n, catálogo, formato, parse
 └─ dev/fakes.ts    # servicios falsos: demo en navegador y tests de VM
+server/            # mad-api: MAD para toda la organización
+├─ mad_api/        # main (rutas + SSE) · brain · agents (CrewAI) · router · guard · rag (Qdrant)
+│                  # store (PostgreSQL) · llm (OpenAI-compatible) · plan · prompts · admin
+└─ tests/          # conftest (pool simulado), devserver, capture_fixture
+docker-compose.yml # vLLM por rol + guard + Qdrant + PostgreSQL + mad-api; .env.example
 ```
+
+**MADI ↔ servidor** (`mad/remote.rs`): con `mad.server.enabled`, cada comando `mad_*`/`kb_*`
+se reenvía a `/v1/...` con el token de empleado (secreto `mad_server_token`, solo en el
+almacén del SO y en la cabecera `Authorization`); https obligatorio salvo loopback, sin
+redirecciones. El SSE `/v1/events` se releva a `madi:mad` (solo tipos conocidos, límites de
+tamaño e inactividad, reconexión con backoff) y el estado de la conexión llega como evento
+`remote`. El frontend valida lo del servidor igual que lo local; `server-fixture.json` es
+el contrato grabado del servidor real.
 
 ## Módulo MAD — RAG multiagente
 
@@ -142,6 +173,11 @@ Persistencia: `%LOCALAPPDATA%\MADI\mad\{goals,artifacts,audit,kb,spend.json}` (o
 `~/.madi/mad/`), escritura atómica, objetivos interrumpidos marcados al arrancar, historial
 máximo 200. Eventos `madi:mad` validados en el frontend con `parseMadEvent`.
 
+En el servidor el flujo es el mismo (`server/mad_api/brain.py`) con estas diferencias: los
+agentes son CrewAI sobre `hosted_vllm/`, el presupuesto es en **tokens** (aprobación
+`tokens`), el Safety Guard revisa la entrada, la salida del agente `code` y la respuesta final
+(fail-closed), y la base de conocimiento es por departamento en Qdrant.
+
 ---
 
 ## Roadmap (marca [x] solo cuando el usuario confirme la prueba manual)
@@ -151,9 +187,11 @@ máximo 200. Eventos `madi:mad` validados en el frontend con `parseMadEvent`.
 - [ ] 11.1 Núcleo de MAD como RAG multiagente: plan, cerebro, presupuesto, política,
       auditoría, base de conocimiento híbrida, agentes de conocimiento, verificador, pestaña
       MAD con plan vivo, respuesta citada, fuentes, artefactos y auditoría. (hecho y probado en
-      vivo con NVIDIA el 2026-10-04; falta prueba manual en la app). **Master Plan
-      2026-10-04**: router hacia un pool local en vLLM + Safety Guard obligatorio +
-      docker-compose — pendiente de las decisiones de la sección 7 del Master Plan.
+      vivo con NVIDIA el 2026-10-04; falta prueba manual en la app). **Master Plan**
+      (decisiones del 2026-10-06): servidor `mad-api` con router al pool vLLM, Safety Guard
+      fail-closed, multi-tenencia y docker-compose; MADI como cliente. (hecho y probado contra
+      el pool simulado; falta desplegar en el servidor GPU con los repos de modelos
+      verificados y la prueba manual).
 - [ ] 11.2 Cliente MCP (dual-era 2026-07-28 / 2025-11-25 con `rmcp`) y agente `mcp`.
 - [ ] 11.3a–d Agente `code`: worktree, ejecución sin shell con Job Objects, parsers de pruebas,
       ciclo de corrección, delegación a `claude -p`.
