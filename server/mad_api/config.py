@@ -29,6 +29,14 @@ class Endpoint(BaseModel):
     max_tokens: int = 8_192
 
 
+class Price(BaseModel):
+    """USD per million tokens for one model (`MAD_PRICES='{"model": {"input": 0.3, "output": 0.6}}'`)."""
+
+    input: float = Field(default=0.0, ge=0)
+    output: float = Field(default=0.0, ge=0)
+    cached: float = Field(default=0.0, ge=0)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="MAD_", env_nested_delimiter="__", extra="ignore")
 
@@ -55,16 +63,60 @@ class Settings(BaseSettings):
     # Safety Guard is mandatory and fails closed: no verdict, no progress.
     guard_required: bool = True
 
-    # Limits.
+    # Limits of the task graph.
     concurrency: int = Field(default=4, ge=1, le=16)
     max_tasks: int = Field(default=12, ge=1, le=30)
+    max_depth: int = Field(default=6, ge=1, le=30)
     max_rounds: int = Field(default=8, ge=1, le=20)
     max_retries: int = Field(default=1, ge=0, le=3)
     task_timeout_s: int = Field(default=600, ge=30, le=3_600)
+    # Rounds of "fix the unsupported claims" after the verifier (0 = only report).
+    verify_rounds: int = Field(default=1, ge=0, le=3)
+    # Active goals continue after a restart (finished tasks are kept).
+    resume_on_restart: bool = True
+
+    # Budgets. Token budgets always apply; USD budgets only when > 0. Department budgets are
+    # hard limits (an employee cannot approve going over them); 0 = no department limit.
     goal_token_budget: int = Field(default=400_000, ge=1_000)
     daily_token_budget: int = Field(default=4_000_000, ge=1_000)
-    # Internal chargeback for local GPUs, USD per million tokens (0 = free).
+    department_daily_token_budget: int = Field(default=0, ge=0)
+    goal_usd_budget: float = Field(default=0.0, ge=0)
+    daily_usd_budget: float = Field(default=0.0, ge=0)
+    department_daily_usd_budget: float = Field(default=0.0, ge=0)
+    # Prices: per model, else this flat rate (internal chargeback for local GPUs; 0 = free).
+    prices: dict[str, Price] = Field(default_factory=dict)
     usd_per_mtok: float = Field(default=0.0, ge=0)
+    # Estimation before running a plan: tokens per task and for planning + synthesis + checks.
+    estimate_tokens_per_task: int = Field(default=30_000, ge=0)
+    estimate_tokens_overhead: int = Field(default=40_000, ge=0)
+
+    # Approvals expire (and then count as denied).
+    approval_ttl_s: int = Field(default=3_600, ge=30, le=7 * 86_400)
+
+    # Employee tokens: lifetime in days (0 = no expiry) and requests per minute.
+    token_ttl_days: int = Field(default=90, ge=0)
+    rate_limit_per_min: int = Field(default=240, ge=0)  # 0 = unlimited
+
+    # Knowledge base: who may upload ("member" or "admin"); uploads pass the Safety Guard.
+    kb_write_role: Literal["member", "admin"] = "member"
+    kb_guard: bool = True
+
+    # Event fabric: NATS JetStream when set, else an in-process bus. Both replay recent events.
+    nats_url: str | None = None
+    nats_token: SecretStr | None = None
+    nats_stream: str = "MAD"
+    event_replay: int = Field(default=1_000, ge=0, le=100_000)
+
+    # Network seal: MAD only connects to the hosts of the configured endpoints plus these.
+    seal_enabled: bool = True
+    seal_extra_hosts: list[str] = Field(default_factory=list)
+
+    # Sandbox for artifacts.
+    max_artifact_bytes: int = Field(default=5_000_000, ge=1_000)
+
+    # Observability: `/metrics` needs this bearer token (unset = route disabled); JSON logs.
+    metrics_token: SecretStr | None = None
+    log_json: bool = False
 
     cors_origins: list[str] = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420"]
 
@@ -73,6 +125,9 @@ class Settings(BaseSettings):
 
     def vllm_key(self) -> str:
         return self.vllm_api_key.get_secret_value() if self.vllm_api_key else "unused"
+
+    def endpoints(self) -> list[Endpoint]:
+        return [e for e in (self.plan, self.work, self.code, self.vision, self.guard, self.embed) if e is not None]
 
 
 def harden_crewai_env() -> None:
