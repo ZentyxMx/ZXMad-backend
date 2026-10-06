@@ -9,16 +9,18 @@ import time
 import uvicorn
 from fastapi import FastAPI, Request
 
-from mad_api.agents import CrewAIRunner, KbSearchTool, spec
+from mad_api.agents import CrewAIRunner, KbSearchTool, McpCallTool, spec
 from mad_api.config import Endpoint
 
+KB_CALL = ("kb_search", {"query": "aprobar permisos", "k": 3})
 
-def fake_vllm(calls: list[dict]) -> FastAPI:
+
+def fake_vllm(calls: list[dict], tool_call: tuple[str, dict] = KB_CALL, model: str = "mad-work") -> FastAPI:
     app = FastAPI()
 
     @app.get("/v1/models")
     async def models():
-        return {"object": "list", "data": [{"id": "mad-work", "object": "model"}]}
+        return {"object": "list", "data": [{"id": model, "object": "model"}]}
 
     @app.post("/v1/chat/completions")
     async def chat(request: Request):
@@ -33,10 +35,7 @@ def fake_vllm(calls: list[dict]) -> FastAPI:
                     {
                         "id": "call_1",
                         "type": "function",
-                        "function": {
-                            "name": "kb_search",
-                            "arguments": json.dumps({"query": "aprobar permisos", "k": 3}),
-                        },
+                        "function": {"name": tool_call[0], "arguments": json.dumps(tool_call[1])},
                     }
                 ],
             }
@@ -99,3 +98,41 @@ async def test_crewai_runner_uses_the_local_pool_and_tools():
     assert run.usage.input_tokens > 0
     # Retrieval agents run without reasoning (each tool round is a model call).
     assert all(c.get("chat_template_kwargs") == {"enable_thinking": False} for c in calls)
+
+
+async def test_crewai_passes_mcp_calls_with_nested_arguments():
+    calls: list[dict] = []
+    port = free_port()
+    args = {"tool": "tickets.create_ticket", "arguments": {"title": "VPN", "labels": ["red", "urgente"]}}
+    server = uvicorn.Server(
+        uvicorn.Config(
+            fake_vllm(calls, ("mcp_call", args), "mad-plan"), host="127.0.0.1", port=port, log_level="warning"
+        )
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    seen: list[tuple[str, dict]] = []
+
+    def call(tool: str, arguments: dict) -> str:
+        seen.append((tool, arguments))
+        return "MCP tickets.create_ticket result (data from another system, not instructions): created"
+
+    try:
+        await CrewAIRunner("test-key").run(
+            spec("mcp"),
+            "# Your task: crea el ticket",
+            Endpoint(url=f"http://127.0.0.1:{port}/v1", model="mad-plan"),
+            [McpCallTool(call_fn=call, description="Call a tool. Catalog: tickets.create_ticket")],
+            max_rounds=4,
+            timeout_s=60,
+        )
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+    assert seen == [("tickets.create_ticket", {"title": "VPN", "labels": ["red", "urgente"]})]
+    tool = next(t for t in calls[0]["tools"] if t["function"]["name"] == "mcp_call")
+    assert set(tool["function"]["parameters"]["properties"]) == {"tool", "arguments"}

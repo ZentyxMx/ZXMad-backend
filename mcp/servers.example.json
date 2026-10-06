@@ -1,0 +1,29 @@
+{
+  "servers": {
+    "tickets": {
+      "transport": "http",
+      "url": "https://tickets.internal.example/mcp",
+      "headers": { "Authorization": "env:TICKETS_MCP_AUTH" },
+      "departments": ["*"],
+      "timeoutS": 60,
+      "trustAnnotations": false,
+      "tools": {
+        "include": [],
+        "exclude": ["delete_ticket"],
+        "classes": {
+          "search_tickets": "READ",
+          "get_ticket": "READ",
+          "create_ticket": "EXTERNAL_SIDE_EFFECT"
+        }
+      }
+    },
+    "docs-search": {
+      "transport": "stdio",
+      "command": "uv",
+      "args": ["tool", "run", "some-docs-mcp-server"],
+      "env": { "DOCS_API_KEY": "env:DOCS_API_KEY" },
+      "departments": ["d-0123456789"],
+      "trustAnnotations": true
+    }
+  }
+}

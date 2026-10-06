@@ -39,6 +39,9 @@ $env:MAD_EMBED__URL = $nv
 $env:MAD_EMBED__MODEL = "nvidia/nemotron-3-embed-1b"
 $env:MAD_EMBED__API = "nvidia"
 $env:MAD_CODE_ENABLED = "false"
+# MCP servers (phase 11.2): same file as Docker; their secrets come from this process's environment.
+$env:MAD_MCP_CONFIG = Join-Path $PSScriptRoot "..\mcp\servers.json"
+$env:MAD_MCP_WORKDIR = Join-Path $data "mcp"
 
 if ($Command -eq "admin") {
     uv run python -m mad_api.admin @Rest

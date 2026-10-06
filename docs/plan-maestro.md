@@ -631,7 +631,21 @@ Para cerrarla:
 
 ## 11.2 Cliente MCP
 
-stdio, HTTP y SSE; clasificación de herramientas; aprobaciones `tool`; agente `mcp`.
+Hecho (pendiente de la prueba manual):
+
+- servidores elegidos por el operador en `mcp/servers.json`, por departamento;
+- transportes stdio, Streamable HTTP y SSE (SDK `mcp` 1.28.1, protocolo 2025-11-25);
+- clasificación de herramientas;
+- agente `mcp` con una herramienta `mcp_call`;
+- Policy Engine y aprobación `tool` por llamada, ligada a los argumentos exactos;
+- Safety Guard sobre los resultados;
+- auditoría de cada llamada.
+
+Reglas de clasificación:
+
+- Las anotaciones de los servidores son pistas no confiables: solo se usan con
+  `trustAnnotations`. Sin ellas, toda herramienta cuenta como `EXTERNAL_SIDE_EFFECT`.
+- Las clases que fija el operador siempre ganan.
 
 ## 11.3 Agente `code`
 

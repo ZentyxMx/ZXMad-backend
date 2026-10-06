@@ -24,7 +24,8 @@ queda en git.
 2. **Aprobaciones fail-safe**: una pregunta o aprobación sin respuesta nunca es "sí"; caducan
    (y entonces cuentan como "no"), son de un solo uso y van ligadas al hash de su acción. Al
    llegar al presupuesto MAD pausa y pregunta; el de departamento es un límite duro. Los
-   permisos los da el Policy Engine (`policy.py` + `registry.py`), nunca un modelo.
+   permisos los da el Policy Engine (`policy.py` + `registry.py`), nunca un modelo. Las
+   anotaciones de un servidor MCP no dan permisos salvo `trustAnnotations` del operador.
 3. **Agente `code`**: solo corre en el modelo propio de la organización (`MAD_CODE_REPO`,
    decisión 2026-10-06, "siempre" el que elija el operador). En modo nube está apagado.
 4. **Secretos**: nunca en el repo, logs, eventos ni errores. Tokens de empleado: se muestran
@@ -90,6 +91,7 @@ server/
 │  ├─ audit.py     # cadena SHA-256 de solo inserción y su verificación
 │  ├─ events.py    # bus en memoria o NATS JetStream, con reenvío por id
 │  ├─ sandbox.py · seal.py · metrics.py   # workspace, sello de red, Prometheus y logs JSON
+│  ├─ mcp_config.py · mcp_client.py     # servidores MCP del operador, clasificación, sesiones
 │  ├─ agents.py    # especialistas CrewAI (retriever, research, analyst, docs, code)
 │  ├─ router.py    # rol → endpoint (work cae a plan; code solo su modelo); salud con caché
 │  ├─ guard.py     # Nemotron Safety Guard 8B v3 (plantilla oficial o turnos en NVIDIA)
@@ -103,6 +105,7 @@ server/
 docker-compose.yml        # mad-api, LiteLLM, NATS, Qdrant, PostgreSQL; vLLM (gpu), Ollama, Prometheus
 docker-compose.cloud.yml  # modo nube: LiteLLM contra integrate.api.nvidia.com
 litellm/ · observability/ # alias por rol (gpu.yaml, cloud.yaml) · prometheus.yml
+mcp/                      # servers.json (operador), servers.example.json; secrets.env fuera de git
 mad.ps1                   # up / down / status / logs / employee / admin
 docs/plan-maestro.md · docs/api.md · docs/servidor-mad.md · docs/verificacion-2026-10-03.md
 ```
@@ -122,6 +125,9 @@ respaldadas, guard en entrada y salida). En el servidor GPU los repos se eligen 
       presupuesto USD/departamento, auditoría encadenada, sandbox, sello, NATS, LiteLLM,
       métricas, migraciones). Hecho y probado con pruebas y un stack Docker de prueba; falta la
       prueba manual (con NVIDIA vía LiteLLM y con MADI) y el pool vLLM en un servidor GPU.
-- [ ] 11.2 Cliente MCP y agente `mcp`. 11.3 Agente `code` (worktree, ejecución aislada,
+- [ ] 11.2 Cliente MCP y agente `mcp`: stdio, Streamable HTTP y SSE, clasificación, política
+      y aprobación `tool` por llamada, guard sobre resultados. Hecho y probado con servidores
+      MCP reales en las pruebas; falta la prueba manual con un servidor de la organización.
+- [ ] 11.3 Agente `code` (worktree, ejecución aislada,
       pruebas). 11.4 Imagen y video. 11.5 MAD como servidor MCP. 11.6 A2A. 11.7 Memoria.
       11.8 Integración (ver `docs/plan-maestro.md` §26).

@@ -8,7 +8,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY mad_api ./mad_api
 RUN uv sync --frozen --no-dev
 
-RUN useradd --create-home --uid 10001 mad && mkdir -p /data/artifacts && chown -R mad /data
+RUN useradd --create-home --uid 10001 mad && mkdir -p /data/artifacts /data/mcp && chown -R mad /data
 USER mad
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8080

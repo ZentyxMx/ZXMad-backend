@@ -111,6 +111,16 @@ class Settings(BaseSettings):
     seal_enabled: bool = True
     seal_extra_hosts: list[str] = Field(default_factory=list)
 
+    # MCP client: operator file with the servers (see mcp_config.py), limits per call and task.
+    mcp_config: str | None = None
+    mcp_call_timeout_s: int = Field(default=60, ge=1, le=900)
+    mcp_max_calls: int = Field(default=10, ge=1, le=100)
+    mcp_max_result_chars: int = Field(default=20_000, ge=500, le=200_000)
+    # Tool results come from other systems: they pass the Safety Guard before an agent uses them.
+    mcp_guard_results: bool = True
+    # Folder where stdio servers run (one subfolder each).
+    mcp_workdir: str = "/data/mcp"
+
     # Sandbox for artifacts.
     max_artifact_bytes: int = Field(default=5_000_000, ge=1_000)
 

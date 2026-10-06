@@ -184,8 +184,16 @@ services:
       MAD_USD_PER_MTOK: ${MAD_USD_PER_MTOK:-0}
       MAD_METRICS_TOKEN: ${MAD_METRICS_TOKEN:-}
       MAD_LOG_JSON: "true"
+      # MCP servers chosen by the operator (mcp/servers.json); their secrets in mcp/secrets.env.
+      MAD_MCP_CONFIG: /app/mcp.json
+      MAD_MCP_WORKDIR: /data/mcp
+    env_file:
+      - path: ./mcp/secrets.env
+        required: false
     volumes:
       - mad-artifacts:/data/artifacts
+      - mad-mcp:/data/mcp
+      - ./mcp/servers.json:/app/mcp.json:ro
 
   prometheus:
     image: prom/prometheus:${PROMETHEUS_IMAGE_TAG:-v3.15.0}
@@ -218,4 +226,5 @@ volumes:
   qdrant-data:
   pg-data:
   mad-artifacts:
+  mad-mcp:
   prometheus-data:

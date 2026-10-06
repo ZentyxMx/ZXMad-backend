@@ -82,6 +82,26 @@ class AskUserTool(BaseTool):
         return self.ask_fn(question)
 
 
+class McpCallArgs(BaseModel):
+    tool: str = Field(..., description='The tool to call, as "server.tool" from the catalog.')
+    arguments: dict[str, Any] = Field(default_factory=dict, description="The tool's arguments (JSON object).")
+
+
+class McpCallTool(BaseTool):
+    """One generic tool for every MCP tool the department may use; MAD authorizes each call."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+    name: str = "mcp_call"
+    description: str = "Call a tool of a connected MCP server."
+    args_schema: type[BaseModel] = McpCallArgs
+    call_fn: Callable[[str, dict[str, Any]], str] | None = None
+
+    def _run(self, tool: str, arguments: dict[str, Any] | None = None) -> str:
+        if self.call_fn is None:
+            return "No MCP tools are available."
+        return self.call_fn(tool, arguments or {})
+
+
 # ---- runners -------------------------------------------------------------------------------
 
 

@@ -136,6 +136,43 @@ el 2026-10-06 en PostgreSQL 18.6 y en SQLite:
 - tokens, objetivos, documentos y uso se conservan;
 - la auditoría existente se encadena.
 
+### Servidores MCP (fase 11.2)
+
+El operador declara en `mcp/servers.json` qué servidores MCP puede usar MAD. El formato está en
+`server/mad_api/mcp_config.py` y hay un ejemplo en `mcp/servers.example.json`.
+
+**Secretos:** nunca van en ese archivo. Se escriben como `"env:NOMBRE"` y el valor va en
+`mcp/secrets.env`, que está fuera de git y se carga solo en `mad-api`.
+
+```powershell
+notepad mcp\servers.json; notepad mcp\secrets.env
+.\mad.ps1 up                                   # o, ya corriendo: POST /v1/mcp/refresh (admin)
+```
+
+Lo que se aplica a cada llamada:
+
+- **Departamentos:** `departments: ["*"]` o los ids de departamento.
+- **Clasificación:**
+  - Las clases del operador (`tools.classes`) mandan.
+  - Las anotaciones del servidor solo se usan con `trustAnnotations: true`; sin ellas, toda
+    herramienta es `EXTERNAL_SIDE_EFFECT`.
+  - Solo las de solo lectura (`READ`) corren sin aprobación.
+  - Las demás piden una aprobación `tool` con los argumentos exactos, y las destructivas o de
+    administración la piden en cualquier nivel de autonomía.
+- **Resultados:** pasan por el Safety Guard (`MAD_MCP_GUARD_RESULTS`). Se recortan a
+  `MAD_MCP_MAX_RESULT_CHARS` y llegan al agente marcados como datos.
+- **Límites:** `MAD_MCP_MAX_CALLS` llamadas por tarea, con `MAD_MCP_CALL_TIMEOUT_S` y el
+  `timeoutS` de cada servidor.
+- **Sello:**
+  - HTTP y SSE salen por un cliente sellado que solo llega al host de ese servidor, también
+    después de redirecciones.
+  - Los servidores stdio corren dentro del contenedor de `mad-api`, cada uno en su carpeta de
+    `/data/mcp`. Reciben un entorno mínimo más las variables que configures.
+  - Su red no está sellada, así que solo se usan servidores stdio de confianza.
+  - La imagen solo trae Python y `uv`: un servidor Python se lanza con
+    `"command": "uv", "args": ["tool", "run", "<paquete>"]`. Los servidores de Node no corren en
+    la imagen; usa su versión HTTP.
+
 ### Administración
 
 ```powershell

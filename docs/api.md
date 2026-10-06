@@ -44,7 +44,7 @@ JSON `{"detail": "…"}` con estos códigos:
 
 ```json
 {"name":"mad-api","version":"0.2.0","api":1,"guard":true,"semantic":true,"roles":["plan","work"],
- "events":"nats","approvalTtlS":3600}
+ "events":"nats","approvalTtlS":3600,"mcp":1}
 ```
 
 Un cliente comprueba `api == 1` antes de pedir el token.
@@ -74,6 +74,8 @@ Un cliente comprueba `api == 1` antes de pedir el token.
 | `DELETE /v1/kb/documents/{doc}` | — | `{ok}`; solo quien lo subió o un admin (403) |
 | `GET /v1/kb/audit` | — | cadena de auditoría de la base del departamento |
 | `POST /v1/kb/search` | `{query, k?}` | fragmentos `[{chunk:{source, startLine, endLine, heading, text}, score, docId, trust, …}]` |
+| `GET /v1/mcp` | — | servidores MCP que puede usar el departamento: `[{name, transport, status, error, tools:[{name, qualified, description, class, inputSchema}]}]` |
+| `POST /v1/mcp/refresh` | — | `{ok}`; reconecta los servidores MCP (solo admins, 403) |
 | `GET /v1/events[?goal=<id>][&after=<id>]` | — | SSE (abajo) |
 | `GET /metrics` | — | Prometheus; requiere `Authorization: Bearer <MAD_METRICS_TOKEN>` |
 
@@ -123,6 +125,9 @@ Según `kind` traen además:
   - `spentTokens`, `budgetTokens`, `proposedTokens`, `spentUsd`, `budgetUsd`, `proposedUsd`,
     `daily`.
 - **`task`** (tarea de riesgo alto): `taskTitle`, `agent`, `impact`.
+- **`tool`** (llamada del agente `mcp` a una herramienta que no es de solo lectura): `server`,
+  `tool`, `toolDescription`, `arguments` (JSON de los argumentos, recortado). La aprobación vale
+  solo para esos argumentos exactos.
 
 Una aprobación es de un solo uso y caduca en `expiresAt`. Caducada, cuenta como **denegada**. Si
 el cliente envía `actionHash`, MAD solo la aplica cuando coincide con el de la acción.

@@ -31,6 +31,8 @@ from .config import Settings, get_settings
 from .events import EventBus, build_bus
 from .guard import SafetyGuard
 from .llm import OpenAICompat
+from .mcp_client import McpManager
+from .mcp_config import load as load_mcp
 from .models import Attachment, Camel
 from .policy import can_delete_document, can_write_kb
 from .rag import KnowledgeBase
@@ -52,6 +54,7 @@ class Services:
     brain: Brain
     guard: SafetyGuard
     bus: EventBus
+    mcp: McpManager | None = None
 
 
 class SubmitIn(Camel):
@@ -110,6 +113,7 @@ def build_services(
     qdrant: AsyncQdrantClient | None = None,
     runner: AgentRunner | None = None,
     bus: EventBus | None = None,
+    mcp: McpManager | None = None,
 ) -> Services:
     store = Store(settings.database_url)
     llm = OpenAICompat(http or sealed_client(settings), settings.vllm_key())
@@ -138,10 +142,22 @@ def build_services(
         settings.nats_stream,
         settings.event_replay,
     )
+    if mcp is None:
+        mcp_config = load_mcp(settings.mcp_config)
+        mcp = McpManager(mcp_config, Path(settings.mcp_workdir)) if mcp_config.servers else None
     brain = Brain(
-        settings, store, kb, llm, router, guard, runner or CrewAIRunner(settings.vllm_key()), events, artifacts_dir
+        settings,
+        store,
+        kb,
+        llm,
+        router,
+        guard,
+        runner or CrewAIRunner(settings.vllm_key()),
+        events,
+        artifacts_dir,
+        mcp,
     )
-    return Services(settings, store, kb, llm, router, brain, guard, events)
+    return Services(settings, store, kb, llm, router, brain, guard, events, mcp)
 
 
 def create_app(services: Services | None = None) -> FastAPI:
@@ -165,12 +181,16 @@ def create_app(services: Services | None = None) -> FastAPI:
                 log.warning("embedding model unavailable; knowledge base is lexical only")
                 svc.kb.embed = None
         await svc.bus.start()
+        if svc.mcp is not None:
+            await svc.mcp.start()
         svc.brain.start()
         holder["svc"] = svc
         try:
             yield
         finally:
             await svc.brain.stop()
+            if svc.mcp is not None:
+                await svc.mcp.stop()
             await svc.bus.stop()
 
     app = FastAPI(title="MAD API", version="0.2.0", lifespan=lifespan)
@@ -232,6 +252,7 @@ def create_app(services: Services | None = None) -> FastAPI:
             "roles": [r for r in ("plan", "work", "code", "vision") if s.router.chain(r)],
             "events": "nats" if s.settings.nats_url else "memory",
             "approvalTtlS": s.settings.approval_ttl_s,
+            "mcp": len(s.mcp.connections) if s.mcp is not None else 0,
         }
 
     @app.get("/v1/me")
@@ -250,8 +271,24 @@ def create_app(services: Services | None = None) -> FastAPI:
         return await svc().router.status()
 
     @app.get("/v1/agents")
-    async def agents(_: Employee = Depends(employee)) -> list[dict[str, Any]]:
-        return svc().brain.agents()
+    async def agents(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        return svc().brain.agents(emp)
+
+    @app.get("/v1/mcp")
+    async def mcp_servers(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        """The MCP servers the employee's department may use, with their classified tools."""
+        mcp = svc().mcp
+        return mcp.status(emp.department_id) if mcp is not None else []
+
+    @app.post("/v1/mcp/refresh")
+    async def mcp_refresh(emp: Employee = Depends(employee)) -> dict[str, bool]:
+        """Reconnects every MCP server and reloads its tools (admins only)."""
+        if emp.role != "admin":
+            raise HTTPException(403, "only admins can refresh the MCP servers")
+        mcp = svc().mcp
+        if mcp is not None:
+            await mcp.refresh()
+        return {"ok": True}
 
     @app.post("/v1/goals")
     async def submit(
