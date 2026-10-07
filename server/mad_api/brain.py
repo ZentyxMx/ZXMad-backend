@@ -35,6 +35,7 @@ from .config import Endpoint, Settings
 from .documents import IMAGE_TYPES, MAX_IMAGE_BYTES, DocumentError
 from .documents import decode as decode_file
 from .events import EventBus
+from .governance import DepartmentPolicy, clamp_autonomy
 from .guard import SafetyGuard, Verdict
 from .llm import LlmError, OpenAICompat
 from .mcp_client import McpManager, McpTool
@@ -424,17 +425,28 @@ class Brain:
     def pending_of_goal(self, owner_id: str, goal_id: str) -> list[dict[str, Any]]:
         return [p.view for p in self.store.pending_of(owner_id) if p.goal_id == goal_id and p.kind == "approval"]
 
+    def policy(self, department_id: str) -> DepartmentPolicy:
+        return DepartmentPolicy.model_validate(self.store.department_policy(department_id))
+
+    def kb_write_role(self, department_id: str) -> str:
+        """The department may require admins for uploads; it can never loosen the global rule."""
+        if self.s.kb_write_role == "admin":
+            return "admin"
+        return self.policy(department_id).kb_write_role or self.s.kb_write_role
+
     def _has_model(
         self, spec_id: str, department_id: str | None = None, repo: str | None = None, for_goal: bool = False
     ) -> bool:
         s = spec(spec_id)
         if s is None:
             return False
+        if department_id is not None and spec_id in self.policy(department_id).disabled_agents:
+            return False
         if s.mcp:
             return (
                 bool(self.router.chain(s.model_role))
                 and department_id is not None
-                and bool(self._mcp_tools(department_id))
+                and bool(self._mcp_tools(department_id, s.mcp_role))
             )
         if s.remote:
             return (
@@ -456,8 +468,13 @@ class Brain:
             return False
         return self.code.can_delegate(department_id, repo)
 
-    def _mcp_tools(self, department_id: str) -> list[McpTool]:
-        return self.mcp.tools_for(department_id) if self.mcp is not None else []
+    @staticmethod
+    def _call_tags(agent_id: str) -> frozenset[str]:
+        agent = spec(agent_id)
+        return agent.call_tags if agent is not None else frozenset()
+
+    def _mcp_tools(self, department_id: str, role: str | None = None) -> list[McpTool]:
+        return self.mcp.tools_for(department_id, role) if self.mcp is not None else []
 
     def agents(self, employee: Employee | None = None) -> list[dict[str, Any]]:
         """Agents without a configured model (e.g. `code` with `MAD_CODE_ENABLED=false`) or, for
@@ -520,7 +537,10 @@ class Brain:
             title=title[:80] + ("…" if len(title) > 80 else ""),
             text=text,
             attachments=attachments,
-            autonomy=autonomy if autonomy in ("advisor", "assistant", "autonomous") else "assistant",  # type: ignore[arg-type]
+            autonomy=clamp_autonomy(  # type: ignore[arg-type]
+                autonomy if autonomy in ("advisor", "assistant", "autonomous") else "assistant",
+                self.policy(employee.department_id).max_autonomy,
+            ),
             locale="en" if locale == "en" else "es",
             owner_id=employee.id,
             department_id=employee.department_id,
@@ -851,10 +871,12 @@ class Brain:
             return False
         agents = [s.info() for s in SPECS if self._has_model(s.id, g.department_id, g.repo, for_goal=True)]
         for a in agents:
-            if a["id"] == "mcp":
-                a["description"] += "\n  Tools: " + "; ".join(
-                    f"{t.qualified} ({t.cls.value})" for t in self._mcp_tools(g.department_id)[:40]
+            agent = spec(a["id"])
+            if agent is not None and agent.mcp:
+                tools_text = "; ".join(
+                    f"{t.qualified} ({t.cls.value})" for t in self._mcp_tools(g.department_id, agent.mcp_role)[:40]
                 )
+                a["description"] += "\n  Tools: " + tools_text
             if a["id"] == "remote" and self.remote is not None:
                 a["description"] += "\n  Agents: " + "; ".join(
                     f"{r.name}: {r.description[:150]}" for r in self.remote.available(g.department_id)[:20]
@@ -1134,7 +1156,7 @@ class Brain:
         if agent_spec.remote and self.remote is not None and self.remote.available(run.goal.department_id):
             tools.append(self._remote_tool(run, task, cancelled))
 
-        catalog = self._mcp_tools(run.goal.department_id) if agent_spec.mcp else []
+        catalog = self._mcp_tools(run.goal.department_id, agent_spec.mcp_role) if agent_spec.mcp else []
         if catalog:
             calls = {"n": 0}
 
@@ -1422,6 +1444,7 @@ class Brain:
             summary=f"{tool.qualified} {preview}",
             # Calls into other systems count as high risk unless they only read.
             risk=None if tool.cls == ActionClass.READ else Risk.HIGH,
+            tags=frozenset() if tool.cls == ActionClass.READ else self._call_tags(task.agent),
             detail={"arguments": arguments, "permissions": [f"mcp:{tool.qualified}"]},
         )
         decision = decide(action, run.goal.autonomy)
@@ -2070,7 +2093,7 @@ class Brain:
         goal = self.goal(employee, goal_id)
         if goal.state != "done" or not goal.answer:
             raise GoalError("only finished goals with an answer can be remembered")
-        if scope == "department" and not can_write_kb(employee.role, self.s.kb_write_role):
+        if scope == "department" and not can_write_kb(employee.role, self.kb_write_role(employee.department_id)):
             raise GoalError("only department admins can share decisions")
         row = await self.memory.remember(goal, scope)
         self.store.audit(

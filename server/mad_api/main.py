@@ -23,7 +23,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import Field
 from qdrant_client import AsyncQdrantClient
 
-from . import a2a_server, metrics
+from . import a2a_server, admin_api, metrics
 from . import audit as chain
 from .a2a_client import RemoteAgents
 from .a2a_client import load as load_agents
@@ -340,6 +340,8 @@ def create_app(services: Services | None = None) -> FastAPI:
             raise HTTPException(429, "too many requests; try again in a minute")
         return emp
 
+    app.include_router(admin_api.build_router(svc, employee))
+
     def guarded(f: Any) -> Any:
         try:
             return f()
@@ -654,7 +656,7 @@ def create_app(services: Services | None = None) -> FastAPI:
                 "skipped": 0,
                 "truncated": False,
                 "progress": None,
-                "canWrite": can_write_kb(emp.role, s.settings.kb_write_role),
+                "canWrite": can_write_kb(emp.role, s.brain.kb_write_role(emp.department_id)),
             }
         ]
 
@@ -677,7 +679,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     @app.post("/v1/kb/documents")
     async def kb_upload(body: DocumentIn, emp: Employee = Depends(employee)) -> dict[str, Any]:
         s = svc()
-        if not can_write_kb(emp.role, s.settings.kb_write_role):
+        if not can_write_kb(emp.role, s.brain.kb_write_role(emp.department_id)):
             raise HTTPException(403, "only department admins can upload documents")
         if body.data:
             try:

@@ -749,9 +749,19 @@ Hecho:
 
 ## 11.8 Integración
 
-En MAD: agentes `scrum` y `ops`, gobierno (panel de políticas por departamento) y API de
-administración. En MADI (su plan): ticker, personaje, ajustes, objetivos desde el chat y
-dashboard.
+Hecho en MAD:
+
+- **Agentes `scrum` y `ops`**: usan los servidores MCP que el operador etiqueta con
+  `"roles": ["scrum"]` u `["ops"]` (Jira, Azure DevOps, GitHub, CI…), con la misma
+  clasificación, política y aprobación `tool`. Sus llamadas que no son de lectura llevan la
+  etiqueta `production`, así que piden aprobación crítica en cualquier nivel.
+- **Gobierno por departamento**: `PUT /v1/admin/policy` con autonomía máxima, agentes
+  desactivados, presupuestos diarios (departamento y por empleado) y quién escribe en la base.
+  Solo puede restringir lo global, nunca ampliarlo.
+- **API de administración del departamento** (`/v1/admin/*`): empleados (crear, rotar,
+  revocar, activar, rol), uso del día y auditoría `admin-<departamento>`. Sin auto-bloqueo.
+
+En MADI (su propio plan): ticker, personaje, ajustes, objetivos desde el chat y dashboard.
 
 ---
 

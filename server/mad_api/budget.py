@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .config import Settings
+from .governance import DepartmentPolicy, stricter
 from .models import Goal, Usage
 from .store import Store
 
@@ -46,21 +47,26 @@ class Budget:
         self.store.add_usage(goal.owner_id, goal.department_id, usage.total, usd)
 
     def over(self, goal: Goal) -> Over | None:
-        """The first limit the goal has reached, hard limits first."""
+        """The first limit the goal has reached, hard limits first. The department's policy can
+        only lower the global limits."""
         s = self.s
+        policy = DepartmentPolicy.model_validate(self.store.department_policy(goal.department_id))
+        dept_token_budget = stricter(policy.daily_token_budget, s.department_daily_token_budget)
+        dept_usd_budget = stricter(policy.daily_usd_budget, s.department_daily_usd_budget)
+        employee_tokens = stricter(policy.employee_daily_token_budget, s.daily_token_budget)
         dept_tokens, dept_usd = self.store.department_usage_today(goal.department_id)
-        if s.department_daily_token_budget and dept_tokens >= s.department_daily_token_budget:
-            return Over("department", "tokens", dept_tokens, s.department_daily_token_budget, True)
-        if s.department_daily_usd_budget and dept_usd >= s.department_daily_usd_budget:
-            return Over("department", "usd", dept_usd, s.department_daily_usd_budget, True)
+        if dept_token_budget and dept_tokens >= dept_token_budget:
+            return Over("department", "tokens", dept_tokens, dept_token_budget, True)
+        if dept_usd_budget and dept_usd >= dept_usd_budget:
+            return Over("department", "usd", dept_usd, dept_usd_budget, True)
         if goal.usage.total >= goal.token_budget:
             return Over("goal", "tokens", goal.usage.total, goal.token_budget, False)
         if goal.budget_usd and goal.spent_usd >= goal.budget_usd:
             return Over("goal", "usd", goal.spent_usd, goal.budget_usd, False)
         if not goal.allow_over_daily:
             day_tokens, day_usd = self.store.usage_today(goal.owner_id)
-            if day_tokens >= s.daily_token_budget:
-                return Over("daily", "tokens", day_tokens, s.daily_token_budget, False)
+            if day_tokens >= employee_tokens:
+                return Over("daily", "tokens", day_tokens, employee_tokens, False)
             if s.daily_usd_budget and day_usd >= s.daily_usd_budget:
                 return Over("daily", "usd", day_usd, s.daily_usd_budget, False)
         return None

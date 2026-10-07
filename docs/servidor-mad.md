@@ -276,6 +276,16 @@ Con los modelos alojados de NVIDIA, la misma key:
     `remote`.
   - Interoperabilidad verificada con el SDK oficial: `tests/a2a_interop.py`.
 
+### Gobierno por departamento (fase 11.8)
+
+Los admins de cada departamento ajustan su política en `PUT /v1/admin/policy`: autonomía
+máxima, agentes desactivados, presupuestos diarios y quién escribe en la base. Solo puede
+restringir los valores globales. También gestionan a sus empleados por la API (`/v1/admin/*`).
+Cada cambio queda en la cadena de auditoría `admin-<departamento>`.
+
+Los agentes `scrum` y `ops` aparecen cuando el departamento tiene servidores MCP con
+`"roles": ["scrum"]` u `["ops"]`.
+
 ### Administración
 
 ```powershell

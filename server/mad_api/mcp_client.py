@@ -267,11 +267,11 @@ class McpManager:
         await self.stop()
         await self.start()
 
-    def tools_for(self, department_id: str) -> list[McpTool]:
+    def tools_for(self, department_id: str, role: str | None = None) -> list[McpTool]:
         return [
             t
             for c in self.connections.values()
-            if c.status == "ready" and c.cfg.allowed_for(department_id)
+            if c.status == "ready" and c.cfg.allowed_for(department_id) and (role is None or role in c.cfg.roles)
             for t in c.tools
         ]
 

@@ -5,6 +5,7 @@
       "url": "https://tickets.internal.example/mcp",
       "headers": { "Authorization": "env:TICKETS_MCP_AUTH" },
       "departments": ["*"],
+      "roles": ["scrum"],
       "timeoutS": 60,
       "trustAnnotations": false,
       "tools": {

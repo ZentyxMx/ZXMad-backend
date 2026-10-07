@@ -187,6 +187,14 @@ class MemoryRow(Base):
     created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
 
 
+class DepartmentPolicyRow(Base):
+    __tablename__ = "department_policies"
+    department_id: Mapped[str] = mapped_column(ForeignKey("departments.id"), primary_key=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    updated_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
+    updated_by: Mapped[str] = mapped_column(String(64))
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -581,6 +589,21 @@ class Store:
                     .order_by(PendingRow.created_at)
                 )
             )
+
+    # ---- governance (phase 11.8) --------------------------------------------------------------
+
+    def department_policy(self, department_id: str) -> dict[str, Any]:
+        with self.session() as s:
+            row = s.get(DepartmentPolicyRow, department_id)
+            return dict(row.data) if row else {}
+
+    def set_department_policy(self, department_id: str, data: dict[str, Any], by: str) -> None:
+        with self.session.begin() as s:
+            row = s.get(DepartmentPolicyRow, department_id)
+            if row is None:
+                s.add(DepartmentPolicyRow(department_id=department_id, data=data, updated_at=now_ms(), updated_by=by))
+            else:
+                row.data, row.updated_at, row.updated_by = data, now_ms(), by
 
     # ---- memory (phase 11.7) ------------------------------------------------------------------
 

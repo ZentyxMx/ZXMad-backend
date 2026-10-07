@@ -86,6 +86,10 @@ Un cliente comprueba `api == 1` antes de pedir el token.
 | `GET /.well-known/agent-card.json` | — | Agent Card A2A v1.0 (pública) |
 | `POST /a2a` | JSON-RPC 2.0 (A2A v1.0) | `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`, `CancelTask`, `SubscribeToTask`; mismo token que `/mcp` |
 | `GET /v1/remote-agents` | — | agentes A2A externos del departamento `[{name, available, description, skills, class, error}]` |
+| `GET` · `PUT /v1/admin/policy` | `{maxAutonomy?, disabledAgents?, dailyTokenBudget?, dailyUsdBudget?, employeeDailyTokenBudget?, kbWriteRole?}` | política del departamento (solo admins; solo restringe) |
+| `GET` · `POST /v1/admin/employees` | `{name, email?, role?}` | empleados del departamento; al crear devuelve el token una vez |
+| `POST /v1/admin/employees/{id}/rotate` · `/revoke` · `/activate` · `PUT …/role` | | gestión de empleados del propio departamento (nunca a uno mismo, salvo rotar) |
+| `GET /v1/admin/usage` · `GET /v1/admin/audit?scope=admin\|kb` | — | uso del día y cadenas de auditoría del departamento |
 | `GET /v1/repos` | — | repositorios del departamento para el agente `code`: `[{name, branch, commands, testCommand, verify, push}]` |
 | `GET /v1/mcp` | — | servidores MCP que puede usar el departamento: `[{name, transport, status, error, tools:[{name, qualified, description, class, inputSchema}]}]` |
 | `POST /v1/mcp/refresh` | — | `{ok}`; reconecta los servidores MCP (solo admins, 403) |

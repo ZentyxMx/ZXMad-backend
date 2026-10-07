@@ -67,6 +67,9 @@ class ServerConfig(BaseModel):
     timeout_s: int = Field(default=60, ge=1, le=900, alias="timeoutS")
     trust_annotations: bool = Field(default=False, alias="trustAnnotations")
     tools: ToolRules = Field(default_factory=ToolRules)
+    # Phase 11.8: specialist agents that also use this server ("scrum" for the backlog, "ops" for
+    # CI/CD and integrations). The generic `mcp` agent always sees every server of the department.
+    roles: list[str] = Field(default_factory=list)
 
     model_config = {"populate_by_name": True, "extra": "forbid"}
 
