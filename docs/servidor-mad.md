@@ -173,6 +173,54 @@ Lo que se aplica a cada llamada:
     `"command": "uv", "args": ["tool", "run", "<paquete>"]`. Los servidores de Node no corren en
     la imagen; usa su versión HTTP.
 
+### Agente `code` con repositorios (fase 11.3)
+
+Solo en el servidor GPU: el agente `code` usa el modelo propio y en modo nube está apagado.
+
+**Configuración del operador:**
+
+- Declara los repositorios en `code/repos.json`. Hay un ejemplo en `code/repos.example.json` y
+  el formato está en `server/mad_api/code/repos.py`.
+- Las credenciales de git van en `code/secrets.env`, fuera de git, como `env:NOMBRE`. Nunca van
+  en la URL.
+- Cada repositorio define **comandos con nombre** (argv sin shell): `testCommand` para el ciclo de
+  corrección y `verify` para la regresión.
+
+**Cómo trabaja una tarea:**
+
+1. `mad-api` mantiene un espejo bare y crea un worktree por tarea en el volumen `mad-code`, en la
+   rama `mad/<objetivo>/<tarea>`. Git corre sin hooks, sin prompts y con las credenciales por
+   variables de entorno.
+2. El agente lee y edita solo dentro de su worktree; `.git` no es accesible.
+3. Los comandos corren en **`mad-runner`**:
+   - red solo `internal`: sin internet;
+   - `cap_drop: ALL`, `no-new-privileges`, raíz de solo lectura;
+   - límites `MAD_RUNNER_CPUS`, `MAD_RUNNER_MEMORY` y `pids_limit`;
+   - usuario sin root;
+   - cada comando con su grupo de procesos, timeout, `rlimit`s y un entorno mínimo.
+
+   El runner solo acepta (repo, nombre de comando, worktree) con `MAD_RUNNER_TOKEN` y resuelve el
+   argv con su propia copia de `code/repos.json`.
+4. Ciclo de corrección: pruebas tras cada intento, hasta `MAD_CODE_MAX_FIX_ITERATIONS` (5). Si
+   siguen fallando, la tarea falla con `FAILED_AUTOFIX_LIMIT` y el diff queda para revisión.
+5. Regresión con `verify`.
+6. El diff pasa por el Safety Guard y queda como artefacto.
+7. Aprobaciones:
+   - **`apply`** (riesgo alto): hace commit en la rama de la tarea.
+   - **`push`** (crítica, solo con `"push": true`): sube esa rama al remoto. Nunca a la rama
+     principal.
+
+**Toolchains:** la imagen del runner trae Python y git. Para repositorios de Node, Rust u otros,
+construye una imagen a partir de la de MAD con esas herramientas y úsala en `mad-runner`.
+
+Verificado el 2026-10-06 con un stack de prueba:
+
+- desde `mad-runner` no hay red;
+- la raíz es de solo lectura;
+- los procesos corren con uid 10001;
+- sin token, el runner responde 401;
+- git crea los worktrees desde el espejo bare en Linux.
+
 ### Administración
 
 ```powershell
@@ -276,6 +324,10 @@ concurrentes.
   indique su ficha. LiteLLM con `hosted_vllm/` no reenvía `input_type`.
 - **Prueba de carga** del Safety Guard. Cada objetivo le hace al menos dos llamadas, más una por
   cada salida de `code` y por cada documento subido.
+- **MCP 2.x**: CrewAI 1.15.23 fija `mcp~=1.28.1`, así que MAD usa el SDK 1.28.1 (protocolo
+  2025-11-25). La especificación ya va en 2026-07-28. Para subir hay que actualizar CrewAI.
+- **Descarga de imágenes desde ghcr.io**: desde esta red falla (el `Dockerfile` copia `uv` de
+  `ghcr.io/astral-sh/uv`; hoy funciona por la caché local).
 - **Varias réplicas de `mad-api`**: hoy cada objetivo corre en el proceso que lo creó.
   - Las aprobaciones ya se pueden decidir desde otra réplica.
   - La cancelación entre réplicas y el reparto de objetivos quedan pendientes.

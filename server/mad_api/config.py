@@ -121,6 +121,18 @@ class Settings(BaseSettings):
     # Folder where stdio servers run (one subfolder each).
     mcp_workdir: str = "/data/mcp"
 
+    # Code agent (phase 11.3): the operator's repositories (see code/repos.py), the workdir
+    # shared with mad-runner, and the runner (unset URL = run commands in this process).
+    code_repos: str | None = None
+    code_workdir: str = "/work"
+    runner_url: str | None = None
+    runner_token: SecretStr | None = None
+    code_max_fix_iterations: int = Field(default=5, ge=1, le=10)
+    code_command_timeout_s: int = Field(default=600, ge=5, le=3_600)
+    code_cpu_s: int = Field(default=900, ge=10)
+    code_memory_mb: int = Field(default=4_096, ge=256)
+    code_max_file_bytes: int = Field(default=1_000_000, ge=1_000)
+
     # Sandbox for artifacts.
     max_artifact_bytes: int = Field(default=5_000_000, ge=1_000)
 

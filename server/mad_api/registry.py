@@ -17,6 +17,8 @@ TOOLS: dict[str, ActionClass] = {
     "artifact": ActionClass.WRITE,
     # Each MCP call is classified and authorized on its own (policy per call, approval `tool`).
     "mcp_call": ActionClass.READ,
+    # Edits and commands inside the task's isolated worktree; applying the diff needs approval.
+    "repo": ActionClass.WRITE,
 }
 
 
@@ -36,6 +38,8 @@ class AgentSpec:
     artifact: bool = False
     # Calls tools of the MCP servers the employee's department may use.
     mcp: bool = False
+    # Works in a worktree of the goal's repository when the goal has one (phase 11.3).
+    repo: bool = False
     # Outputs pass through the Safety Guard before anyone uses them.
     guard_output: bool = False
     risk: Risk = Risk.LOW
@@ -51,6 +55,7 @@ class AgentSpec:
             (["kb_search"] if self.kb else [])
             + (["ask_user"] if self.ask else [])
             + (["mcp_call"] if self.mcp else [])
+            + (["repo"] if self.repo else [])
             + (["artifact"] if self.artifact else [])
         )
 
@@ -172,8 +177,10 @@ SPECS: list[AgentSpec] = [
     AgentSpec(
         id="code",
         description=(
-            "Writes code (functions, scripts, patches, tests) as a file grounded in earlier results and the "
-            "knowledge base. It does not run or apply code yet. Use it when the user wants code."
+            "Writes code (functions, scripts, patches, tests). Without a repository it returns the code as a "
+            "file. When the goal has a repository it works in an isolated copy of it: reads, edits, runs the "
+            "repository's tests and fixes failures (up to 5 attempts); the resulting diff waits for the user's "
+            "approval. Use one code task per independent change."
         ),
         color="#f2994a",
         role_name="Programmer",
@@ -185,11 +192,12 @@ SPECS: list[AgentSpec] = [
         ),
         expected_output="A short explanation and the code in fenced blocks with the language name.",
         model_role="code",
-        capabilities=("write_code",),
+        capabilities=("write_code", "edit_repository", "run_tests"),
         artifact=True,
+        repo=True,
         guard_output=True,
-        permissions=("kb:read", "artifact:write"),
-        outputs=("code (artifact)",),
+        permissions=("kb:read", "artifact:write", "repo:worktree", "repo:run"),
+        outputs=("code (artifact) or a reviewed diff",),
     ),
 ]
 

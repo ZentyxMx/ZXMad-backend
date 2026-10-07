@@ -27,7 +27,9 @@ queda en git.
    permisos los da el Policy Engine (`policy.py` + `registry.py`), nunca un modelo. Las
    anotaciones de un servidor MCP no dan permisos salvo `trustAnnotations` del operador.
 3. **Agente `code`**: solo corre en el modelo propio de la organización (`MAD_CODE_REPO`,
-   decisión 2026-10-06, "siempre" el que elija el operador). En modo nube está apagado.
+   decisión 2026-10-06, "siempre" el que elija el operador). En modo nube está apagado. Sus
+   comandos corren solo en `mad-runner` (sin red) y solo los que nombra el operador; nada llega
+   al repositorio sin aprobación `apply`, y `push` es siempre una aprobación crítica.
 4. **Secretos**: nunca en el repo, logs, eventos ni errores. Tokens de empleado: se muestran
    una vez y se guardan solo como hash SHA-256. La key de NVIDIA llega por variable de entorno
    del proceso (`mad.ps1` / `local.ps1` la piden); `.env` solo guarda contraseñas locales de
@@ -92,6 +94,8 @@ server/
 │  ├─ events.py    # bus en memoria o NATS JetStream, con reenvío por id
 │  ├─ sandbox.py · seal.py · metrics.py   # workspace, sello de red, Prometheus y logs JSON
 │  ├─ mcp_config.py · mcp_client.py     # servidores MCP del operador, clasificación, sesiones
+│  ├─ code/        # agente code: repos y git, exec seguro, testparse, herramientas, runner_client
+│  ├─ runner.py    # servicio mad-runner (comandos con nombre en worktrees, sin red)
 │  ├─ agents.py    # especialistas CrewAI (retriever, research, analyst, docs, code)
 │  ├─ router.py    # rol → endpoint (work cae a plan; code solo su modelo); salud con caché
 │  ├─ guard.py     # Nemotron Safety Guard 8B v3 (plantilla oficial o turnos en NVIDIA)
@@ -106,6 +110,7 @@ docker-compose.yml        # mad-api, LiteLLM, NATS, Qdrant, PostgreSQL; vLLM (gp
 docker-compose.cloud.yml  # modo nube: LiteLLM contra integrate.api.nvidia.com
 litellm/ · observability/ # alias por rol (gpu.yaml, cloud.yaml) · prometheus.yml
 mcp/                      # servers.json (operador), servers.example.json; secrets.env fuera de git
+code/                     # repos.json (operador), repos.example.json; secrets.env fuera de git
 mad.ps1                   # up / down / status / logs / employee / admin
 docs/plan-maestro.md · docs/api.md · docs/servidor-mad.md · docs/verificacion-2026-10-03.md
 ```
@@ -128,6 +133,8 @@ respaldadas, guard en entrada y salida). En el servidor GPU los repos se eligen 
 - [ ] 11.2 Cliente MCP y agente `mcp`: stdio, Streamable HTTP y SSE, clasificación, política
       y aprobación `tool` por llamada, guard sobre resultados. Hecho y probado con servidores
       MCP reales en las pruebas; falta la prueba manual con un servidor de la organización.
-- [ ] 11.3 Agente `code` (worktree, ejecución aislada,
-      pruebas). 11.4 Imagen y video. 11.5 MAD como servidor MCP. 11.6 A2A. 11.7 Memoria.
+- [ ] 11.3 Agente `code`: worktree por tarea, ediciones exactas, `mad-runner` aislado, parsers
+      de pruebas, ciclo de corrección de 5, regresión, diff con aprobación `apply` y `push`.
+      Hecho y probado (repos git reales en pruebas, aislamiento del runner en Docker); falta la
+      prueba manual en el servidor GPU. Delegación a Claude Code pendiente de decisión (regla 3). 11.4 Imagen y video. 11.5 MAD como servidor MCP. 11.6 A2A. 11.7 Memoria.
       11.8 Integración (ver `docs/plan-maestro.md` §26).

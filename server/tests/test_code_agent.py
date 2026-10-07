@@ -1,0 +1,348 @@
+"""Phase 11.3: secure runner, test parsers, repositories and worktrees, the code agent's tools
+and the whole fix loop → regression → diff → approval → commit → push."""
+
+import asyncio
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from mad_api.code import testparse
+from mad_api.code.exec import CommandResult, Limits, run_command_sync
+from mad_api.code.repos import Git, GitError, RepoConfig, ReposConfig
+from mad_api.code.runner_client import LocalRunner, RunnerError, resolve_task_path
+from mad_api.code.service import CodeService
+from mad_api.code.tools import Worktree, WorktreeError
+
+from .conftest import wait_done
+from .test_brain import setup_people
+
+PY = sys.executable
+BUGGY = "def add(a, b):\n    return a - b\n"
+FIXED = "def add(a, b):\n    return a + b\n"
+TEST = "from calc import add\n\n\ndef test_add():\n    assert add(2, 3) == 5\n"
+
+
+def git(cwd: Path, *args: str) -> str:
+    out = subprocess.run(  # noqa: S603
+        ["git", "-c", "user.name=T", "-c", "user.email=t@t", *args],  # noqa: S607
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return out.stdout.strip()
+
+
+@pytest.fixture
+def origin(tmp_path) -> Path:
+    """A repository with a bug and a test that catches it."""
+    repo = tmp_path / "origin"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    (repo / "calc.py").write_text(BUGGY)
+    (repo / "test_calc.py").write_text(TEST)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "init")
+    return repo
+
+
+def repo_config(origin: Path, **extra) -> RepoConfig:
+    test = {"argv": [PY, "-m", "pytest", "-q", "-p", "no:cacheprovider"], "timeoutS": 120}
+    return RepoConfig.model_validate(
+        {
+            "url": str(origin),
+            "branch": "main",
+            "commands": {"test": test, "lint": {"argv": [PY, "-c", "print('lint ok')"]}},
+            "testCommand": "test",
+            "verify": ["lint", "test"],
+            **extra,
+        }
+    )
+
+
+# ---- secure runner ----------------------------------------------------------------------------
+
+
+def test_commands_run_without_shell_secrets_or_time_to_spare(tmp_path, monkeypatch):
+    monkeypatch.setenv("MAD_SECRET_FOR_TEST", "s3cret")
+    out = run_command_sync(PY, ["-c", "import os; print(sorted(k for k in os.environ if 'SECRET' in k))"], tmp_path)
+    assert out.ok and out.stdout.strip() == "[]"
+    # Shell syntax is just an argument, never interpreted.
+    echoed = run_command_sync(PY, ["-c", "import sys; print(sys.argv[1])", "$(whoami) && rm -rf /"], tmp_path)
+    assert echoed.stdout.strip() == "$(whoami) && rm -rf /"
+    # A timeout kills the whole tree, children included.
+    marker = tmp_path / "child-alive.txt"
+    (tmp_path / "child.py").write_text(f"import time\ntime.sleep(3)\nopen({str(marker)!r}, 'w').write('x')\n")
+    (tmp_path / "parent.py").write_text(
+        "import subprocess, sys, time\nsubprocess.Popen([sys.executable, 'child.py'])\ntime.sleep(30)\n"
+    )
+    slow = run_command_sync(PY, ["parent.py"], tmp_path, limits=Limits(timeout_s=1))
+    assert slow.timed_out and slow.exit_code is None and not slow.ok
+    import time
+
+    time.sleep(4)
+    assert not marker.exists()
+    big = run_command_sync(PY, ["-c", "print('x' * 5000)"], tmp_path, limits=Limits(output_chars=1000))
+    assert big.truncated and len(big.stdout) <= 500
+
+
+# ---- test parsers -----------------------------------------------------------------------------
+
+
+def result(stdout: str, code: int = 0) -> CommandResult:
+    return CommandResult(exit_code=code, stdout=stdout, stderr="", duration_s=1.0)
+
+
+def test_parsers_and_exit_code_wins():
+    py = testparse.parse(
+        result("FAILED test_calc.py::test_add - assert -1 == 5\n==== 1 failed, 2 passed in 0.12s ====", 1)
+    )
+    assert (py.framework, py.passed, py.failed, py.total) == ("pytest", False, 1, 3)
+    assert py.failures == ["test_calc.py::test_add"]
+    cargo = testparse.parse(
+        result("test a::b ... FAILED\ntest result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured", 101)
+    )
+    assert (cargo.framework, cargo.failed, cargo.failures) == ("cargo", 1, ["a::b"])
+    jest = testparse.parse(result("Tests:       1 failed, 9 passed, 10 total", 1))
+    assert (jest.framework, jest.failed, jest.total) == ("jest", 1, 10)
+    go = testparse.parse(result("--- FAIL: TestAdd (0.00s)\nFAIL\tpkg/calc\t0.01s", 1))
+    assert go.framework == "go" and go.failures == ["TestAdd"]
+    junit = testparse.parse(
+        result("", 1),
+        '<testsuite tests="2" failures="1"><testcase classname="c" name="ok"/>'
+        '<testcase classname="c" name="bad"><failure/></testcase></testsuite>',
+    )
+    assert (junit.framework, junit.failed, junit.failures) == ("junit", 1, ["c::bad"])
+    # A "passed" summary never overrides a failing exit code.
+    lying = testparse.parse(result("==== 3 passed in 0.1s ====", 2))
+    assert lying.passed is False
+    plain = testparse.parse(result("all good"))
+    assert plain.framework == "exit-code" and plain.passed
+
+
+# ---- configuration ----------------------------------------------------------------------------
+
+
+def test_repository_config_is_strict():
+    base = {"url": "https://git.example/r.git"}
+    with pytest.raises(ValueError, match="without a shell"):
+        RepoConfig.model_validate({**base, "commands": {"t": {"argv": ["bash", "-c", "pytest"]}}})
+    with pytest.raises(ValueError, match="no inline secrets"):
+        RepoConfig.model_validate({**base, "auth": "ghp_123"})
+    with pytest.raises(ValueError, match="no credentials in the url"):
+        RepoConfig.model_validate({"url": "https://user:pw@git.example/r.git"})
+    with pytest.raises(ValueError, match="unknown command"):
+        RepoConfig.model_validate({**base, "testCommand": "test"})
+    env = RepoConfig.model_validate({**base, "auth": "env:MAD_TEST_GIT_TOKEN"})
+    os.environ["MAD_TEST_GIT_TOKEN"] = "tok"
+    try:
+        assert env.git_env()["GIT_CONFIG_VALUE_0"] == "Authorization: Bearer tok"
+    finally:
+        del os.environ["MAD_TEST_GIT_TOKEN"]
+
+
+# ---- git and worktrees ------------------------------------------------------------------------
+
+
+async def test_worktree_diff_commit_and_push_to_a_task_branch(origin, tmp_path):
+    g = Git(tmp_path / "work")
+    cfg = repo_config(origin, push=True)
+    path = await g.worktree("calc", cfg, "g-1", "c1")
+    assert (path / "calc.py").read_text() == BUGGY
+    assert await g.worktree("calc", cfg, "g-1", "c1") == path  # reused on retries
+    wt = Worktree(path, 100_000)
+    assert wt.edit("calc.py", "a - b", "a + b") == "edited calc.py"
+    (path / "__pycache__").mkdir()
+    (path / "__pycache__" / "x.pyc").write_bytes(b"x")
+    diff = await g.diff(path)
+    assert diff.files == ["calc.py"] and diff.insertions == 1 and diff.deletions == 1
+    commit = await g.commit(path, "fix add")
+    assert len(commit) == 40
+    assert await g.push(path, cfg, "g-1", "c1") == "mad/g-1/c1"
+    assert git(origin, "show", "mad/g-1/c1:calc.py") + "\n" == FIXED
+    assert git(origin, "show", "main:calc.py") + "\n" == BUGGY  # main untouched
+    await g.remove_goal("g-1")
+    assert not path.exists()
+    with pytest.raises(GitError):
+        g.worktree_path("../x", "c1")
+
+
+def test_worktree_tools_stay_inside(tmp_path):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("secret")
+    (tmp_path / "a.py").write_text("x = 1\nx = 1\n")
+    wt = Worktree(tmp_path, 1_000)
+    for bad in ("../etc/passwd", "/etc/passwd", "C:/Windows", ".git/config"):
+        with pytest.raises(WorktreeError):
+            wt.read(bad)
+    with pytest.raises(WorktreeError, match="appears 2 times"):
+        wt.edit("a.py", "x = 1", "x = 2")
+    with pytest.raises(WorktreeError, match="not found exactly"):
+        wt.edit("a.py", "y = 1", "x = 2")
+    with pytest.raises(WorktreeError, match="too large"):
+        wt.write("b.py", "x" * 2_000)
+    assert ".git" not in wt.list(".")
+    assert "a.py:1: x = 1" in wt.search(r"x = \d")
+
+
+async def test_runner_only_runs_named_commands_in_task_worktrees(origin, tmp_path):
+    work = tmp_path / "work"
+    cfg = repo_config(origin)
+    await Git(work).worktree("calc", cfg, "g-1", "c1")
+    runner = LocalRunner(ReposConfig(repos={"calc": cfg}), work, Limits(timeout_s=120))
+    out = await runner.run("calc", "test", "tasks/g-1/c1")
+    report = testparse.parse(out.result)
+    assert report.framework == "pytest" and not report.passed
+    with pytest.raises(RunnerError, match="unknown command"):
+        await runner.run("calc", "rm", "tasks/g-1/c1")
+    for bad in ("tasks/../mirrors", "mirrors/calc.git/x", "tasks/g-1/../../x"):
+        with pytest.raises(RunnerError):
+            resolve_task_path(work, bad)
+
+
+def test_runner_service_requires_its_token(origin, tmp_path, monkeypatch):
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from mad_api import config, runner
+
+    repos = tmp_path / "repos.json"
+    repos.write_text(json.dumps({"repos": {"calc": repo_config(origin).model_dump(by_alias=True)}}))
+    monkeypatch.setenv("MAD_CODE_REPOS", str(repos))
+    monkeypatch.setenv("MAD_CODE_WORKDIR", str(tmp_path / "work"))
+    monkeypatch.setenv("MAD_RUNNER_TOKEN", "runner-secret")
+    config.get_settings.cache_clear()
+    try:
+        asyncio.run(Git(tmp_path / "work").worktree("calc", repo_config(origin), "g-1", "c1"))
+        c = TestClient(runner.create_app())
+        body = {"repo": "calc", "command": "lint", "path": "tasks/g-1/c1"}
+        assert c.post("/v1/run", json=body).status_code == 401
+        h = {"Authorization": "Bearer runner-secret"}
+        r = c.post("/v1/run", json=body, headers=h).json()
+        assert r["exitCode"] == 0 and "lint ok" in r["stdout"]
+        assert c.post("/v1/run", json={**body, "command": "nope"}, headers=h).status_code == 400
+        assert c.post("/v1/run", json={**body, "path": "tasks/../x/y"}, headers=h).status_code == 400
+    finally:
+        config.get_settings.cache_clear()
+
+
+# ---- the whole flow through the brain ---------------------------------------------------------
+
+
+class CodeRunner:
+    """Stands in for CrewAI: the code agent edits through its tools. `fix_on` = the attempt that
+    writes the right code (0 = never)."""
+
+    def __init__(self, inner, fix_on: int):
+        self.inner = inner
+        self.fix_on = fix_on
+        self.attempts = 0
+        self.prompts: list[str] = []
+
+    async def run(self, spec, prompt, endpoint, tools, max_rounds, timeout_s):
+        if spec.id != "code":
+            return await self.inner.run(spec, prompt, endpoint, tools, max_rounds, timeout_s)
+        from mad_api.agents import AgentRun
+        from mad_api.models import Usage
+
+        self.attempts += 1
+        self.prompts.append(prompt)
+        by = {t.name: t for t in tools}
+        assert {"repo_read", "repo_edit", "repo_run"} <= set(by)
+        await asyncio.to_thread(by["repo_read"]._run, "calc.py")
+        if self.attempts == self.fix_on:
+            out = await asyncio.to_thread(by["repo_write"]._run, "calc.py", FIXED)
+        else:
+            wrong = f"def add(a, b):\n    return a - b  # attempt {self.attempts}\n"
+            out = await asyncio.to_thread(by["repo_write"]._run, "calc.py", wrong)
+        assert not out.startswith("Error"), out
+        ran = await asyncio.to_thread(by["repo_run"]._run, "test")
+        assert ran.startswith("Tests ")
+        return AgentRun(f"Intento {self.attempts}: corregí add.", Usage(input_tokens=10), endpoint.model)
+
+
+@pytest.fixture
+async def code_env(env, origin, tmp_path):
+    cfg = repo_config(origin, push=True)
+    work = tmp_path / "work"
+    env.brain.code = CodeService(
+        ReposConfig(repos={"calc": cfg}),
+        Git(work),
+        LocalRunner(ReposConfig(repos={"calc": cfg}), work, Limits(timeout_s=120)),
+    )
+    env.pool.plan = {"tasks": [{"id": "c1", "agent": "code", "title": "Arreglar add", "instructions": "Arregla add"}]}
+    return env, origin
+
+
+async def drive(env, ana, gid_text: str, decide: dict[str, bool], repo: str | None = "calc"):
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, gid_text, [], None, "es", repo=repo)
+    seen: list[dict] = []
+    while True:
+        ev = await asyncio.wait_for(q.get(), 60)
+        if ev["type"] == "approval":
+            seen.append(ev["approval"])
+            env.brain.answer(ana, ev["approval"]["id"], decide.get(ev["approval"]["kind"], False))
+        if ev["type"] == "done":
+            return gid, seen
+
+
+async def test_fix_loop_regression_diff_apply_and_push(code_env):
+    env, origin = code_env
+    _, ana = await setup_people(env)
+    runner = CodeRunner(env.brain.runner, fix_on=2)
+    env.brain.runner = runner
+    gid, approvals = await drive(env, ana, "Arregla la función add", {"apply": True, "push": True})
+    g = env.brain.goal(ana, gid)
+    task = g.task("c1")
+    assert task.state == "done", task.error
+    assert runner.attempts == 2 and "Attempt 2 of 5" in runner.prompts[1] and "test_add" in runner.prompts[1]
+    phases = [t["phase"] for t in task.tests]
+    assert "attempt 1" in phases and "attempt 2" in phases and phases.count("regression") == 2
+    assert [a["kind"] for a in approvals] == ["apply", "push"]
+    apply = approvals[0]
+    assert apply["files"] == ["calc.py"] and apply["risk"] == "high" and len(apply["actionHash"]) == 64
+    assert approvals[1]["risk"] == "critical"
+    assert task.diff["commit"] and task.diff["pushed"] is True and task.diff["branch"] == f"mad/{gid}/c1"
+    assert git(origin, "show", f"mad/{gid}/c1:calc.py") + "\n" == FIXED
+    assert git(origin, "show", "main:calc.py") + "\n" == BUGGY
+    diff_art = next(a for a in g.artifacts if a.id == task.diff["artifactId"])
+    assert "+    return a + b" in env.brain.artifact_text(ana, gid, diff_art.id)
+    kinds = [e["kind"] for e in env.store.audit_of(gid)]
+    assert {"test", "commit", "push"} <= set(kinds)
+
+
+async def test_autofix_limit_keeps_the_diff_and_asks_nothing(code_env):
+    env, origin = code_env
+    _, ana = await setup_people(env)
+    env.settings.code_max_fix_iterations = 2
+    env.brain.runner = CodeRunner(env.brain.runner, fix_on=0)
+    gid, approvals = await drive(env, ana, "Arregla add", {"apply": True})
+    task = env.brain.goal(ana, gid).task("c1")
+    assert task.state == "failed" and task.error.startswith("FAILED_AUTOFIX_LIMIT")
+    assert approvals == [] and task.diff["artifactId"] and task.diff["commit"] is None
+    assert "mad/" not in git(origin, "branch", "-a")
+
+
+async def test_denied_diff_is_not_committed(code_env):
+    env, _ = code_env
+    _, ana = await setup_people(env)
+    env.brain.runner = CodeRunner(env.brain.runner, fix_on=1)
+    gid, approvals = await drive(env, ana, "Arregla add", {"apply": False})
+    task = env.brain.goal(ana, gid).task("c1")
+    assert task.state == "done" and "not applied" in task.result
+    assert [a["kind"] for a in approvals] == ["apply"] and task.diff["commit"] is None
+
+
+async def test_unknown_repository_is_refused(code_env):
+    env, _ = code_env
+    _, ana = await setup_people(env)
+    from mad_api.brain import GoalError
+
+    with pytest.raises(GoalError, match="unknown repository"):
+        await env.brain.submit(ana, "x", [], None, "es", repo="otro")
+    _ = wait_done

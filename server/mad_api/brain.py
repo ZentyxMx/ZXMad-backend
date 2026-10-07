@@ -23,6 +23,11 @@ from typing import Any
 from . import metrics
 from .agents import AgentRunner, AskUserTool, KbSearchTool, McpCallTool
 from .budget import Budget, Over
+from .code import testparse
+from .code.repos import GitError
+from .code.runner_client import RunnerError
+from .code.service import CodeService
+from .code.tools import Worktree, worktree_tools
 from .config import Endpoint, Settings
 from .events import EventBus
 from .guard import SafetyGuard, Verdict
@@ -112,9 +117,11 @@ class Brain:
         bus: EventBus,
         artifacts_dir: Path,
         mcp: McpManager | None = None,
+        code: CodeService | None = None,
     ):
         self.s = settings
         self.mcp = mcp
+        self.code = code
         self.store = store
         self.kb = kb
         self.llm = llm
@@ -431,6 +438,7 @@ class Brain:
         autonomy: str | None,
         locale: str,
         idempotency_key: str | None = None,
+        repo: str | None = None,
     ) -> str:
         if idempotency_key:
             existing = self.store.goal_by_idempotency(employee.id, idempotency_key)
@@ -441,6 +449,8 @@ class Brain:
             raise GoalError("the goal must have between 1 and 20000 characters")
         if len(attachments) > MAX_ATTACHMENTS or any(len(a.text) > MAX_ATTACHMENT_CHARS for a in attachments):
             raise GoalError("too many or too large attachments")
+        if repo and (self.code is None or self.code.repo(repo, employee.department_id) is None):
+            raise GoalError(f"unknown repository {repo!r} for your department")
         title = next((line.strip() for line in text.splitlines() if line.strip()), "")
         goal = Goal(
             id=f"g-{uuid.uuid4().hex[:12]}",
@@ -453,6 +463,7 @@ class Brain:
             department_id=employee.department_id,
             token_budget=self.s.goal_token_budget,
             budget_usd=self.s.goal_usd_budget,
+            repo=repo or None,
         )
         run = Run(goal)
         goal.updated_at = now_ms()
@@ -586,6 +597,10 @@ class Brain:
         self.store.delete_goal(goal_id)
         with contextlib.suppress(SandboxError):
             self.workspace.remove(goal_id)
+        if self.code is not None and run.goal.repo:
+            fut = asyncio.ensure_future(self.code.git.remove_goal(goal_id))
+            self._drivers.add(fut)
+            fut.add_done_callback(self._drivers.discard)
         self._emit(run.goal, event("goalDeleted", goal_id=goal_id))
 
     def answer(self, employee: Employee, pending_id: str, value: Any, action_hash: str | None = None) -> bool:
@@ -692,6 +707,18 @@ class Brain:
         self._account(run, task, out.usage, ep.model)
         return out.text
 
+    def _repo_note(self, g: Goal) -> str:
+        if not g.repo or self.code is None:
+            return ""
+        cfg = self.code.repo(g.repo, g.department_id)
+        if cfg is None:
+            return ""
+        return (
+            f"\nRepository for code tasks: {g.repo} (branch {cfg.branch}; commands: "
+            f"{', '.join(sorted(cfg.commands)) or 'none'}). Code tasks edit an isolated copy and their diff "
+            "needs the user's approval."
+        )
+
     def _knowledge_summary(self, department_id: str) -> str:
         docs = self.store.documents_of(department_id)
         if not docs:
@@ -736,7 +763,11 @@ class Brain:
                 )
         ids = [a["id"] for a in agents]
         system = planner_system(
-            agents, self._knowledge_summary(g.department_id), self.s.max_tasks, g.locale, self.s.max_depth
+            agents,
+            self._knowledge_summary(g.department_id) + self._repo_note(g),
+            self.s.max_tasks,
+            g.locale,
+            self.s.max_depth,
         )
         messages = [
             {"role": "system", "content": system},
@@ -1149,21 +1180,26 @@ class Brain:
             endpoint = await self.router.pick(agent_spec.model_role)
             self._log(run, task, "info", f"start: {task.agent} · {endpoint.model}")
             tools = self._tools(run, task, agent_spec, lambda: cancelled_flag["value"] or run.cancelled.is_set())
-            result = await asyncio.wait_for(
-                self.runner.run(agent_spec, prompt, endpoint, tools, self.s.max_rounds, timeout),
-                timeout=timeout,
-            )
-            self._account(run, task, result.usage, result.model)
-            text = result.result.strip()
+            on_repo = agent_spec.repo and bool(g.repo) and self.code is not None
+            if on_repo:
+                text, model = await self._code_flow(run, task, agent_spec, endpoint, prompt, tools, timeout)
+                result_model = model
+            else:
+                result = await asyncio.wait_for(
+                    self.runner.run(agent_spec, prompt, endpoint, tools, self.s.max_rounds, timeout),
+                    timeout=timeout,
+                )
+                self._account(run, task, result.usage, result.model)
+                text, result_model = result.result.strip(), result.model
             if not text:
                 raise LlmError("bad_response", "the model returned an empty answer")
-            if agent_spec.guard_output:
+            if agent_spec.guard_output and not on_repo:
                 verdict = await self.guard.check_output(task.instructions or task.title, text)
                 self._guard_metric("agent", verdict)
                 self._audit(run, "guard", task.id, f"output: {verdict.reason}")
                 if not verdict.safe:
                     raise _Blocked(self._guard_message("result", verdict))
-            if agent_spec.artifact:
+            if agent_spec.artifact and not on_repo:
                 try:
                     art = self._write_artifact(g, task.id, task.title, text)
                 except SandboxError as e:
@@ -1176,7 +1212,7 @@ class Brain:
             task.state, task.ended_at = "done", now_ms()
             task.result = text if len(text) <= MAX_RESULT_CHARS else text[: MAX_RESULT_CHARS - 1] + "…"
             self._log(run, task, "info", "done")
-            self._audit(run, "task", task.id, "done", actor=task.agent, model=result.model)
+            self._audit(run, "task", task.id, "done", actor=task.agent, model=result_model)
         except asyncio.CancelledError:
             cancelled_flag["value"] = True
             task.state, task.ended_at, task.error = "cancelled", now_ms(), "cancelled"
@@ -1203,6 +1239,230 @@ class Brain:
             metrics.TASKS.labels(task.agent, task.state).inc()
             metrics.TASK_SECONDS.labels(task.agent).observe(timer.seconds)
         self._emit_task(run, task)
+
+    async def _run_named(self, run: Run, task: Task, command: str, phase: str) -> tuple[testparse.TestReport, str]:
+        """Runs one of the repository's commands in the task's worktree (in mad-runner) and
+        reports it as a `testResult` event, a task log line and an audit entry."""
+        assert self.code is not None and run.goal.repo
+        g = run.goal
+        try:
+            out = await self.code.runner.run(g.repo, command, f"tasks/{g.id}/{task.id}")
+        except RunnerError as e:
+            report = testparse.TestReport(passed=False, framework="runner", summary=str(e))
+            return report, str(e)
+        report = testparse.parse(out.result, out.junit)
+        entry = {"phase": phase, "command": command, "at": now_ms(), **report.dump()}
+        task.tests.append(entry)
+        self._emit(g, event("testResult", goal_id=g.id, task_id=task.id, result=entry))
+        self._log(run, task, "info" if report.passed else "warn", f"{command} ({phase}): {report.summary}"[:300])
+        self._audit(
+            run,
+            "test",
+            task.id,
+            f"{command} ({phase}) {'passed' if report.passed else 'failed'}: {report.summary}",
+            actor=task.agent,
+        )
+        metrics.TOOLS.labels("repo_run", "ok" if report.passed else "failed").inc()
+        return report, out.result.stdout + "\n" + out.result.stderr
+
+    async def _code_flow(
+        self,
+        run: Run,
+        task: Task,
+        agent_spec: AgentSpec,
+        endpoint: Endpoint,
+        prompt: str,
+        base_tools: list,
+        timeout: float,
+    ) -> tuple[str, str]:
+        """A code task on the goal's repository (docs/plan-maestro.md §12): worktree → edits →
+        tests → fix loop (max MAD_CODE_MAX_FIX_ITERATIONS) → regression → diff → guard →
+        approval `apply` (commit on mad/<goal>/<task>) → optional approval `push` (critical)."""
+        assert self.code is not None and self.loop is not None
+        g = run.goal
+        repo = self.code.repo(g.repo or "", g.department_id)
+        if repo is None:
+            raise _Blocked(f"the repository {g.repo!r} is not available for this department")
+        try:
+            path = await self.code.git.worktree(g.repo or "", repo, g.id, task.id)
+        except GitError as e:
+            raise _Blocked(f"could not prepare the repository: {e}") from e
+        worktree = Worktree(path, self.code.max_file_bytes)
+        loop = self.loop
+        commands = sorted(repo.commands)
+
+        def run_sync(command: str) -> str:
+            if command not in repo.commands:
+                return f"Unknown command {command!r}. Available: {', '.join(commands) or 'none'}."
+            report, output = asyncio.run_coroutine_threadsafe(
+                self._run_named(run, task, command, "agent"), loop
+            ).result(timeout=self.s.code_command_timeout_s + 60)
+            return report.for_agent(output)
+
+        tools = [*base_tools, *worktree_tools(worktree, run_sync, commands)]
+        feedback = ""
+        passed = repo.test_command is None
+        model = endpoint.model
+        last = ""
+        attempts = self.s.code_max_fix_iterations
+        for attempt in range(1, attempts + 1):
+            task_text = (
+                f"{prompt}\n\n# Repository {g.repo}\nYou work in an isolated copy of branch {repo.branch} "
+                "(your own branch). Use repo_list, repo_read and repo_search to understand the code, then "
+                "repo_edit (exact edits) or repo_write (new files). "
+                + (f"Run `{repo.test_command}` with repo_run to check your work. " if repo.test_command else "")
+                + "Nothing reaches the repository until the user approves your diff. When you finish, explain "
+                "what you changed and why."
+            )
+            if feedback:
+                task_text += (
+                    f"\n\n# Attempt {attempt} of {attempts}: the tests still fail. Fix the code, not the tests "
+                    f"(unless a test is clearly wrong).\n{feedback}"
+                )
+            result = await asyncio.wait_for(
+                self.runner.run(agent_spec, task_text, endpoint, tools, self.s.max_rounds, timeout),
+                timeout=timeout,
+            )
+            self._account(run, task, result.usage, result.model)
+            last, model = result.result.strip() or last, result.model
+            if repo.test_command is None:
+                break
+            report, output = await self._run_named(run, task, repo.test_command, f"attempt {attempt}")
+            if report.passed:
+                passed = True
+                break
+            feedback = report.for_agent(output)
+            self._log(run, task, "warn", f"tests fail after attempt {attempt}/{attempts}")
+
+        diff = await self.code.git.diff(path)
+        art_id = None
+        if not diff.empty:
+            try:
+                rel = self.workspace.write((g.id,), f"{task.id}.diff", diff.text)
+            except SandboxError as e:
+                raise _Blocked(f"the diff was refused by the sandbox: {e}") from e
+            art = Artifact(
+                id=f"a-{uuid.uuid4().hex}",
+                task_id=task.id,
+                name=rel.rsplit("/", 1)[-1],
+                kind="text",
+                size=len(diff.text.encode()),
+                path=rel,
+                created_at=now_ms(),
+            )
+            g.artifacts.append(art)
+            task.artifacts.append(art.id)
+            art_id = art.id
+            self._emit(g, event("artifact", goal_id=g.id, artifact=art.dump()))
+            self._audit(run, "artifact", task.id, f"diff {rel} sha256={diff.sha256}", actor=task.agent)
+        branch = self.code.git.branch(g.id, task.id)
+        task.diff = {
+            "artifactId": art_id,
+            "branch": branch,
+            "files": diff.files,
+            "insertions": diff.insertions,
+            "deletions": diff.deletions,
+            "sha256": diff.sha256,
+            "truncated": diff.truncated,
+            "commit": None,
+            "pushed": False,
+        }
+        if not passed:
+            raise _Blocked(
+                f"FAILED_AUTOFIX_LIMIT: the tests still fail after {attempts} attempts; the diff is kept for review "
+                "and needs a person"
+            )
+        for command in repo.verify:
+            report, _ = await self._run_named(run, task, command, "regression")
+            if not report.passed:
+                raise _Blocked(f"regression check `{command}` failed: {report.summary}")
+        if diff.empty:
+            return (last + "\n\n(No changes in the repository.)").strip(), model
+
+        # Code is a model output: it passes the Safety Guard before anyone can apply it.
+        verdict = await self.guard.check_output(task.instructions or task.title, f"{last}\n\n{diff.text}")
+        self._guard_metric("agent", verdict)
+        self._audit(run, "guard", task.id, f"diff: {verdict.reason}")
+        if not verdict.safe:
+            raise _Blocked(self._guard_message("diff", verdict))
+
+        stat = f"{len(diff.files)} files, +{diff.insertions} -{diff.deletions}"
+        apply = Action(
+            kind="apply",
+            cls=ActionClass.WRITE,
+            actor=task.agent,
+            target=f"{g.repo}:{branch}",
+            summary=f"commit {stat} to {branch} in {g.repo}",
+            risk=Risk.HIGH,
+            detail={"diffSha256": diff.sha256, "files": diff.files[:200], "permissions": [f"repo:{g.repo}:commit"]},
+        )
+        if decide(apply, g.autonomy) == Decision.ALLOW:
+            approved = True
+        else:
+            task.state = "waitingApproval"
+            self._emit_task(run, task)
+            approved = await self._wait(
+                run,
+                task,
+                "approval",
+                {
+                    "kind": "apply",
+                    "repo": g.repo,
+                    "branch": branch,
+                    "files": diff.files[:50],
+                    "insertions": diff.insertions,
+                    "deletions": diff.deletions,
+                    "diffArtifactId": art_id,
+                    "tests": [t["summary"] for t in task.tests if t["phase"] != "agent"][-3:],
+                    "risk": "high",
+                },
+                action=apply,
+            )
+            task.state = "running"
+            self._emit_task(run, task)
+        self._audit(
+            run, "approval", task.id, f"apply diff {diff.sha256[:16]}: {'approved' if approved else 'not approved'}"
+        )
+        if not approved:
+            return f"{last}\n\nDiff ({stat}) not applied: the user did not approve it.", model
+        try:
+            commit = await self.code.git.commit(path, f"MAD {g.id}/{task.id}: {task.title}")
+        except GitError as e:
+            raise _Blocked(f"could not commit: {e}") from e
+        task.diff["commit"] = commit
+        self._audit(run, "commit", task.id, f"{g.repo} {branch} {commit}", actor=task.agent)
+        note = f"Committed {stat} to {branch} ({commit[:12]})."
+        if repo.push:
+            push = Action(
+                kind="push",
+                cls=ActionClass.EXTERNAL_SIDE_EFFECT,
+                actor=task.agent,
+                target=f"{g.repo}:{branch}",
+                summary=f"push {branch} ({commit[:12]}) to the remote of {g.repo}",
+                tags=frozenset({"push"}),
+                detail={"commit": commit},
+            )
+            task.state = "waitingApproval"
+            self._emit_task(run, task)
+            pushed = await self._wait(
+                run,
+                task,
+                "approval",
+                {"kind": "push", "repo": g.repo, "branch": branch, "commit": commit, "risk": "critical"},
+                action=push,
+            )
+            task.state = "running"
+            self._emit_task(run, task)
+            self._audit(run, "approval", task.id, f"push {commit[:12]}: {'approved' if pushed else 'not approved'}")
+            if pushed:
+                try:
+                    await self.code.git.push(path, repo, g.id, task.id)
+                except GitError as e:
+                    raise _Blocked(f"the commit is saved but the push failed: {e}") from e
+                task.diff["pushed"] = True
+                self._audit(run, "push", task.id, f"{g.repo} {branch} {commit}", actor=task.agent)
+                note += f" Pushed to {branch}."
+        return f"{last}\n\n{note}", model
 
     async def _finish(self, run: Run) -> None:
         g = run.goal

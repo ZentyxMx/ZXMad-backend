@@ -649,8 +649,23 @@ Reglas de clasificación:
 
 ## 11.3 Agente `code`
 
-Worktrees en el sandbox, ediciones exactas, ejecución segura, parsers de pruebas, ciclo de
-corrección de 5 intentos, diff con aprobación y delegación a Claude Code.
+Hecho (pendiente de la prueba manual en el servidor GPU):
+
+- repositorios del operador en `code/repos.json`, con credenciales como `env:NOMBRE`;
+- espejo bare y un worktree por tarea en la rama `mad/<objetivo>/<tarea>`;
+- herramientas del agente: listar, leer y buscar en el repo, editar de forma exacta, escribir
+  archivos y correr comandos con nombre;
+- ejecución segura en `mad-runner`, un contenedor sin red, sin capacidades, con raíz de solo
+  lectura y límites;
+- parsers de pruebas: pytest, cargo, jest/vitest, go y JUnit;
+- ciclo de corrección de 5 intentos (`FAILED_AUTOFIX_LIMIT`) y regresión;
+- diff revisado por el Safety Guard;
+- aprobación `apply` (commit en la rama de la tarea) y `push` (crítica, solo si el operador lo
+  habilitó, nunca a la rama principal).
+
+**Delegación a Claude Code: no implementada.** Choca con la regla del agente `code`, que solo
+usa el modelo propio de la organización, y enviaría código fuera. Queda pendiente de una
+decisión explícita del usuario.
 
 ## 11.4 Multimedia
 

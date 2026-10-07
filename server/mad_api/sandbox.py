@@ -13,7 +13,7 @@ import re
 import shutil
 from pathlib import Path
 
-ALLOWED_EXTENSIONS = frozenset({".md", ".txt", ".json"})
+ALLOWED_EXTENSIONS = frozenset({".md", ".txt", ".json", ".diff"})
 _SAFE_PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 
 

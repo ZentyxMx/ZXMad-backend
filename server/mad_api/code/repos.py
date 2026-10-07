@@ -1,0 +1,267 @@
+"""Repositories the code agent may work on (`MAD_CODE_REPOS`, JSON chosen by the operator) and
+the git operations MAD does on them. Git always runs without a shell, without hooks, without
+prompts, and with credentials passed through the environment (never in argv or URLs).
+
+    {
+      "repos": {
+        "billing": {
+          "url": "https://git.internal/team/billing.git",
+          "branch": "main",
+          "auth": "env:BILLING_GIT_TOKEN",          // optional: sent as an HTTP Authorization header
+          "authScheme": "Bearer",                   // or "Basic"
+          "departments": ["*"],
+          "push": false,                            // true: an approved branch may be pushed (never `branch`)
+          "commands": {
+            "test": {"argv": ["python", "-m", "pytest", "-q"], "timeoutS": 600},
+            "lint": {"argv": ["ruff", "check", "."]}
+          },
+          "testCommand": "test",                    // run after every attempt of the fix loop
+          "verify": ["lint", "test"]                // regression before the diff is offered
+        }
+      }
+    }
+
+Layout under `MAD_CODE_WORKDIR` (shared with `mad-runner`): `mirrors/<repo>.git` (bare clone,
+`origin/*` refreshed before each task) and `tasks/<goal>/<task>` (one git worktree per task on
+branch `mad/<goal>/<task>`).
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from ..mcp_config import resolve
+from .exec import CommandResult, Limits, run_command
+
+_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+_SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+MAX_DIFF_CHARS = 400_000
+
+
+class RepoConfigError(Exception):
+    pass
+
+
+class GitError(Exception):
+    pass
+
+
+class Command(BaseModel):
+    argv: list[str] = Field(min_length=1)
+    timeout_s: int = Field(default=600, ge=5, le=3_600, alias="timeoutS")
+    # Optional JUnit XML report written by the command, relative to the worktree.
+    junit: str | None = None
+
+    model_config = {"populate_by_name": True, "extra": "forbid"}
+
+    @field_validator("argv")
+    @classmethod
+    def _no_shell(cls, argv: list[str]) -> list[str]:
+        shells = {"sh", "bash", "zsh", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh"}
+        if Path(argv[0]).name.lower() in shells:
+            raise ValueError("commands run without a shell: give the program and its arguments")
+        return argv
+
+
+class RepoConfig(BaseModel):
+    url: str
+    branch: str = "main"
+    auth: str | None = None
+    auth_scheme: Literal["Bearer", "Basic"] = Field(default="Bearer", alias="authScheme")
+    departments: list[str] = Field(default_factory=lambda: ["*"])
+    push: bool = False
+    commands: dict[str, Command] = Field(default_factory=dict)
+    test_command: str | None = Field(default=None, alias="testCommand")
+    verify: list[str] = Field(default_factory=list)
+
+    model_config = {"populate_by_name": True, "extra": "forbid"}
+
+    @model_validator(mode="after")
+    def _check(self) -> RepoConfig:
+        if self.auth is not None and not self.auth.startswith("env:"):
+            raise ValueError('auth must be "env:VARIABLE" (no inline secrets)')
+        if "@" in self.url.split("://", 1)[-1].split("/", 1)[0]:
+            raise ValueError("no credentials in the url: use auth")
+        for name in [*(self.verify), *([self.test_command] if self.test_command else [])]:
+            if name not in self.commands:
+                raise ValueError(f"unknown command {name!r}")
+        if not re.fullmatch(r"[A-Za-z0-9._/-]{1,100}", self.branch):
+            raise ValueError("invalid branch")
+        return self
+
+    def allowed_for(self, department_id: str) -> bool:
+        return "*" in self.departments or department_id in self.departments
+
+    def git_env(self) -> dict[str, str]:
+        env = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS": ""}
+        if self.auth:
+            token = resolve(self.auth)
+            if self.auth_scheme == "Basic":
+                token = base64.b64encode(token.encode()).decode()
+            env |= {
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "http.extraHeader",
+                "GIT_CONFIG_VALUE_0": f"Authorization: {self.auth_scheme} {token}",
+            }
+        return env
+
+
+class ReposConfig(BaseModel):
+    repos: dict[str, RepoConfig] = Field(default_factory=dict)
+
+    @field_validator("repos")
+    @classmethod
+    def _names(cls, repos: dict[str, RepoConfig]) -> dict[str, RepoConfig]:
+        for name in repos:
+            if not _NAME.match(name):
+                raise ValueError(f"invalid repository name {name!r}")
+        return repos
+
+    def for_department(self, department_id: str) -> dict[str, RepoConfig]:
+        return {n: r for n, r in self.repos.items() if r.allowed_for(department_id)}
+
+
+def load(path: str | None) -> ReposConfig:
+    if not path or not Path(path).is_file():
+        return ReposConfig()
+    try:
+        return ReposConfig.model_validate(json.loads(Path(path).read_text(encoding="utf-8") or "{}"))
+    except (ValueError, json.JSONDecodeError) as e:
+        raise RepoConfigError(f"invalid repositories configuration in {path}: {e}") from e
+
+
+@dataclass
+class DiffSummary:
+    files: list[str]
+    insertions: int
+    deletions: int
+    text: str
+    sha256: str
+    truncated: bool
+
+    @property
+    def empty(self) -> bool:
+        return not self.files
+
+
+GIT_SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.file.allow=always"]
+
+
+class Git:
+    """Git operations of the code agent, rooted at `workdir`."""
+
+    def __init__(self, workdir: Path, git: str | None = None):
+        self.workdir = workdir.resolve()
+        self.git = git or shutil.which("git") or "git"
+
+    def mirror(self, name: str) -> Path:
+        return self.workdir / "mirrors" / f"{name}.git"
+
+    def worktree_path(self, goal_id: str, task_id: str) -> Path:
+        if not (_SAFE_ID.match(goal_id) and _SAFE_ID.match(task_id)):
+            raise GitError("invalid goal or task id")
+        return self.workdir / "tasks" / goal_id / task_id
+
+    @staticmethod
+    def branch(goal_id: str, task_id: str) -> str:
+        return f"mad/{goal_id}/{task_id}"
+
+    async def _git(
+        self, args: list[str], cwd: Path, repo: RepoConfig | None = None, timeout: float = 300
+    ) -> CommandResult:
+        env = repo.git_env() if repo else {"GIT_TERMINAL_PROMPT": "0"}
+        result = await run_command(
+            self.git, [*GIT_SAFE, *args], cwd, env, Limits(timeout_s=timeout), home=self.workdir / "home" / "git"
+        )
+        if not result.ok:
+            raise GitError(f"git {args[0]} failed: {(result.stderr or result.stdout).strip()[-500:]}")
+        return result
+
+    async def sync(self, name: str, repo: RepoConfig) -> Path:
+        """Clones the repository once (bare) and refreshes `origin/*` before each task."""
+        mirror = self.mirror(name)
+        mirror.parent.mkdir(parents=True, exist_ok=True)
+        if not (mirror / "HEAD").exists():
+            await self._git(["clone", "--bare", "--", repo.url, str(mirror)], mirror.parent, repo, timeout=900)
+            await self._git(["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], mirror)
+            # Caches the tools create in a worktree never become part of a diff.
+            (mirror / "info").mkdir(exist_ok=True)
+            ignored = ["__pycache__/", "*.pyc", ".pytest_cache/", ".ruff_cache/", ".mypy_cache/", "node_modules/"]
+            (mirror / "info" / "exclude").write_text("\n".join([*ignored, ".mad-home/", ""]), encoding="utf-8")
+        await self._git(["fetch", "--prune", "origin"], mirror, repo, timeout=900)
+        return mirror
+
+    async def worktree(self, name: str, repo: RepoConfig, goal_id: str, task_id: str) -> Path:
+        """The task's worktree on `mad/<goal>/<task>`, created from `origin/<branch>` (reused on
+        retries, so earlier edits are kept)."""
+        path = self.worktree_path(goal_id, task_id)
+        if (path / ".git").exists():
+            return path
+        mirror = await self.sync(name, repo)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        await self._git(
+            ["worktree", "add", "-B", self.branch(goal_id, task_id), str(path), f"origin/{repo.branch}"], mirror
+        )
+        return path
+
+    async def diff(self, path: Path) -> DiffSummary:
+        await self._git(["add", "-A"], path)
+        stat = await self._git(["diff", "--cached", "--numstat"], path)
+        files, ins, dels = [], 0, 0
+        for line in stat.stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) == 3:
+                files.append(parts[2])
+                ins += int(parts[0]) if parts[0].isdigit() else 0
+                dels += int(parts[1]) if parts[1].isdigit() else 0
+        full = (await self._git(["diff", "--cached", "--no-color", "--no-ext-diff"], path)).stdout
+        truncated = len(full) > MAX_DIFF_CHARS
+        return DiffSummary(
+            files=files,
+            insertions=ins,
+            deletions=dels,
+            text=full[:MAX_DIFF_CHARS],
+            sha256=hashlib.sha256(full.encode()).hexdigest(),
+            truncated=truncated,
+        )
+
+    async def commit(self, path: Path, message: str) -> str:
+        await self._git(["add", "-A"], path)
+        await self._git(
+            ["-c", "user.name=MAD", "-c", "user.email=mad@localhost", "commit", "--no-verify", "-m", message], path
+        )
+        return (await self._git(["rev-parse", "HEAD"], path)).stdout.strip()
+
+    async def push(self, path: Path, repo: RepoConfig, goal_id: str, task_id: str) -> str:
+        """Pushes the task branch (never the repository's main branch)."""
+        target = self.branch(goal_id, task_id)
+        if target == repo.branch:
+            raise GitError("refusing to push to the repository's main branch")
+        await self._git(["push", "origin", f"HEAD:refs/heads/{target}"], path, repo, timeout=900)
+        return target
+
+    async def remove_goal(self, goal_id: str) -> None:
+        folder = self.workdir / "tasks" / goal_id
+        if not folder.is_dir() or not _SAFE_ID.match(goal_id):
+            return
+        for wt in folder.iterdir():
+            git_file = wt / ".git"
+            if git_file.is_file():
+                text = git_file.read_text(encoding="utf-8", errors="replace")
+                m = re.search(r"gitdir: (.+)", text)
+                if m:
+                    mirror = Path(m.group(1).strip()).parent.parent
+                    try:
+                        await self._git(["worktree", "remove", "--force", str(wt)], mirror)
+                    except GitError:
+                        pass
+        shutil.rmtree(folder, ignore_errors=True)

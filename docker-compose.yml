@@ -187,13 +187,55 @@ services:
       # MCP servers chosen by the operator (mcp/servers.json); their secrets in mcp/secrets.env.
       MAD_MCP_CONFIG: /app/mcp.json
       MAD_MCP_WORKDIR: /data/mcp
+      # Code agent (phase 11.3): repositories in code/repos.json (git credentials in
+      # code/secrets.env); commands run in mad-runner (profile gpu).
+      MAD_CODE_REPOS: /app/repos.json
+      MAD_CODE_WORKDIR: /work
+      MAD_RUNNER_URL: http://mad-runner:8090
+      MAD_RUNNER_TOKEN: ${MAD_RUNNER_TOKEN:-}
     env_file:
       - path: ./mcp/secrets.env
+        required: false
+      - path: ./code/secrets.env
         required: false
     volumes:
       - mad-artifacts:/data/artifacts
       - mad-mcp:/data/mcp
+      - mad-code:/work
       - ./mcp/servers.json:/app/mcp.json:ro
+      - ./code/repos.json:/app/repos.json:ro
+
+  mad-runner:
+    # Runs the code agent's named commands (tests, linters) in task worktrees: no network
+    # (internal only), no capabilities, read-only root filesystem, limited CPU, memory and
+    # processes. It only accepts (repo, command name, worktree) from mad-api with its token and
+    # resolves the argv from its own copy of code/repos.json. For repositories that need other
+    # toolchains (Node, Rust…), build an image from this one with them installed.
+    build: ./server
+    profiles: [gpu]
+    restart: unless-stopped
+    networks: [backend]
+    command: ["uvicorn", "--factory", "mad_api.runner:app", "--host", "0.0.0.0", "--port", "8090"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    cpus: ${MAD_RUNNER_CPUS:-2}
+    mem_limit: ${MAD_RUNNER_MEMORY:-4g}
+    environment:
+      MAD_CODE_REPOS: /app/repos.json
+      MAD_CODE_WORKDIR: /work
+      MAD_RUNNER_TOKEN: ${MAD_RUNNER_TOKEN:?run .\mad.ps1 up (it creates .env)}
+    volumes:
+      - mad-code:/work
+      - ./code/repos.json:/app/repos.json:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/healthz').status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
 
   prometheus:
     image: prom/prometheus:${PROMETHEUS_IMAGE_TAG:-v3.15.0}
@@ -227,4 +269,5 @@ volumes:
   pg-data:
   mad-artifacts:
   mad-mcp:
+  mad-code:
   prometheus-data:

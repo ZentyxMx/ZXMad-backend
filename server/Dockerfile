@@ -1,4 +1,6 @@
 FROM python:3.13-slim AS base
+# git: worktrees and diffs of the code agent (phase 11.3).
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.18 /uv /usr/local/bin/uv
@@ -8,7 +10,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY mad_api ./mad_api
 RUN uv sync --frozen --no-dev
 
-RUN useradd --create-home --uid 10001 mad && mkdir -p /data/artifacts /data/mcp && chown -R mad /data
+RUN useradd --create-home --uid 10001 mad && mkdir -p /data/artifacts /data/mcp /work && chown -R mad /data /work
 USER mad
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8080

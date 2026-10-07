@@ -40,6 +40,7 @@ function Ensure-Env {
         "LITELLM_MASTER_KEY" = { "sk-" + (New-Secret) }
         "NATS_TOKEN"         = { New-Secret }
         "MAD_METRICS_TOKEN"  = { New-Secret }
+        "MAD_RUNNER_TOKEN"   = { New-Secret }
         "MAD_API_BIND"       = { "127.0.0.1" }
         "MAD_API_PORT"       = { "8080" }
     }

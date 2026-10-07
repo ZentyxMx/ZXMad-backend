@@ -20,3 +20,6 @@ __pycache__/
 
 # MCP secrets referenced as "env:NAME" in mcp/servers.json
 mcp/secrets.env
+
+# Git credentials referenced as "env:NAME" in code/repos.json
+code/secrets.env

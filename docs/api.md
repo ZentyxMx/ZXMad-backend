@@ -44,7 +44,7 @@ JSON `{"detail": "…"}` con estos códigos:
 
 ```json
 {"name":"mad-api","version":"0.2.0","api":1,"guard":true,"semantic":true,"roles":["plan","work"],
- "events":"nats","approvalTtlS":3600,"mcp":1}
+ "events":"nats","approvalTtlS":3600,"mcp":1,"repos":1}
 ```
 
 Un cliente comprueba `api == 1` antes de pedir el token.
@@ -55,7 +55,7 @@ Un cliente comprueba `api == 1` antes de pedir el token.
 |---|---|---|
 | `GET /v1/me` | — | `{id, name, role, department, tokenExpiresAt}` |
 | `GET /v1/agents` | — | `[{id, description, color, purpose, tools, plannable, available, capabilities?, risk?, permissions?, inputs?, outputs?, guardOutput?, approval?}]` |
-| `POST /v1/goals` | `{text, attachments:[{name,text}] (≤5), autonomy?: "advisor"\|"assistant"\|"autonomous", locale?: "es"\|"en"}` | `{id}`; con la cabecera `Idempotency-Key`, repetir la petición devuelve el mismo objetivo |
+| `POST /v1/goals` | `{text, attachments:[{name,text}] (≤5), autonomy?: "advisor"\|"assistant"\|"autonomous", locale?: "es"\|"en", repo?}` (`repo`: uno de `GET /v1/repos`, para tareas de código) | `{id}`; con la cabecera `Idempotency-Key`, repetir la petición devuelve el mismo objetivo |
 | `GET /v1/goals` | — | resúmenes `[{id, title, state, autonomy, createdAt, updatedAt, spentUsd, budgetUsd, tasks, done, failed, error, pauseReason}]` |
 | `GET /v1/goals/{id}` | — | objetivo completo: plan (`planHash`), tareas con log, `risk` y `requiresApproval`, evidencia con `trust`, respuesta, verificación, artefactos, uso, `estimatedTokens`, `estimatedUsd`, `pauseReason` |
 | `POST /v1/goals/{id}/execute` | — | ejecuta un plan propuesto (nivel *advisor*) |
@@ -74,6 +74,7 @@ Un cliente comprueba `api == 1` antes de pedir el token.
 | `DELETE /v1/kb/documents/{doc}` | — | `{ok}`; solo quien lo subió o un admin (403) |
 | `GET /v1/kb/audit` | — | cadena de auditoría de la base del departamento |
 | `POST /v1/kb/search` | `{query, k?}` | fragmentos `[{chunk:{source, startLine, endLine, heading, text}, score, docId, trust, …}]` |
+| `GET /v1/repos` | — | repositorios del departamento para el agente `code`: `[{name, branch, commands, testCommand, verify, push}]` |
 | `GET /v1/mcp` | — | servidores MCP que puede usar el departamento: `[{name, transport, status, error, tools:[{name, qualified, description, class, inputSchema}]}]` |
 | `POST /v1/mcp/refresh` | — | `{ok}`; reconecta los servidores MCP (solo admins, 403) |
 | `GET /v1/events[?goal=<id>][&after=<id>]` | — | SSE (abajo) |
@@ -107,6 +108,7 @@ Tiempos en milisegundos Unix. JSON en camelCase.
 | `done` | `goalId, state, answer, verification, error` |
 | `approval` / `approvalClosed` | `approval` (abajo) / `id` |
 | `question` / `questionClosed` | `question:{id, goalId, taskId, text, createdAt, expiresAt}` / `id` |
+| `testResult` | `goalId, taskId, result:{phase, command, at, passed, framework, total, failed, errors, skipped, failures, summary}` (agente `code` con repositorio) |
 | `goalDeleted` | `goalId` |
 
 ### Tarjetas de aprobación
@@ -128,6 +130,15 @@ Según `kind` traen además:
 - **`tool`** (llamada del agente `mcp` a una herramienta que no es de solo lectura): `server`,
   `tool`, `toolDescription`, `arguments` (JSON de los argumentos, recortado). La aprobación vale
   solo para esos argumentos exactos.
+- **`apply`** (aplicar el diff del agente `code` a su rama): `repo`, `branch`, `files`, `insertions`,
+  `deletions`, `diffArtifactId`, `tests`. Riesgo alto.
+- **`push`** (subir esa rama al remoto; solo si el operador lo habilitó): `repo`, `branch`,
+  `commit`. Riesgo crítico, se pide en cualquier nivel de autonomía.
+
+Las tareas del agente `code` con repositorio traen `tests` (cada corrida de pruebas) y `diff`
+(`{artifactId, branch, files, insertions, deletions, sha256, truncated, commit, pushed}`). Si las
+pruebas siguen fallando tras los intentos permitidos, la tarea falla con un error que empieza por
+`FAILED_AUTOFIX_LIMIT` y el diff queda como artefacto para revisión.
 
 Una aprobación es de un solo uso y caduca en `expiresAt`. Caducada, cuenta como **denegada**. Si
 el cliente envía `actionHash`, MAD solo la aplica cuando coincide con el de la acción.

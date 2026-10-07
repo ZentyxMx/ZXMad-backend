@@ -27,6 +27,9 @@ from . import audit as chain
 from . import metrics
 from .agents import AgentRunner, CrewAIRunner
 from .brain import Brain, GoalError
+from .code.exec import Limits
+from .code.repos import load as load_repos
+from .code.service import CodeService
 from .config import Settings, get_settings
 from .events import EventBus, build_bus
 from .guard import SafetyGuard
@@ -55,6 +58,7 @@ class Services:
     guard: SafetyGuard
     bus: EventBus
     mcp: McpManager | None = None
+    code: CodeService | None = None
 
 
 class SubmitIn(Camel):
@@ -62,6 +66,8 @@ class SubmitIn(Camel):
     attachments: list[Attachment] = Field(default_factory=list, max_length=5)
     autonomy: str | None = None
     locale: str = "es"
+    # One of the operator's repositories (GET /v1/repos) for code tasks.
+    repo: str | None = Field(default=None, max_length=40)
 
 
 class ReplyIn(Camel):
@@ -114,6 +120,7 @@ def build_services(
     runner: AgentRunner | None = None,
     bus: EventBus | None = None,
     mcp: McpManager | None = None,
+    code: CodeService | None = None,
 ) -> Services:
     store = Store(settings.database_url)
     llm = OpenAICompat(http or sealed_client(settings), settings.vllm_key())
@@ -145,6 +152,21 @@ def build_services(
     if mcp is None:
         mcp_config = load_mcp(settings.mcp_config)
         mcp = McpManager(mcp_config, Path(settings.mcp_workdir)) if mcp_config.servers else None
+    if code is None:
+        repos = load_repos(settings.code_repos)
+        if repos.repos:
+            code = CodeService.build(
+                repos,
+                Path(settings.code_workdir),
+                settings.runner_url,
+                settings.runner_token.get_secret_value() if settings.runner_token else None,
+                Limits(
+                    timeout_s=settings.code_command_timeout_s,
+                    cpu_s=settings.code_cpu_s,
+                    memory_mb=settings.code_memory_mb,
+                ),
+                settings.code_max_file_bytes,
+            )
     brain = Brain(
         settings,
         store,
@@ -156,8 +178,9 @@ def build_services(
         events,
         artifacts_dir,
         mcp,
+        code,
     )
-    return Services(settings, store, kb, llm, router, brain, guard, events, mcp)
+    return Services(settings, store, kb, llm, router, brain, guard, events, mcp, code)
 
 
 def create_app(services: Services | None = None) -> FastAPI:
@@ -253,6 +276,7 @@ def create_app(services: Services | None = None) -> FastAPI:
             "events": "nats" if s.settings.nats_url else "memory",
             "approvalTtlS": s.settings.approval_ttl_s,
             "mcp": len(s.mcp.connections) if s.mcp is not None else 0,
+            "repos": len(s.code.repos.repos) if s.code is not None else 0,
         }
 
     @app.get("/v1/me")
@@ -273,6 +297,12 @@ def create_app(services: Services | None = None) -> FastAPI:
     @app.get("/v1/agents")
     async def agents(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
         return svc().brain.agents(emp)
+
+    @app.get("/v1/repos")
+    async def repos(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        """The repositories the code agent may work on for the employee's department."""
+        code = svc().code
+        return code.listing(emp.department_id) if code is not None else []
 
     @app.get("/v1/mcp")
     async def mcp_servers(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
@@ -298,7 +328,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     ) -> dict[str, str]:
         try:
             gid = await svc().brain.submit(
-                emp, body.text, body.attachments, body.autonomy, body.locale, idempotency_key or None
+                emp, body.text, body.attachments, body.autonomy, body.locale, idempotency_key or None, body.repo
             )
         except GoalError as e:
             raise HTTPException(422, str(e)) from e

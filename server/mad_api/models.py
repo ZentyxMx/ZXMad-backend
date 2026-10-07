@@ -80,6 +80,10 @@ class Task(Camel):
     requires_approval: bool = False
     # Per-task limit asked by the planner (never above MAD_TASK_TIMEOUT_S).
     timeout_s: int | None = None
+    # Code tasks on a repository: every test run of the fix loop and the resulting diff
+    # ({artifactId, branch, files, insertions, deletions, sha256, commit, pushed}).
+    tests: list[dict[str, Any]] = Field(default_factory=list)
+    diff: dict[str, Any] | None = None
 
     def push_log(self, kind: LogKind, text: str) -> LogLine:
         line = LogLine(
@@ -163,6 +167,8 @@ class Goal(Camel):
     spent_usd: float = 0.0
     usage: Usage = Field(default_factory=Usage)
     error: str | None = None
+    # Repository the code agent works on (phase 11.3), one of the operator's.
+    repo: str | None = None
     # Why a `paused` goal waits: "approval" (a task or tool) or "budget".
     pause_reason: str | None = None
     # SHA-256 of the validated plan (also in the audit chain) and the estimate before running.
