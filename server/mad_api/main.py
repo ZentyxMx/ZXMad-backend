@@ -27,6 +27,7 @@ from . import audit as chain
 from . import metrics
 from .agents import AgentRunner, CrewAIRunner
 from .brain import Brain, GoalError
+from .code.claude import HttpClaude, LocalClaude
 from .code.exec import Limits
 from .code.repos import load as load_repos
 from .code.service import CodeService
@@ -173,6 +174,19 @@ def build_services(
                     memory_mb=settings.code_memory_mb,
                 ),
                 settings.code_max_file_bytes,
+                delegate=(
+                    HttpClaude(settings.claude_url, settings.claude_token.get_secret_value())
+                    if settings.claude_url and settings.claude_token
+                    else LocalClaude(
+                        settings.claude_executable,
+                        Path(settings.code_workdir),
+                        settings.claude_model,
+                        settings.claude_max_turns,
+                        settings.claude_timeout_s,
+                    )
+                    if settings.claude_executable
+                    else None
+                ),
             )
     brain = Brain(
         settings,

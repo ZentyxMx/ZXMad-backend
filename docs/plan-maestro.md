@@ -663,9 +663,15 @@ Hecho (pendiente de la prueba manual en el servidor GPU):
 - aprobación `apply` (commit en la rama de la tarea) y `push` (crítica, solo si el operador lo
   habilitó, nunca a la rama principal).
 
-**Delegación a Claude Code: no implementada.** Choca con la regla del agente `code`, que solo
-usa el modelo propio de la organización, y enviaría código fuera. Queda pendiente de una
-decisión explícita del usuario.
+**Delegación a Claude Code** (excepción a la regla del agente `code`, decisión del usuario
+del 2026-10-06):
+
+- solo en repositorios con `"claudeCode": true`;
+- aprobación `delegate` crítica en cada tarea, porque el código sale de la organización;
+- Claude Code corre en `mad-claude` con `--bare`, solo herramientas de archivos y
+  `--permission-mode dontAsk`, sin telemetría;
+- las pruebas siguen corriendo en `mad-runner` y el diff sigue necesitando `apply`;
+- el costo que informa Claude Code entra en el presupuesto del objetivo.
 
 ## 11.4 Multimedia
 

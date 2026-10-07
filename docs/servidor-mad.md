@@ -210,6 +210,26 @@ Solo en el servidor GPU: el agente `code` usa el modelo propio y en modo nube es
    - **`push`** (crítica, solo con `"push": true`): sube esa rama al remoto. Nunca a la rama
      principal.
 
+**Delegación a Claude Code** (excepción a la regla 3):
+
+- El operador la habilita por repositorio con `"claudeCode": true`.
+- `.\mad.ps1 up -Gpu -Claude` levanta `mad-claude` y pide la key de Anthropic, que solo vive en
+  ese proceso y en ese contenedor.
+- En cada tarea MAD pide la aprobación **`delegate`** (crítica): el código del repositorio sale
+  hacia Anthropic.
+- Si se aprueba, Claude Code edita el worktree:
+  - `claude -p --bare --output-format json`;
+  - solo `Read, Edit, Write, Glob, Grep`; `Bash`, `WebFetch`, `WebSearch` y subagentes
+    denegados;
+  - `--permission-mode dontAsk`, sin telemetría.
+- MAD corre las pruebas en `mad-runner` y repite el ciclo de corrección.
+- Si se niega, la tarea usa el modelo propio, o falla si no hay.
+- El costo que reporta Claude Code se suma al presupuesto.
+- `mad-claude` necesita internet (API de Anthropic): está en `egress`, con raíz de solo
+  lectura, sin capacidades y con límites.
+- `server/Dockerfile.claude` fija la CLI en 2.1.292. **Sin construir todavía:** Docker Desktop
+  no arrancaba en este equipo el 2026-10-07.
+
 **Toolchains:** la imagen del runner trae Python y git. Para repositorios de Node, Rust u otros,
 construye una imagen a partir de la de MAD con esas herramientas y úsala en `mad-runner`.
 

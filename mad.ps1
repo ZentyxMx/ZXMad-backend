@@ -3,6 +3,7 @@
 #   .\mad.ps1 up                       # cloud mode: NVIDIA's hosted models (asks for the nvapi- key)
 #   .\mad.ps1 up -Gpu                  # GPU server: local vLLM pool (fill the model repos in .env)
 #   .\mad.ps1 up -Ollama -Observability  # optional profiles: Ollama, Prometheus (127.0.0.1:9090)
+#   .\mad.ps1 up -Gpu -Claude          # + mad-claude: code delegation to Claude Code (asks for the Anthropic key)
 #   .\mad.ps1 employee "Tu nombre" [-Department General] [-Admin]   # prints the token once
 #   .\mad.ps1 admin list-employees | rotate-token <id> | revoke <id> | set-role <id> admin | verify-audit <goal>
 #   .\mad.ps1 status | logs | down
@@ -17,7 +18,8 @@ param(
     [switch]$Admin,
     [switch]$Gpu,
     [switch]$Ollama,
-    [switch]$Observability
+    [switch]$Observability,
+    [switch]$Claude
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -41,6 +43,7 @@ function Ensure-Env {
         "NATS_TOKEN"         = { New-Secret }
         "MAD_METRICS_TOKEN"  = { New-Secret }
         "MAD_RUNNER_TOKEN"   = { New-Secret }
+        "MAD_CLAUDE_TOKEN"   = { New-Secret }
         "MAD_API_BIND"       = { "127.0.0.1" }
         "MAD_API_PORT"       = { "8080" }
     }
@@ -63,6 +66,7 @@ function Compose {
     if ($Gpu) { $files += @("--profile", "gpu") } else { $files += @("-f", "docker-compose.cloud.yml") }
     if ($Ollama) { $files += @("--profile", "ollama") }
     if ($Observability) { $files += @("--profile", "observability") }
+    if ($Claude) { $files += @("--profile", "claude") }
     # Docker writes progress to stderr; PowerShell 5.1 must not treat that as an error.
     $previous = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
@@ -102,6 +106,13 @@ switch ($Command) {
         if (-not $Gpu -and -not $env:NVIDIA_API_KEY) {
             $secure = Read-Host "NVIDIA API key (nvapi-...)" -AsSecureString
             $env:NVIDIA_API_KEY = [Net.NetworkCredential]::new("", $secure).Password
+        }
+        if ($Claude) {
+            if (-not $env:ANTHROPIC_API_KEY) {
+                $secureA = Read-Host "Anthropic API key for Claude Code (sk-ant-...)" -AsSecureString
+                $env:ANTHROPIC_API_KEY = [Net.NetworkCredential]::new("", $secureA).Password
+            }
+            $env:MAD_CLAUDE_URL = "http://mad-claude:8091"
         }
         # Compose reads MAD_METRICS_TOKEN from the environment for Prometheus' secret.
         $metrics = Get-Content ".env" | Where-Object { $_ -like "MAD_METRICS_TOKEN=*" } | Select-Object -First 1

@@ -19,6 +19,7 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from .code.claude import run_claude
 from .code.exec import Limits
 from .code.repos import load as load_repos
 from .code.runner_client import RunnerError, execute
@@ -75,5 +76,51 @@ def create_app() -> FastAPI:
     return app
 
 
+class ClaudeIn(BaseModel):
+    path: str = Field(max_length=200)
+    prompt: str = Field(max_length=100_000)
+
+
+def create_claude_app() -> FastAPI:
+    """`mad-claude`: runs Claude Code (file tools only) in a task worktree. The only service with
+    ANTHROPIC_API_KEY; it accepts requests from mad-api with MAD_CLAUDE_TOKEN."""
+    settings = get_settings()
+    workdir = Path(settings.code_workdir)
+    token = settings.claude_token.get_secret_value() if settings.claude_token else ""
+    if not token:
+        raise RuntimeError("set MAD_CLAUDE_TOKEN: mad-claude does not run without authentication")
+    executable = settings.claude_executable or "claude"
+    app = FastAPI(title="mad-claude", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.post("/v1/claude")
+    async def claude(body: ClaudeIn, authorization: str = Header(default="")) -> dict[str, Any]:
+        if not hmac.compare_digest(authorization.removeprefix("Bearer ").strip(), token):
+            raise HTTPException(401, "invalid token")
+        try:
+            out = await run_claude(
+                executable,
+                workdir,
+                body.path,
+                body.prompt,
+                settings.claude_model,
+                settings.claude_max_turns,
+                settings.claude_timeout_s,
+            )
+        except RunnerError as e:
+            raise HTTPException(400, str(e)) from e
+        log.info("claude code in %s: %d turns, $%.4f, error=%s", body.path, out.turns, out.cost_usd, out.is_error)
+        return out.__dict__
+
+    return app
+
+
 def app() -> FastAPI:
     return create_app()
+
+
+def claude_app() -> FastAPI:
+    return create_claude_app()

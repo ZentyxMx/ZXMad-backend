@@ -82,6 +82,9 @@ class RepoConfig(BaseModel):
     commands: dict[str, Command] = Field(default_factory=dict)
     test_command: str | None = Field(default=None, alias="testCommand")
     verify: list[str] = Field(default_factory=list)
+    # The employee may delegate this repository's code tasks to Claude Code (approved per task;
+    # the code leaves the organization).
+    claude_code: bool = Field(default=False, alias="claudeCode")
 
     model_config = {"populate_by_name": True, "extra": "forbid"}
 

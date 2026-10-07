@@ -140,7 +140,8 @@ respaldadas, guard en entrada y salida). En el servidor GPU los repos se eligen 
 - [ ] 11.3 Agente `code`: worktree por tarea, ediciones exactas, `mad-runner` aislado, parsers
       de pruebas, ciclo de corrección de 5, regresión, diff con aprobación `apply` y `push`.
       Hecho y probado (repos git reales en pruebas, aislamiento del runner en Docker); falta la
-      prueba manual en el servidor GPU. Delegación a Claude Code: permitida (regla 3), por hacer.
+      prueba manual en el servidor GPU. Delegación a Claude Code (regla 3): hecha con aprobación
+      `delegate` por tarea y servicio `mad-claude`; falta construir su imagen y probarla en vivo.
 - [ ] 11.4 Imagen, video y visión con modelos de NVIDIA (decisión 2026-10-06).
 - [ ] 11.5 MAD como servidor MCP: `/mcp` (Streamable HTTP) con tokens `mcp_` con scopes y
       caducidad, herramientas `mad.*`, puente stdio para la CLI de Claude Code. Hecho y probado

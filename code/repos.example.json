@@ -7,6 +7,7 @@
       "authScheme": "Bearer",
       "departments": ["*"],
       "push": false,
+      "claudeCode": false,
       "commands": {
         "test": { "argv": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"], "timeoutS": 600 },
         "lint": { "argv": ["ruff", "check", "."], "timeoutS": 120 }

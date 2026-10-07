@@ -193,6 +193,9 @@ services:
       MAD_CODE_WORKDIR: /work
       MAD_RUNNER_URL: http://mad-runner:8090
       MAD_RUNNER_TOKEN: ${MAD_RUNNER_TOKEN:-}
+      # Delegation to Claude Code (`.\mad.ps1 up -Claude` sets the URL; repos opt in with claudeCode).
+      MAD_CLAUDE_URL: ${MAD_CLAUDE_URL:-}
+      MAD_CLAUDE_TOKEN: ${MAD_CLAUDE_TOKEN:-}
     env_file:
       - path: ./mcp/secrets.env
         required: false
@@ -236,6 +239,33 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/healthz').status==200 else 1)"]
       interval: 30s
       timeout: 5s
+
+  mad-claude:
+    # Claude Code for delegated code tasks (exception to rule 3; approved per task). The only
+    # service with ANTHROPIC_API_KEY (asked by `.\mad.ps1 up -Claude`, never written to disk).
+    # It needs internet for Anthropic's API; Claude Code runs with file tools only (no shell,
+    # no web) and the tests still run in mad-runner without network.
+    build:
+      context: ./server
+      dockerfile: Dockerfile.claude
+    profiles: [claude]
+    restart: unless-stopped
+    networks: [backend, egress]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: ${MAD_CLAUDE_MEMORY:-2g}
+    environment:
+      MAD_CODE_WORKDIR: /work
+      MAD_CLAUDE_TOKEN: ${MAD_CLAUDE_TOKEN:-}
+      MAD_CLAUDE_MODEL: ${MAD_CLAUDE_MODEL:-sonnet}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - mad-code:/work
 
   prometheus:
     image: prom/prometheus:${PROMETHEUS_IMAGE_TAG:-v3.15.0}

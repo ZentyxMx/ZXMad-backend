@@ -346,3 +346,71 @@ async def test_unknown_repository_is_refused(code_env):
     with pytest.raises(GoalError, match="unknown repository"):
         await env.brain.submit(ana, "x", [], None, "es", repo="otro")
     _ = wait_done
+
+
+# ---- delegation to Claude Code (exception to rule 3) ----------------------------------------------
+
+FAKE_CLAUDE = str(Path(__file__).with_name("fake_claude.py"))
+
+
+@pytest.fixture
+async def claude_env(env, origin, tmp_path, monkeypatch):
+    from mad_api.code.claude import LocalClaude
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setenv("MAD_OTHER_SECRET", "nope")
+    cfg = repo_config(origin, claudeCode=True)
+    work = tmp_path / "work"
+    repos = ReposConfig(repos={"calc": cfg})
+    delegate = LocalClaude(PY, work, "sonnet", 10, 120, prefix=[FAKE_CLAUDE])
+    env.brain.code = CodeService(repos, Git(work), LocalRunner(repos, work, Limits(timeout_s=120)), delegate=delegate)
+    env.pool.plan = {"tasks": [{"id": "c1", "agent": "code", "title": "Arreglar add", "instructions": "Arregla add"}]}
+    return env, origin, work
+
+
+async def test_approved_delegation_lets_claude_code_edit(claude_env):
+    import json
+
+    env, origin, work = claude_env
+    _, ana = await setup_people(env)
+    gid, approvals = await drive(env, ana, "Arregla add", {"delegate": True, "apply": True})
+    g = env.brain.goal(ana, gid)
+    task = g.task("c1")
+    assert task.state == "done", task.error
+    assert [a["kind"] for a in approvals] == ["delegate", "apply"]
+    assert approvals[0]["risk"] == "critical" and approvals[0]["provider"] == "Claude Code (Anthropic)"
+    seen = json.loads((work / "homes" / "fake-claude-seen.json").read_text())
+    assert seen["problems"] == [] and seen["cwd"].endswith(f"{gid}{os.sep}c1")
+    assert "ANTHROPIC_API_KEY" in seen["env"] and "MAD_OTHER_SECRET" not in seen["env"]
+    assert "DISABLE_TELEMETRY" in seen["env"]
+    assert task.provider == "anthropic" and task.cost_usd == pytest.approx(0.12) and g.spent_usd >= 0.12
+    assert git(origin, "branch", "-a") == "* main"  # committed locally on the task branch, not pushed
+    assert task.diff["commit"] and task.tests[-1]["passed"]
+    assert any(e["kind"] == "delegate" for e in env.store.audit_of(gid))
+
+
+async def test_denied_delegation_falls_back_to_the_own_model(claude_env):
+    env, _, work = claude_env
+    _, ana = await setup_people(env)
+    runner = CodeRunner(env.brain.runner, fix_on=1)
+    env.brain.runner = runner
+    gid, approvals = await drive(env, ana, "Arregla add", {"delegate": False, "apply": True})
+    task = env.brain.goal(ana, gid).task("c1")
+    assert task.state == "done" and runner.attempts == 1 and task.provider != "anthropic"
+    assert [a["kind"] for a in approvals] == ["delegate", "apply"]
+    assert not (work / "homes" / "fake-claude-seen.json").exists()
+
+
+async def test_without_own_model_only_an_approved_delegation_can_work(claude_env):
+    env, _, _ = claude_env
+    _, ana = await setup_people(env)
+    env.settings.code_enabled = False
+    assert next(a for a in env.brain.agents(ana) if a["id"] == "code")["available"]
+    gid, _ = await drive(env, ana, "Arregla add", {"delegate": False})
+    task = env.brain.goal(ana, gid).task("c1")
+    assert task.state == "failed" and "delegation was not approved" in task.error
+    # A goal without a repository never gets a code task without the own model.
+    env.pool.plan = {"tasks": [{"id": "r1", "agent": "retriever", "title": "Buscar"}]}
+    await drive(env, ana, "¿Cómo aprueba permisos MADI?", {}, repo=None)
+    planner = [c for c in env.pool.calls if "planner of MAD" in c["messages"][0]["content"]][-1]
+    assert '"code"' not in planner["messages"][0]["content"] and "- code:" not in planner["messages"][0]["content"]

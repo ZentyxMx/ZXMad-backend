@@ -132,6 +132,14 @@ class Settings(BaseSettings):
     code_cpu_s: int = Field(default=900, ge=10)
     code_memory_mb: int = Field(default=4_096, ge=256)
     code_max_file_bytes: int = Field(default=1_000_000, ge=1_000)
+    # Delegation to Claude Code (repositories with "claudeCode": true): the mad-claude service,
+    # or the `claude` executable in this process when no URL is set.
+    claude_url: str | None = None
+    claude_token: SecretStr | None = None
+    claude_executable: str | None = None
+    claude_model: str = "sonnet"
+    claude_max_turns: int = Field(default=40, ge=1, le=200)
+    claude_timeout_s: int = Field(default=1_800, ge=60, le=7_200)
 
     # Sandbox for artifacts.
     max_artifact_bytes: int = Field(default=5_000_000, ge=1_000)
