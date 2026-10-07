@@ -74,6 +74,8 @@ Un cliente comprueba `api == 1` antes de pedir el token.
 | `DELETE /v1/kb/documents/{doc}` | — | `{ok}`; solo quien lo subió o un admin (403) |
 | `GET /v1/kb/audit` | — | cadena de auditoría de la base del departamento |
 | `POST /v1/kb/search` | `{query, k?}` | fragmentos `[{chunk:{source, startLine, endLine, heading, text}, score, docId, trust, …}]` |
+| `GET /v1/tokens` · `POST` `{name, scopes, ttlDays?}` · `DELETE /{id}` | | tokens `mcp_` del empleado para el servidor MCP (el token se muestra una vez); `GET` también lista los `scopes` |
+| `POST /mcp/` | MCP (Streamable HTTP) | servidor MCP de MAD (abajo); `Authorization: Bearer mcp_…` o el token del empleado |
 | `GET /v1/repos` | — | repositorios del departamento para el agente `code`: `[{name, branch, commands, testCommand, verify, push}]` |
 | `GET /v1/mcp` | — | servidores MCP que puede usar el departamento: `[{name, transport, status, error, tools:[{name, qualified, description, class, inputSchema}]}]` |
 | `POST /v1/mcp/refresh` | — | `{ok}`; reconecta los servidores MCP (solo admins, 403) |
@@ -142,6 +144,29 @@ pruebas siguen fallando tras los intentos permitidos, la tarea falla con un erro
 
 Una aprobación es de un solo uso y caduca en `expiresAt`. Caducada, cuenta como **denegada**. Si
 el cliente envía `actionHash`, MAD solo la aplica cuando coincide con el de la acción.
+
+## Servidor MCP (`/mcp/`)
+
+MAD también es un servidor MCP (Streamable HTTP, sin estado, JSON). Cada herramienta actúa como
+el empleado dueño del token, con la misma política, aprobaciones, presupuesto y auditoría.
+
+| Herramienta | Scope | Qué hace |
+|---|---|---|
+| `mad.plan` | `mad:plan` | propone un plan (nivel *advisor*) y devuelve el objetivo |
+| `mad.execute` | `mad:execute` | ejecuta un plan propuesto (`wait_s` para esperar) |
+| `mad.research` | `mad:execute` | pregunta con respuesta citada y verificada |
+| `mad.code` | `mad:execute` | objetivo de código sobre un repositorio (el diff espera aprobación) |
+| `mad.status` · `mad.artifacts` · `mad.pending` | `mad:read` | estado, artefactos, aprobaciones abiertas |
+| `mad.cancel` | `mad:cancel` | cancela un objetivo |
+| `mad.approve` | `mad:approve` | decide una aprobación; exige `allow` y `action_hash` |
+
+Claude Code:
+
+```powershell
+claude mcp add --transport http mad https://<mad>/mcp/ --header "Authorization: Bearer mcp_…"
+# o con el puente stdio (token en la variable, nunca en la línea de comandos):
+$env:MAD_MCP_TOKEN = "mcp_…"; claude mcp add mad -- uv run --directory <mad>\server python -m mad_api.mcp_server --url https://<mad>
+```
 
 ## Reglas para clientes
 

@@ -36,6 +36,7 @@ from .guard import SafetyGuard
 from .llm import OpenAICompat
 from .mcp_client import McpManager
 from .mcp_config import load as load_mcp
+from .mcp_server import ALL_SCOPES, SCOPES, Principal, auth_app, build_mcp
 from .models import Attachment, Camel
 from .policy import can_delete_document, can_write_kb
 from .rag import KnowledgeBase
@@ -83,6 +84,12 @@ class ApproveIn(Camel):
 class DocumentIn(Camel):
     name: str = Field(min_length=1, max_length=300)
     text: str
+
+
+class TokenIn(Camel):
+    name: str = Field(min_length=1, max_length=100)
+    scopes: list[str] = Field(min_length=1)
+    ttl_days: int = Field(default=30, ge=1, le=365)
 
 
 class SearchIn(Camel):
@@ -188,6 +195,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     settings0 = services.settings if services else get_settings()
     metrics.setup_logging(settings0.log_json)
     limiter = RateLimiter(settings0.rate_limit_per_min)
+    mcp_holder: dict[str, Any] = {}
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -208,8 +216,11 @@ def create_app(services: Services | None = None) -> FastAPI:
             await svc.mcp.start()
         svc.brain.start()
         holder["svc"] = svc
+        mcp_holder["server"] = build_mcp(svc.brain)
+        mcp_holder["app"] = mcp_holder["server"].streamable_http_app()
         try:
-            yield
+            async with mcp_holder["server"].session_manager.run():
+                yield
         finally:
             await svc.brain.stop()
             if svc.mcp is not None:
@@ -226,6 +237,30 @@ def create_app(services: Services | None = None) -> FastAPI:
 
     def svc() -> Services:
         return holder["svc"]
+
+    def mcp_principal(token: str) -> Principal | None:
+        """An `mcp_` token gives its scopes; an employee's own token gives all of them."""
+        store = svc().store
+        if token.startswith("mcp_"):
+            found = store.api_token(token)
+            if found is None:
+                return None
+            emp, scopes = found
+            principal = Principal(emp, frozenset(scopes))
+        else:
+            emp = store.employee_by_token(token)
+            if emp is None:
+                return None
+            principal = Principal(emp, frozenset(ALL_SCOPES))
+        if not limiter.allow(emp.id):
+            metrics.HTTP_LIMITED.inc()
+            return None
+        return principal
+
+    async def mcp_endpoint(scope: dict, receive: Any, send: Any) -> None:
+        await auth_app(mcp_holder["app"], mcp_principal)(scope, receive, send)
+
+    app.mount("/mcp", mcp_endpoint)
 
     def employee(authorization: str = Header(default="")) -> Employee:
         token = authorization.removeprefix("Bearer ").strip()
@@ -297,6 +332,51 @@ def create_app(services: Services | None = None) -> FastAPI:
     @app.get("/v1/agents")
     async def agents(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
         return svc().brain.agents(emp)
+
+    @app.get("/v1/tokens")
+    async def tokens(emp: Employee = Depends(employee)) -> dict[str, Any]:
+        """Your scoped tokens for MAD's MCP server (never the token itself) and the available scopes."""
+        return {
+            "scopes": SCOPES,
+            "tokens": [
+                {
+                    "id": t.id,
+                    "name": t.name,
+                    "scopes": t.scopes,
+                    "createdAt": t.created_at,
+                    "expiresAt": t.expires_at,
+                    "lastUsedAt": t.last_used_at,
+                    "revoked": t.revoked,
+                }
+                for t in svc().store.api_tokens_of(emp.id)
+            ],
+        }
+
+    @app.post("/v1/tokens")
+    async def create_token(body: TokenIn, emp: Employee = Depends(employee)) -> dict[str, Any]:
+        """A scoped `mcp_` token for MCP clients (Claude Code, other agents). Shown once."""
+        unknown = sorted(set(body.scopes) - set(ALL_SCOPES))
+        if unknown:
+            raise HTTPException(422, f"unknown scopes: {', '.join(unknown)}")
+        row, token = svc().store.create_api_token(emp.id, body.name, body.scopes, body.ttl_days)
+        entry = svc().store.audit(
+            f"emp-{emp.id}",
+            emp.id,
+            "token",
+            None,
+            f"mcp token {row.id} {row.scopes}",
+            actor=emp.id,
+            department_id=emp.department_id,
+        )
+        svc().bus.domain("mad.audit.recorded", entry)
+        return {"id": row.id, "token": token, "scopes": row.scopes, "expiresAt": row.expires_at}
+
+    @app.delete("/v1/tokens/{token_id}")
+    async def revoke_token(token_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:
+        if not svc().store.revoke_api_token(emp.id, token_id):
+            raise HTTPException(404, "token not found")
+        svc().store.audit(f"emp-{emp.id}", emp.id, "token", None, f"revoked {token_id}", actor=emp.id)
+        return {"ok": True}
 
     @app.get("/v1/repos")
     async def repos(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:

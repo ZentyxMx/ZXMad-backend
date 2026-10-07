@@ -10,6 +10,7 @@ python -m mad_api.admin revoke <employee-id>           # the token stops working
 python -m mad_api.admin activate <employee-id>
 python -m mad_api.admin set-role <employee-id> admin|member
 python -m mad_api.admin verify-audit <goal-id | kb-<department-id>>
+python -m mad_api.admin create-mcp-token <employee-id> "Claude Code" --scopes mad:read mad:execute [--days 30]
 """
 
 from __future__ import annotations
@@ -47,6 +48,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("role", choices=["member", "admin"])
     va = sub.add_parser("verify-audit")
     va.add_argument("scope")
+    mt = sub.add_parser("create-mcp-token")
+    mt.add_argument("employee_id")
+    mt.add_argument("name")
+    mt.add_argument("--scopes", nargs="+", required=True)
+    mt.add_argument("--days", type=int, default=30)
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -88,6 +94,15 @@ def main(argv: list[str] | None = None) -> int:
             print("unknown employee", file=sys.stderr)
             return 1
         print(f"role: {args.role}")
+    elif args.cmd == "create-mcp-token":
+        from .mcp_server import ALL_SCOPES
+
+        unknown = sorted(set(args.scopes) - set(ALL_SCOPES))
+        if unknown:
+            print(f"unknown scopes: {', '.join(unknown)} (available: {', '.join(ALL_SCOPES)})", file=sys.stderr)
+            return 1
+        row, token = store.create_api_token(args.employee_id, args.name, args.scopes, args.days)
+        print(f"mcp token {row.id} {row.scopes}, expires {_when(row.expires_at)} (shown once): {token}")
     elif args.cmd == "verify-audit":
         result = audit.verify(store.audit_of(args.scope))
         print(result)

@@ -27,7 +27,10 @@ queda en git.
    permisos los da el Policy Engine (`policy.py` + `registry.py`), nunca un modelo. Las
    anotaciones de un servidor MCP no dan permisos salvo `trustAnnotations` del operador.
 3. **Agente `code`**: solo corre en el modelo propio de la organización (`MAD_CODE_REPO`,
-   decisión 2026-10-06, "siempre" el que elija el operador). En modo nube está apagado. Sus
+   decisión 2026-10-06, "siempre" el que elija el operador). En modo nube está apagado.
+   **Excepción** (decisión del usuario, 2026-10-06): puede delegar en Claude Code cuando el
+   operador lo habilita para ese repositorio y el empleado lo aprueba en cada tarea (el código
+   sale de la organización). Claude Code solo tiene herramientas de archivos. Sus
    comandos corren solo en `mad-runner` (sin red) y solo los que nombra el operador; nada llega
    al repositorio sin aprobación `apply`, y `push` es siempre una aprobación crítica.
 4. **Secretos**: nunca en el repo, logs, eventos ni errores. Tokens de empleado: se muestran
@@ -96,6 +99,7 @@ server/
 │  ├─ mcp_config.py · mcp_client.py     # servidores MCP del operador, clasificación, sesiones
 │  ├─ code/        # agente code: repos y git, exec seguro, testparse, herramientas, runner_client
 │  ├─ runner.py    # servicio mad-runner (comandos con nombre en worktrees, sin red)
+│  ├─ mcp_server.py # MAD como servidor MCP: /mcp con scopes y puente stdio
 │  ├─ agents.py    # especialistas CrewAI (retriever, research, analyst, docs, code)
 │  ├─ router.py    # rol → endpoint (work cae a plan; code solo su modelo); salud con caché
 │  ├─ guard.py     # Nemotron Safety Guard 8B v3 (plantilla oficial o turnos en NVIDIA)
@@ -136,5 +140,9 @@ respaldadas, guard en entrada y salida). En el servidor GPU los repos se eligen 
 - [ ] 11.3 Agente `code`: worktree por tarea, ediciones exactas, `mad-runner` aislado, parsers
       de pruebas, ciclo de corrección de 5, regresión, diff con aprobación `apply` y `push`.
       Hecho y probado (repos git reales en pruebas, aislamiento del runner en Docker); falta la
-      prueba manual en el servidor GPU. Delegación a Claude Code pendiente de decisión (regla 3). 11.4 Imagen y video. 11.5 MAD como servidor MCP. 11.6 A2A. 11.7 Memoria.
-      11.8 Integración (ver `docs/plan-maestro.md` §26).
+      prueba manual en el servidor GPU. Delegación a Claude Code: permitida (regla 3), por hacer.
+- [ ] 11.4 Imagen, video y visión con modelos de NVIDIA (decisión 2026-10-06).
+- [ ] 11.5 MAD como servidor MCP: `/mcp` (Streamable HTTP) con tokens `mcp_` con scopes y
+      caducidad, herramientas `mad.*`, puente stdio para la CLI de Claude Code. Hecho y probado
+      con clientes MCP reales; falta la prueba manual con Claude Code.
+- [ ] 11.6 A2A. 11.7 Memoria. 11.8 Integración (ver `docs/plan-maestro.md` §26).

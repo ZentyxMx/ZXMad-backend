@@ -407,6 +407,9 @@ class Brain:
             "questions": [p.view for p in mine if p.kind == "question"],
         }
 
+    def pending_of_goal(self, owner_id: str, goal_id: str) -> list[dict[str, Any]]:
+        return [p.view for p in self.store.pending_of(owner_id) if p.goal_id == goal_id and p.kind == "approval"]
+
     def _has_model(self, spec_id: str, department_id: str | None = None) -> bool:
         s = spec(spec_id)
         if s is None or not self.router.chain(s.model_role):

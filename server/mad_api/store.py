@@ -150,6 +150,21 @@ class PendingRow(Base):
     answer: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+class ApiToken(Base):
+    """A scoped token of one employee for MAD's MCP server (prefix `mcp_`). Stored as SHA-256."""
+
+    __tablename__ = "api_tokens"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    employee_id: Mapped[str] = mapped_column(ForeignKey("employees.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    scopes: Mapped[list[str]] = mapped_column(JSON)
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
+    expires_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    last_used_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -273,6 +288,57 @@ class Store:
             emp.expires_at = now_ms() + ttl_days * DAY_MS if ttl_days > 0 else None
             emp.active = True
             return token
+
+    # ---- scoped API tokens (MCP server) --------------------------------------------------
+
+    def create_api_token(self, employee_id: str, name: str, scopes: list[str], ttl_days: int) -> tuple[ApiToken, str]:
+        """Returns the token row and the token, shown once."""
+        token = f"mcp_{secrets.token_urlsafe(32)}"
+        with self.session.begin() as s:
+            if s.get(Employee, employee_id) is None:
+                raise ValueError("unknown employee")
+            row = ApiToken(
+                id=f"t-{uuid.uuid4().hex[:12]}",
+                employee_id=employee_id,
+                name=name[:100],
+                token_hash=hash_token(token),
+                scopes=sorted(set(scopes)),
+                created_at=now_ms(),
+                expires_at=now_ms() + ttl_days * DAY_MS if ttl_days > 0 else None,
+            )
+            s.add(row)
+            return row, token
+
+    def api_token(self, token: str) -> tuple[Employee, list[str]] | None:
+        """The employee and scopes of a valid `mcp_` token (not revoked, not expired, employee
+        active and with a valid token of their own)."""
+        if not token.startswith("mcp_") or len(token) > 200:
+            return None
+        now = now_ms()
+        with self.session.begin() as s:
+            row = s.scalar(select(ApiToken).where(ApiToken.token_hash == hash_token(token)))
+            if row is None or row.revoked or (row.expires_at is not None and row.expires_at <= now):
+                return None
+            emp = s.get(Employee, row.employee_id)
+            if emp is None or not emp.active or (emp.expires_at is not None and emp.expires_at <= now):
+                return None
+            if row.last_used_at is None or now - row.last_used_at > LAST_USED_EVERY_MS:
+                row.last_used_at = now
+            return emp, list(row.scopes)
+
+    def api_tokens_of(self, employee_id: str) -> list[ApiToken]:
+        with self.session() as s:
+            return list(
+                s.scalars(select(ApiToken).where(ApiToken.employee_id == employee_id).order_by(ApiToken.created_at))
+            )
+
+    def revoke_api_token(self, employee_id: str, token_id: str) -> bool:
+        with self.session.begin() as s:
+            row = s.get(ApiToken, token_id)
+            if row is None or row.employee_id != employee_id:
+                return False
+            row.revoked = True
+            return True
 
     def department(self, department_id: str) -> Department | None:
         with self.session() as s:

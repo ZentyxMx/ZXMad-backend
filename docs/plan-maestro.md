@@ -674,7 +674,17 @@ galería de artefactos. Adjuntos y base de conocimiento con PDF y DOCX.
 
 ## 11.5 Servidor MCP
 
-MCP local, token y *scopes*, herramientas `mad.*`.
+Hecho (pendiente de la prueba manual con Claude Code):
+
+- `/mcp` (Streamable HTTP, sin estado) dentro de `mad-api`;
+- tokens `mcp_` por empleado con *scopes* (`mad:read`, `mad:plan`, `mad:execute`, `mad:cancel`,
+  `mad:approve`) y caducidad, que se crean con `POST /v1/tokens` y se revocan;
+- herramientas `mad.plan`, `mad.execute`, `mad.research`, `mad.code`, `mad.status`, `mad.cancel`,
+  `mad.artifacts`, `mad.pending` y `mad.approve`, bajo la misma política, aprobaciones,
+  presupuesto y auditoría que la API;
+- `mad.approve` exige `allow` y el `actionHash` de la tarjeta;
+- puente stdio (`python -m mad_api.mcp_server --url …`, token en `MAD_MCP_TOKEN`) para la CLI de
+  Claude Code.
 
 ## 11.6 A2A
 
@@ -880,6 +890,8 @@ audit --> ledger["Cadena de solo inserción"]
 | 2026-10-06 | Safety Guard obligatorio y fail-closed |
 | 2026-10-06 | El agente `code` usa siempre el modelo propio (`MAD_CODE_REPO`); apagado en modo nube |
 | 2026-10-06 | Se avanza fase a fase, con prueba manual del usuario al cierre de cada una |
+| 2026-10-06 | 11.4 (imagen, video, visión) usa los modelos alojados de NVIDIA |
+| 2026-10-06 | Excepción a la regla del agente `code`: puede delegar en Claude Code, con permiso del operador por repositorio y aprobación por tarea |
 
 ---
 

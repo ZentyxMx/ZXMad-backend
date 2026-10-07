@@ -36,6 +36,8 @@ filterwarnings = [
   "ignore:Using `httpx` with `starlette.testclient` is deprecated",
   "ignore::DeprecationWarning:crewai.*",
   "ignore::PendingDeprecationWarning:crewai.*",
+  # FastMCP's own settings model (mcp 1.28.1).
+  "ignore:Field 'lifespan' has an incomplete definition",
 ]
 timeout = 120
 
