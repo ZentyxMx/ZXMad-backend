@@ -39,6 +39,11 @@ $env:MAD_EMBED__URL = $nv
 $env:MAD_EMBED__MODEL = "nvidia/nemotron-3-embed-1b"
 $env:MAD_EMBED__API = "nvidia"
 $env:MAD_CODE_ENABLED = "false"
+# Vision and media (phase 11.4) on NVIDIA's hosted API, with the same key.
+$env:MAD_VISION__URL = $nv
+$env:MAD_VISION__MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+$env:MAD_VISION__API = "nvidia"
+$env:MAD_MEDIA_ENABLED = "true"
 # MCP servers (phase 11.2): same file as Docker; their secrets come from this process's environment.
 $env:MAD_MCP_CONFIG = Join-Path $PSScriptRoot "..\mcp\servers.json"
 $env:MAD_MCP_WORKDIR = Join-Path $data "mcp"

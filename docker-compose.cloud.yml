@@ -26,3 +26,10 @@ services:
       MAD_EMBED__MODEL: mad-embed
       MAD_EMBED__API: nvidia
       MAD_CODE_ENABLED: "false"
+      # Phase 11.4: vision through LiteLLM; image and video generation call NVIDIA's media API
+      # directly (not OpenAI-compatible), so mad-api also gets the key (from this process only).
+      MAD_VISION__URL: http://litellm:4000/v1
+      MAD_VISION__MODEL: mad-vision
+      MAD_VISION__API: nvidia
+      MAD_MEDIA_ENABLED: "true"
+      MAD_MEDIA_API_KEY: ${NVIDIA_API_KEY:?set NVIDIA_API_KEY (.\mad.ps1 up asks for it)}

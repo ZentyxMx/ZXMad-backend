@@ -20,6 +20,11 @@ model_list:
     litellm_params:
       model: nvidia_nim/nvidia/llama-3.1-nemotron-safety-guard-8b-v3
       api_key: os.environ/NVIDIA_API_KEY
+  - model_name: mad-vision
+    litellm_params:
+      model: nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
+      api_key: os.environ/NVIDIA_API_KEY
+      allowed_openai_params: ["stream_options"]
   - model_name: mad-embed
     litellm_params:
       model: nvidia_nim/nvidia/nemotron-3-embed-1b

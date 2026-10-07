@@ -675,8 +675,22 @@ del 2026-10-06):
 
 ## 11.4 Multimedia
 
-Imagen, video y visión (rol `vision`); consulta asíncrona del estado (*polling*), cancelación y
-galería de artefactos. Adjuntos y base de conocimiento con PDF y DOCX.
+Hecho con modelos alojados de NVIDIA (pendiente de la prueba manual con la key):
+
+- **Imagen:** agente `image` con FLUX.1-dev
+  (`ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-dev`). El prompt pasa por el Safety
+  Guard y se respeta el filtro de contenido del proveedor.
+- **Video:** agente `video`, que anima una imagen con Stable Video Diffusion. Cuando la API
+  responde 202, MAD consulta el estado en NVCF (`NVCF-REQID`) y lo cancela si se cancela el
+  objetivo.
+- **Visión:** agente `vision` con Nemotron 3 Nano Omni, por el rol `vision`, sobre imágenes
+  adjuntas o generadas.
+- Adjuntos y base de conocimiento con PDF y DOCX (texto extraído) e imágenes.
+- Artefactos `image` y `video`, descarga en `…/content` y galería `GET /v1/media`.
+- Límites por tarea y costo por imagen o video configurable.
+
+La edición de imágenes del usuario no está disponible en la API alojada (solo imágenes de
+ejemplo), así que queda fuera.
 
 ## 11.5 Servidor MCP
 

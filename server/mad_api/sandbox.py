@@ -13,7 +13,8 @@ import re
 import shutil
 from pathlib import Path
 
-ALLOWED_EXTENSIONS = frozenset({".md", ".txt", ".json", ".diff"})
+ALLOWED_EXTENSIONS = frozenset({".md", ".txt", ".json", ".diff", ".png", ".jpg", ".webp", ".mp4"})
+TEXT_EXTENSIONS = frozenset({".md", ".txt", ".json", ".diff"})
 _SAFE_PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 
 
@@ -48,8 +49,10 @@ class Workspace:
     def write(self, folder: tuple[str, ...], name: str, text: str) -> str:
         """Writes a new file atomically; returns its path relative to the root. An existing name
         gets a numeric suffix (files are never overwritten)."""
-        data = text.encode("utf-8")
-        if len(data) > self.max_bytes:
+        return self.write_bytes(folder, name, text.encode("utf-8"))
+
+    def write_bytes(self, folder: tuple[str, ...], name: str, data: bytes, max_bytes: int | None = None) -> str:
+        if len(data) > (max_bytes or self.max_bytes):
             raise SandboxError(f"file too large ({len(data)} bytes; limit {self.max_bytes})")
         stem, ext = Path(name).stem, Path(name).suffix.lower()
         if ext not in self.extensions or not _SAFE_PART.match(name):
@@ -64,12 +67,17 @@ class Workspace:
         return "/".join((*folder, candidate))
 
     def read(self, relative: str) -> str:
+        if Path(relative).suffix.lower() not in TEXT_EXTENSIONS:
+            raise SandboxError("not a text file")
+        return self.read_bytes(relative).decode("utf-8")
+
+    def read_bytes(self, relative: str, max_bytes: int | None = None) -> bytes:
         path = self.resolve(relative)
         if path.suffix.lower() not in self.extensions or not path.is_file():
             raise SandboxError("file not found")
-        if path.stat().st_size > self.max_bytes:
+        if path.stat().st_size > (max_bytes or self.max_bytes):
             raise SandboxError("file too large")
-        return path.read_text(encoding="utf-8")
+        return path.read_bytes()
 
     def remove(self, *folder: str) -> None:
         path = self.resolve("/".join(folder))

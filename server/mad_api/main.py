@@ -32,12 +32,15 @@ from .code.exec import Limits
 from .code.repos import load as load_repos
 from .code.service import CodeService
 from .config import Settings, get_settings
+from .documents import DocumentError
+from .documents import decode as decode_file
 from .events import EventBus, build_bus
 from .guard import SafetyGuard
 from .llm import OpenAICompat
 from .mcp_client import McpManager
 from .mcp_config import load as load_mcp
 from .mcp_server import ALL_SCOPES, SCOPES, Principal, auth_app, build_mcp
+from .media import NvidiaMedia
 from .models import Attachment, Camel
 from .policy import can_delete_document, can_write_kb
 from .rag import KnowledgeBase
@@ -84,7 +87,10 @@ class ApproveIn(Camel):
 
 class DocumentIn(Camel):
     name: str = Field(min_length=1, max_length=300)
-    text: str
+    text: str = ""
+    # Phase 11.4: a PDF or DOCX as base64 instead of `text` (its text is indexed).
+    data: str | None = None
+    mime_type: str | None = None
 
 
 class TokenIn(Camel):
@@ -188,6 +194,17 @@ def build_services(
                     else None
                 ),
             )
+    media = None
+    if settings.media_enabled:
+        media = NvidiaMedia(
+            llm.http,
+            settings.media_key(),
+            settings.media_url,
+            settings.media_status_url,
+            settings.image_model,
+            settings.video_model,
+            settings.media_poll_timeout_s,
+        )
     brain = Brain(
         settings,
         store,
@@ -200,6 +217,7 @@ def build_services(
         artifacts_dir,
         mcp,
         code,
+        media,
     )
     return Services(settings, store, kb, llm, router, brain, guard, events, mcp, code)
 
@@ -326,6 +344,11 @@ def create_app(services: Services | None = None) -> FastAPI:
             "approvalTtlS": s.settings.approval_ttl_s,
             "mcp": len(s.mcp.connections) if s.mcp is not None else 0,
             "repos": len(s.code.repos.repos) if s.code is not None else 0,
+            "media": {
+                "image": s.brain.media is not None,
+                "video": s.brain.media is not None,
+                "vision": bool(s.router.chain("vision")),
+            },
         }
 
     @app.get("/v1/me")
@@ -485,8 +508,31 @@ def create_app(services: Services | None = None) -> FastAPI:
         return chain.verify(svc().store.audit_of(goal_id))
 
     @app.get("/v1/goals/{goal_id}/artifacts/{artifact_id}")
-    async def artifact(goal_id: str, artifact_id: str, emp: Employee = Depends(employee)) -> dict[str, str]:
+    async def artifact(goal_id: str, artifact_id: str, emp: Employee = Depends(employee)) -> dict[str, Any]:
+        goal = guarded(lambda: svc().brain.goal(emp, goal_id))
+        art = next((a for a in goal.artifacts if a.id == artifact_id), None)
+        if art is not None and art.kind in ("image", "video"):
+            return {
+                "text": "",
+                "mimeType": art.mime_type,
+                "size": art.size,
+                "contentUrl": f"/v1/goals/{goal_id}/artifacts/{artifact_id}/content",
+            }
         return {"text": guarded(lambda: svc().brain.artifact_text(emp, goal_id, artifact_id))}
+
+    @app.get("/v1/goals/{goal_id}/artifacts/{artifact_id}/content")
+    async def artifact_content(goal_id: str, artifact_id: str, emp: Employee = Depends(employee)) -> Response:
+        data, mime = guarded(lambda: svc().brain.artifact_bytes(emp, goal_id, artifact_id))
+        return Response(
+            data,
+            media_type=mime,
+            headers={"Content-Disposition": "inline", "X-Content-Type-Options": "nosniff", "Cache-Control": "private"},
+        )
+
+    @app.get("/v1/media")
+    async def media_gallery(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        """The employee's images and videos across their goals (newest first)."""
+        return svc().brain.media_of(emp)
 
     @app.get("/v1/pending")
     async def pending(emp: Employee = Depends(employee)) -> dict[str, Any]:
@@ -544,6 +590,16 @@ def create_app(services: Services | None = None) -> FastAPI:
         s = svc()
         if not can_write_kb(emp.role, s.settings.kb_write_role):
             raise HTTPException(403, "only department admins can upload documents")
+        if body.data:
+            try:
+                decoded = decode_file(body.data, body.mime_type)
+            except DocumentError as e:
+                raise HTTPException(422, str(e)) from e
+            if decoded.kind != "text":
+                raise HTTPException(422, "the knowledge base takes documents (PDF, DOCX, text), not images")
+            body.text = decoded.text
+        if not body.text.strip():
+            raise HTTPException(422, "the document is empty")
         if len(body.text) > MAX_DOC_CHARS:
             raise HTTPException(413, "document too large")
         if s.settings.kb_guard:

@@ -44,7 +44,8 @@ JSON `{"detail": "…"}` con estos códigos:
 
 ```json
 {"name":"mad-api","version":"0.2.0","api":1,"guard":true,"semantic":true,"roles":["plan","work"],
- "events":"nats","approvalTtlS":3600,"mcp":1,"repos":1}
+ "events":"nats","approvalTtlS":3600,"mcp":1,"repos":1,
+ "media":{"image":true,"video":true,"vision":true}}
 ```
 
 Un cliente comprueba `api == 1` antes de pedir el token.
@@ -55,7 +56,7 @@ Un cliente comprueba `api == 1` antes de pedir el token.
 |---|---|---|
 | `GET /v1/me` | — | `{id, name, role, department, tokenExpiresAt}` |
 | `GET /v1/agents` | — | `[{id, description, color, purpose, tools, plannable, available, capabilities?, risk?, permissions?, inputs?, outputs?, guardOutput?, approval?}]` |
-| `POST /v1/goals` | `{text, attachments:[{name,text}] (≤5), autonomy?: "advisor"\|"assistant"\|"autonomous", locale?: "es"\|"en", repo?}` (`repo`: uno de `GET /v1/repos`, para tareas de código) | `{id}`; con la cabecera `Idempotency-Key`, repetir la petición devuelve el mismo objetivo |
+| `POST /v1/goals` | `{text, attachments:[{name, text} o {name, data, mimeType?}] (≤5), autonomy?: "advisor"\|"assistant"\|"autonomous", locale?: "es"\|"en", repo?}` (`repo`: uno de `GET /v1/repos`, para tareas de código) | `{id}`; con la cabecera `Idempotency-Key`, repetir la petición devuelve el mismo objetivo |
 | `GET /v1/goals` | — | resúmenes `[{id, title, state, autonomy, createdAt, updatedAt, spentUsd, budgetUsd, tasks, done, failed, error, pauseReason}]` |
 | `GET /v1/goals/{id}` | — | objetivo completo: plan (`planHash`), tareas con log, `risk` y `requiresApproval`, evidencia con `trust`, respuesta, verificación, artefactos, uso, `estimatedTokens`, `estimatedUsd`, `pauseReason` |
 | `POST /v1/goals/{id}/execute` | — | ejecuta un plan propuesto (nivel *advisor*) |
@@ -64,13 +65,15 @@ Un cliente comprueba `api == 1` antes de pedir el token.
 | `POST /v1/goals/{id}/tasks/{task}/cancel` · `/retry` | — | `{ok}` |
 | `GET /v1/goals/{id}/audit` | — | cadena `[{scope, seq, at, kind, actor, model, taskId, employeeId, departmentId, detail, prevHash, hash}]` |
 | `GET /v1/goals/{id}/audit/verify` | — | `{ok, entries, brokenAt, head?}` |
-| `GET /v1/goals/{id}/artifacts/{artifact}` | — | `{text}` |
+| `GET /v1/goals/{id}/artifacts/{artifact}` | — | `{text}`; para imágenes y videos `{text: "", mimeType, size, contentUrl}` |
+| `GET /v1/goals/{id}/artifacts/{artifact}/content` | — | el archivo (`image/jpeg`, `video/mp4`, …) |
+| `GET /v1/media` | — | galería del empleado: imágenes y videos de sus objetivos `[{goalId, goalTitle, id, name, kind, mimeType, size, meta, createdAt}]` |
 | `GET /v1/pending` | — | `{approvals:[…], questions:[…]}` (solo las que siguen vigentes) |
 | `POST /v1/questions/{id}/reply` | `{text}` | `{ok}` |
 | `POST /v1/approvals/{id}` | `{allow: bool, actionHash?}` | `{ok}` |
 | `GET /v1/kb` | — | colección del departamento (`canWrite`) |
 | `GET /v1/kb/documents` | — | `[{id, name, chunks, updatedAt, uploadedBy, trust, sha256, canDelete}]` |
-| `POST /v1/kb/documents` | `{name, text}` | `{id, chunks, sha256, trust}`; 403 sin permiso, 422 si el guard lo bloquea |
+| `POST /v1/kb/documents` | `{name, text}` o `{name, data, mimeType?}` (PDF o DOCX en base64; se indexa su texto) | `{id, chunks, sha256, trust}`; 403 sin permiso, 422 si el guard lo bloquea |
 | `DELETE /v1/kb/documents/{doc}` | — | `{ok}`; solo quien lo subió o un admin (403) |
 | `GET /v1/kb/audit` | — | cadena de auditoría de la base del departamento |
 | `POST /v1/kb/search` | `{query, k?}` | fragmentos `[{chunk:{source, startLine, endLine, heading, text}, score, docId, trust, …}]` |
@@ -83,6 +86,16 @@ Un cliente comprueba `api == 1` antes de pedir el token.
 | `GET /metrics` | — | Prometheus; requiere `Authorization: Bearer <MAD_METRICS_TOKEN>` |
 
 Tiempos en milisegundos Unix. JSON en camelCase.
+
+## Archivos (fase 11.4)
+
+- **Adjuntos** (`attachments[].data`, base64, máx. 20 MB):
+  - PDF (con capa de texto), DOCX y texto se convierten en texto;
+  - PNG, JPEG y WebP (máx. 4 MB) quedan como imágenes del objetivo para el agente `vision`.
+  - El tipo lo decide el contenido, no el nombre ni el `mimeType`. Los PDF escaneados (sin texto)
+    se rechazan por ahora.
+- **Artefactos**: `kind` puede ser `image` o `video`, con `mimeType` y `meta` (`prompt`, `seed`,
+  `model`, `source`). Su contenido se descarga en `…/content`.
 
 ## Eventos (SSE `GET /v1/events`)
 

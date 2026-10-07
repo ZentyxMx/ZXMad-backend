@@ -134,15 +134,23 @@ class Artifact(Camel):
     id: str
     task_id: str
     name: str
-    kind: Literal["markdown", "text", "json"]
+    kind: Literal["markdown", "text", "json", "image", "video"]
     size: int
     path: str
     created_at: int
+    mime_type: str = "text/markdown"
+    # How an image or video was made (prompt, seed, model) — shown in the gallery.
+    meta: dict[str, Any] = Field(default_factory=dict)
 
 
 class Attachment(Camel):
     name: str
-    text: str
+    text: str = ""
+    # Phase 11.4: files as base64 (`data`). PDF and DOCX become `text`; images are kept in the
+    # goal's workspace (`path`) for the vision and video agents.
+    data: str | None = None
+    mime_type: str | None = None
+    path: str | None = None
 
 
 class Goal(Camel):

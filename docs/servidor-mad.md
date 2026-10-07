@@ -241,6 +241,28 @@ Verificado el 2026-10-06 con un stack de prueba:
 - sin token, el runner responde 401;
 - git crea los worktrees desde el espejo bare en Linux.
 
+### Imagen, video y visión (fase 11.4)
+
+Con los modelos alojados de NVIDIA, la misma key:
+
+| Uso | Modelo |
+|---|---|
+| imagen | FLUX.1-dev |
+| video | Stable Video Diffusion (anima una imagen) |
+| visión | Nemotron 3 Nano Omni (rol `vision`, vía LiteLLM) |
+
+- En modo nube y en `local.ps1` están activos (`MAD_MEDIA_ENABLED`).
+- La generación de imagen y video no es OpenAI-compatible, así que `mad-api` llama a
+  `ai.api.nvidia.com` y `api.nvcf.nvidia.com` directamente (incluidos en el sello) con la key del
+  proceso (`MAD_MEDIA_API_KEY`).
+- En el servidor GPU quedan apagados salvo que des una key de NVIDIA.
+- Límites:
+  - `MAD_MEDIA_MAX_PER_TASK`;
+  - `MAD_MEDIA_POLL_TIMEOUT_S` para el video;
+  - `MAD_MAX_MEDIA_BYTES`.
+- Costo opcional por pieza: `MAD_USD_PER_IMAGE` y `MAD_USD_PER_VIDEO`.
+- Prueba en vivo (gasta créditos): `tests/test_live_nvidia.py::test_media_image_video_and_vision`.
+
 ### Administración
 
 ```powershell

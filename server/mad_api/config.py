@@ -141,6 +141,20 @@ class Settings(BaseSettings):
     claude_max_turns: int = Field(default=40, ge=1, le=200)
     claude_timeout_s: int = Field(default=1_800, ge=60, le=7_200)
 
+    # Media (phase 11.4) on NVIDIA's hosted API: image generation (FLUX) and image-to-video
+    # (Stable Video Diffusion). The key comes from MAD_MEDIA_API_KEY (else MAD_VLLM_API_KEY).
+    media_enabled: bool = False
+    media_api_key: SecretStr | None = None
+    media_url: str = "https://ai.api.nvidia.com/v1/genai"
+    media_status_url: str = "https://api.nvcf.nvidia.com/v2/nvcf/pexec/status"
+    image_model: str = "black-forest-labs/flux.1-dev"
+    video_model: str = "stabilityai/stable-video-diffusion"
+    media_poll_timeout_s: int = Field(default=600, ge=30, le=3_600)
+    media_max_per_task: int = Field(default=4, ge=1, le=20)
+    usd_per_image: float = Field(default=0.0, ge=0)
+    usd_per_video: float = Field(default=0.0, ge=0)
+    max_media_bytes: int = Field(default=50_000_000, ge=1_000_000)
+
     # Sandbox for artifacts.
     max_artifact_bytes: int = Field(default=5_000_000, ge=1_000)
 
@@ -158,6 +172,10 @@ class Settings(BaseSettings):
 
     def endpoints(self) -> list[Endpoint]:
         return [e for e in (self.plan, self.work, self.code, self.vision, self.guard, self.embed) if e is not None]
+
+    def media_key(self) -> str:
+        key = self.media_api_key or self.vllm_api_key
+        return key.get_secret_value() if key else ""
 
 
 def harden_crewai_env() -> None:

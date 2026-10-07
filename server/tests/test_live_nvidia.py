@@ -66,3 +66,43 @@ async def test_router_with_hosted_models(llm):
     s = Settings(plan=WORK, work=WORK, code=WORK, guard=GUARD, database_url="sqlite://")
     status = await Router(s, llm).status()
     print("router:", status)
+
+
+async def test_media_image_video_and_vision():
+    """Phase 11.4 against the real hosted models (one image, one short video, one vision call)."""
+    import base64
+
+    from mad_api.media import NvidiaMedia, image_data_url
+
+    vision = Endpoint(url=URL, model="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", api="nvidia")
+    async with httpx.AsyncClient() as http:
+        media = NvidiaMedia(
+            http,
+            KEY or "",
+            "https://ai.api.nvidia.com/v1/genai",
+            "https://api.nvcf.nvidia.com/v2/nvcf/pexec/status",
+            "black-forest-labs/flux.1-dev",
+            "stabilityai/stable-video-diffusion",
+        )
+        image = await media.image("a red ceramic mug on a wooden desk, soft daylight", 1024, 1024, 0, lambda: False)
+        assert image.data[:3] == b"\xff\xd8\xff"
+        print(f"\nimage: {len(image.data)} bytes, seed {image.seed}")
+        clip = await media.video(image.data, 0, lambda: False)
+        assert b"ftyp" in clip.data[:32]
+        print(f"video: {len(clip.data)} bytes")
+        out = await OpenAICompat(http, KEY or "").chat(
+            vision,
+            [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "What object is in this image? Answer in five words."},
+                        {"type": "image_url", "image_url": {"url": image_data_url(image.data, "image/jpeg")}},
+                    ],
+                }
+            ],
+            max_tokens=2_000,
+        )
+        print("vision:", out.text[:200])
+        assert "mug" in out.text.lower() or "cup" in out.text.lower()
+        _ = base64

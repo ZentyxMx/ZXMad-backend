@@ -100,6 +100,7 @@ server/
 │  ├─ code/        # agente code: repos y git, exec seguro, testparse, herramientas, runner_client
 │  ├─ runner.py    # servicio mad-runner (comandos con nombre en worktrees, sin red)
 │  ├─ mcp_server.py # MAD como servidor MCP: /mcp con scopes y puente stdio
+│  ├─ media.py · media_tools.py · documents.py  # imagen/video/visión NVIDIA, PDF/DOCX/imágenes
 │  ├─ agents.py    # especialistas CrewAI (retriever, research, analyst, docs, code)
 │  ├─ router.py    # rol → endpoint (work cae a plan; code solo su modelo); salud con caché
 │  ├─ guard.py     # Nemotron Safety Guard 8B v3 (plantilla oficial o turnos en NVIDIA)
@@ -142,7 +143,10 @@ respaldadas, guard en entrada y salida). En el servidor GPU los repos se eligen 
       Hecho y probado (repos git reales en pruebas, aislamiento del runner en Docker); falta la
       prueba manual en el servidor GPU. Delegación a Claude Code (regla 3): hecha con aprobación
       `delegate` por tarea y servicio `mad-claude`; falta construir su imagen y probarla en vivo.
-- [ ] 11.4 Imagen, video y visión con modelos de NVIDIA (decisión 2026-10-06).
+- [ ] 11.4 Imagen (FLUX.1-dev), video (Stable Video Diffusion, polling NVCF) y visión
+      (Nemotron 3 Nano Omni) de NVIDIA; adjuntos y base de conocimiento con PDF/DOCX e imágenes;
+      galería. Hecho y probado con la API simulada con sus formatos reales; falta la prueba en
+      vivo con la key (`test_live_nvidia.py`).
 - [ ] 11.5 MAD como servidor MCP: `/mcp` (Streamable HTTP) con tokens `mcp_` con scopes y
       caducidad, herramientas `mad.*`, puente stdio para la CLI de Claude Code. Hecho y probado
       con clientes MCP reales; falta la prueba manual con Claude Code.

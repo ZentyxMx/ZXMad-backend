@@ -1,6 +1,6 @@
 {
  "goal": {
-  "id": "g-71bfe3fd4ea6",
+  "id": "g-045413459363",
   "title": "¿Cómo aprueba permisos MADI?",
   "text": "¿Cómo aprueba permisos MADI?",
   "attachments": [],
@@ -10,8 +10,8 @@
   "allowOverDaily": false,
   "locale": "es",
   "state": "done",
-  "createdAt": 1791331273094,
-  "updatedAt": 1791331273379,
+  "createdAt": 1791392247975,
+  "updatedAt": 1791392248150,
   "planSummary": "Buscar en paralelo y combinar",
   "tasks": [
    {
@@ -25,8 +25,8 @@
     "attempts": 1,
     "provider": "local",
     "model": "mad-work",
-    "startedAt": 1791331273202,
-    "endedAt": 1791331273266,
+    "startedAt": 1791392248040,
+    "endedAt": 1791392248075,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 50,
@@ -42,17 +42,17 @@
     ],
     "log": [
      {
-      "at": 1791331273207,
+      "at": 1791392248045,
       "kind": "info",
       "text": "start: retriever · mad-work"
      },
      {
-      "at": 1791331273216,
+      "at": 1791392248054,
       "kind": "tool",
       "text": "kb_search \"aprobaciones permisos\""
      },
      {
-      "at": 1791331273266,
+      "at": 1791392248075,
       "kind": "info",
       "text": "done"
      }
@@ -74,8 +74,8 @@
     "attempts": 1,
     "provider": "local",
     "model": "mad-work",
-    "startedAt": 1791331273209,
-    "endedAt": 1791331273248,
+    "startedAt": 1791392248046,
+    "endedAt": 1791392248087,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 50,
@@ -91,17 +91,17 @@
     ],
     "log": [
      {
-      "at": 1791331273214,
+      "at": 1791392248052,
       "kind": "info",
       "text": "start: retriever · mad-work"
      },
      {
-      "at": 1791331273228,
+      "at": 1791392248062,
       "kind": "tool",
       "text": "kb_search \"aprobaciones permisos\""
      },
      {
-      "at": 1791331273248,
+      "at": 1791392248087,
       "kind": "info",
       "text": "done"
      }
@@ -126,8 +126,8 @@
     "attempts": 1,
     "provider": "local",
     "model": "mad-plan",
-    "startedAt": 1791331273280,
-    "endedAt": 1791331273299,
+    "startedAt": 1791392248095,
+    "endedAt": 1791392248106,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 50,
@@ -141,12 +141,12 @@
     "evidence": [],
     "log": [
      {
-      "at": 1791331273285,
+      "at": 1791392248099,
       "kind": "info",
       "text": "start: analyst · mad-plan"
      },
      {
-      "at": 1791331273299,
+      "at": 1791392248106,
       "kind": "info",
       "text": "done"
      }
@@ -172,8 +172,8 @@
     "attempts": 1,
     "provider": "local",
     "model": "mad-plan",
-    "startedAt": 1791331273320,
-    "endedAt": 1791331273336,
+    "startedAt": 1791392248116,
+    "endedAt": 1791392248124,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 200,
@@ -203,8 +203,8 @@
     "attempts": 1,
     "provider": "local",
     "model": "mad-plan",
-    "startedAt": 1791331273359,
-    "endedAt": 1791331273373,
+    "startedAt": 1791392248139,
+    "endedAt": 1791392248146,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 100,
@@ -218,7 +218,7 @@
     "evidence": [],
     "log": [
      {
-      "at": 1791331273373,
+      "at": 1791392248146,
       "kind": "info",
       "text": "supported=1 unsupported=0 contradicted=0"
      }
@@ -250,7 +250,7 @@
   "evidence": [
    {
     "id": "S1",
-    "collection": "dept-d-8600fea263",
+    "collection": "dept-d-40645bef3a",
     "collectionName": "Demo",
     "source": "aprobaciones.md",
     "startLine": 2,
@@ -259,19 +259,21 @@
     "excerpt": "MADI aprueba permisos con una tarjeta: Denegar (N), Permitir (Y) o Siempre.\nSi nadie responde a tiempo, el hook no decide y Claude Code pregunta en la terminal.",
     "taskId": "r1",
     "root": "",
-    "docId": "doc-fe5ab77ff7603a69",
+    "docId": "doc-cef73a8f90057b96",
     "trust": "member"
    }
   ],
   "artifacts": [
    {
-    "id": "a-14be7178b1ef40b7a9a2375331df416a",
+    "id": "a-b16d4e22a2f6430ca5aed74cebaa1028",
     "taskId": "synthesis",
     "name": "respuesta-c-mo-aprueba-permisos-madi.md",
     "kind": "markdown",
     "size": 50,
-    "path": "g-71bfe3fd4ea6/respuesta-c-mo-aprueba-permisos-madi.md",
-    "createdAt": 1791331273346
+    "path": "g-045413459363/respuesta-c-mo-aprueba-permisos-madi.md",
+    "createdAt": 1791392248131,
+    "mimeType": "text/markdown",
+    "meta": {}
    }
   ],
   "spentUsd": 0.0,
@@ -290,12 +292,12 @@
  },
  "goals": [
   {
-   "id": "g-71bfe3fd4ea6",
+   "id": "g-045413459363",
    "title": "¿Cómo aprueba permisos MADI?",
    "state": "done",
    "autonomy": "assistant",
-   "createdAt": 1791331273094,
-   "updatedAt": 1791331273379,
+   "createdAt": 1791392247975,
+   "updatedAt": 1791392248150,
    "spentUsd": 0.0,
    "budgetUsd": 0.0,
    "tasks": 3,
@@ -471,6 +473,89 @@
    "approval": "never"
   },
   {
+   "id": "image",
+   "description": "Generates images (illustrations, diagrams in a visual style, concept art, product mock-ups) from a detailed description; each image is saved as an artifact. Use it only when the user wants an image.",
+   "color": "#eb5a9a",
+   "purpose": "plan",
+   "tools": [
+    "image_generate"
+   ],
+   "plannable": true,
+   "available": false,
+   "capabilities": [
+    "generate_image"
+   ],
+   "risk": "medium",
+   "permissions": [
+    "media:image"
+   ],
+   "inputs": [
+    "goal",
+    "upstream results"
+   ],
+   "outputs": [
+    "images (artifacts)"
+   ],
+   "guardOutput": false,
+   "approval": "never"
+  },
+  {
+   "id": "video",
+   "description": "Turns one image (an image artifact of this goal, or an image the user attached) into a short video clip of a few seconds with natural motion. Plan an image task first when there is no image.",
+   "color": "#c86bfa",
+   "purpose": "plan",
+   "tools": [
+    "video_generate"
+   ],
+   "plannable": true,
+   "available": false,
+   "capabilities": [
+    "generate_video"
+   ],
+   "risk": "medium",
+   "permissions": [
+    "media:video"
+   ],
+   "inputs": [
+    "goal",
+    "upstream results"
+   ],
+   "outputs": [
+    "video (artifact)"
+   ],
+   "guardOutput": false,
+   "approval": "never"
+  },
+  {
+   "id": "vision",
+   "description": "Looks at images: the user's attached images (screenshots, photos, scanned pages, diagrams) or image artifacts of this goal, and describes, reads or compares them. Use it whenever an image must be understood.",
+   "color": "#f2c94c",
+   "purpose": "plan",
+   "tools": [
+    "kb_search",
+    "look"
+   ],
+   "plannable": true,
+   "available": false,
+   "capabilities": [
+    "understand_images"
+   ],
+   "risk": "low",
+   "permissions": [
+    "kb:read",
+    "media:vision"
+   ],
+   "inputs": [
+    "goal",
+    "upstream results"
+   ],
+   "outputs": [
+    "image analysis"
+   ],
+   "guardOutput": false,
+   "approval": "never"
+  },
+  {
    "id": "mcp",
    "description": "Uses tools of the organization's connected MCP servers (listed below) to look things up or act in other systems. Read-only tools run directly; any other call waits for the user's approval. Use it only when the goal needs one of those tools.",
    "color": "#2bb3a3",
@@ -498,24 +583,6 @@
    ],
    "guardOutput": false,
    "approval": "never"
-  },
-  {
-   "id": "image",
-   "description": "Generates and edits images.",
-   "color": "#eb5a9a",
-   "purpose": "work",
-   "tools": [],
-   "plannable": false,
-   "available": false
-  },
-  {
-   "id": "video",
-   "description": "Generates short videos.",
-   "color": "#c86bfa",
-   "purpose": "work",
-   "tools": [],
-   "plannable": false,
-   "available": false
   },
   {
    "id": "remote",
@@ -547,331 +614,331 @@
  ],
  "audit": [
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 1,
-   "at": 1791331273103,
+   "at": 1791392247981,
    "kind": "goal",
-   "actor": "e-f206399c41",
+   "actor": "e-cb32226b11",
    "model": null,
    "taskId": null,
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "submitted autonomy=advisor",
    "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
-   "hash": "f3a70604f5eebb1a4f4a00ed53023b4639cce36d424ca5a93df1dbe72c016988"
+   "hash": "60e35e1a6d2b249fd397c42585fcb80c0e66ddf7fb7e9814672d23aee09b72eb"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 2,
-   "at": 1791331273112,
+   "at": 1791392247987,
    "kind": "guard",
    "actor": "mad",
    "model": null,
    "taskId": null,
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "input: ok",
-   "prevHash": "f3a70604f5eebb1a4f4a00ed53023b4639cce36d424ca5a93df1dbe72c016988",
-   "hash": "55c5fe0b1b5e730a07f52a5d48069c848b3f6261dbdd21a980e7b4eba22fb979"
+   "prevHash": "60e35e1a6d2b249fd397c42585fcb80c0e66ddf7fb7e9814672d23aee09b72eb",
+   "hash": "08c31aa92586dcc68c10ab5c384e1368918db4a81d326cc8087ccb265c4affdf"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 3,
-   "at": 1791331273132,
+   "at": 1791392248002,
    "kind": "model",
    "actor": "mad",
    "model": "mad-plan",
    "taskId": null,
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "in=100 out=20 cached=0 usd=0.000000",
-   "prevHash": "55c5fe0b1b5e730a07f52a5d48069c848b3f6261dbdd21a980e7b4eba22fb979",
-   "hash": "9b91a77561551841ee329edfd3cd0134a93a2e8d52ba9f3015a1d557d5278171"
+   "prevHash": "08c31aa92586dcc68c10ab5c384e1368918db4a81d326cc8087ccb265c4affdf",
+   "hash": "26c300e7e6311899a36e016dca6e6a0d3d75a0247cc14264a1dc354bc6b83857"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 4,
-   "at": 1791331273143,
+   "at": 1791392248008,
    "kind": "plan",
    "actor": "mad",
    "model": null,
    "taskId": null,
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "plan c4a9d6b24e27477d6306977a75642792440d557a04730c2d26cdcb63e6c6e685 · 3 tasks: r1=retriever, r2=retriever, a1=analyst · estimate 130000 tokens $0.0000",
-   "prevHash": "9b91a77561551841ee329edfd3cd0134a93a2e8d52ba9f3015a1d557d5278171",
-   "hash": "4b4d04979249b77336c0fb1eacd44ff639a71c4e6c25aea9e226c29eaaff1742"
+   "prevHash": "26c300e7e6311899a36e016dca6e6a0d3d75a0247cc14264a1dc354bc6b83857",
+   "hash": "d552ce4f511dfcb88916dd73ffa587717e55b6c6da916959c82d9a13ba29f900"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 5,
-   "at": 1791331273189,
+   "at": 1791392248032,
    "kind": "approval",
-   "actor": "e-f206399c41",
+   "actor": "e-cb32226b11",
    "model": null,
    "taskId": null,
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "plan approved by the employee (plan c4a9d6b24e27477d)",
-   "prevHash": "4b4d04979249b77336c0fb1eacd44ff639a71c4e6c25aea9e226c29eaaff1742",
-   "hash": "be341891bb2071716f5c6572407aff707875ecd1691d0708966bcb6f2a0b1127"
+   "prevHash": "d552ce4f511dfcb88916dd73ffa587717e55b6c6da916959c82d9a13ba29f900",
+   "hash": "a8ff3e7ead15ebca68783cbe0848d0ebdb0b95844406a462f12ef7c75d377756"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 6,
-   "at": 1791331273203,
+   "at": 1791392248041,
    "kind": "task",
    "actor": "retriever",
    "model": null,
    "taskId": "r1",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "start agent=retriever risk=low",
-   "prevHash": "be341891bb2071716f5c6572407aff707875ecd1691d0708966bcb6f2a0b1127",
-   "hash": "f964efe2498586fb83b846b85854b9ffbf943feb24c69b6dac4f2477b8a33b55"
+   "prevHash": "a8ff3e7ead15ebca68783cbe0848d0ebdb0b95844406a462f12ef7c75d377756",
+   "hash": "5237f96a5af9e33b644a251c45ab6e7178f454ac569d57df78543d19dd674bd3"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 7,
-   "at": 1791331273210,
+   "at": 1791392248048,
    "kind": "task",
    "actor": "retriever",
    "model": null,
    "taskId": "r2",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "start agent=retriever risk=low",
-   "prevHash": "f964efe2498586fb83b846b85854b9ffbf943feb24c69b6dac4f2477b8a33b55",
-   "hash": "0d7bc0feaa7081eaca83eb531aeaceb4916f263360cd255d5232193fdb256103"
+   "prevHash": "5237f96a5af9e33b644a251c45ab6e7178f454ac569d57df78543d19dd674bd3",
+   "hash": "d1dd7b6f7f5ea844e180c93e99eda10eaa481cbd9fd3cff1328501810617c284"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 8,
-   "at": 1791331273217,
+   "at": 1791392248054,
    "kind": "tool",
    "actor": "retriever",
    "model": null,
    "taskId": "r1",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "kb_search \"aprobaciones permisos\"",
-   "prevHash": "0d7bc0feaa7081eaca83eb531aeaceb4916f263360cd255d5232193fdb256103",
-   "hash": "6bbe4bccbcf5c0941289befa763f1c201e910418b5bc198660305863b0db015b"
+   "prevHash": "d1dd7b6f7f5ea844e180c93e99eda10eaa481cbd9fd3cff1328501810617c284",
+   "hash": "8eb7181eae86944044c86e184336298c8183a89ec607dceca516bc78de044fb9"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 9,
-   "at": 1791331273224,
+   "at": 1791392248060,
    "kind": "knowledge",
    "actor": "retriever",
    "model": null,
    "taskId": "r1",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "1 new excerpts",
-   "prevHash": "6bbe4bccbcf5c0941289befa763f1c201e910418b5bc198660305863b0db015b",
-   "hash": "f6d8665598e54882d7adf7ab547d2ddd84fd38ed83917ae1eea6d51460ecce3e"
+   "prevHash": "8eb7181eae86944044c86e184336298c8183a89ec607dceca516bc78de044fb9",
+   "hash": "e9e7fbdc5a2a32ba1da845fab33c5a114cd19af59011428c2fe086e5cc015089"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 10,
-   "at": 1791331273229,
+   "at": 1791392248063,
    "kind": "tool",
    "actor": "retriever",
    "model": null,
    "taskId": "r2",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "kb_search \"aprobaciones permisos\"",
-   "prevHash": "f6d8665598e54882d7adf7ab547d2ddd84fd38ed83917ae1eea6d51460ecce3e",
-   "hash": "08b3a65c22b23378ea09905a71e8df5cf799314e6d06fd188bde21fa49522c33"
+   "prevHash": "e9e7fbdc5a2a32ba1da845fab33c5a114cd19af59011428c2fe086e5cc015089",
+   "hash": "08d57712dd5365c6b960d4c53a1da8c38fe2ec4e6920a24b6ea0609427180645"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 11,
-   "at": 1791331273244,
+   "at": 1791392248073,
    "kind": "model",
    "actor": "retriever",
    "model": "mad-work",
-   "taskId": "r2",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "taskId": "r1",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "in=50 out=10 cached=0 usd=0.000000",
-   "prevHash": "08b3a65c22b23378ea09905a71e8df5cf799314e6d06fd188bde21fa49522c33",
-   "hash": "aa5ac7e9ea6b9d5e4545af55f685692fa64bfb705e049bfe0a53eaa7e0a94e6d"
+   "prevHash": "08d57712dd5365c6b960d4c53a1da8c38fe2ec4e6920a24b6ea0609427180645",
+   "hash": "4960e503bc2cf7eefc32a601589c5cdadc26125c622da0f62f89c934c8978f4b"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 12,
-   "at": 1791331273249,
+   "at": 1791392248076,
+   "kind": "task",
+   "actor": "retriever",
+   "model": "mad-work",
+   "taskId": "r1",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
+   "detail": "done",
+   "prevHash": "4960e503bc2cf7eefc32a601589c5cdadc26125c622da0f62f89c934c8978f4b",
+   "hash": "d8bc93113b11e35d3471898a0a873ac384cd71247f2b64b9498a10bb8b8e7610"
+  },
+  {
+   "scope": "g-045413459363",
+   "seq": 13,
+   "at": 1791392248084,
+   "kind": "model",
+   "actor": "retriever",
+   "model": "mad-work",
+   "taskId": "r2",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
+   "detail": "in=50 out=10 cached=0 usd=0.000000",
+   "prevHash": "d8bc93113b11e35d3471898a0a873ac384cd71247f2b64b9498a10bb8b8e7610",
+   "hash": "ff75c68c129f343cf665c95f02d7df17f3ccd4636c1379ac3871b00dad32ed22"
+  },
+  {
+   "scope": "g-045413459363",
+   "seq": 14,
+   "at": 1791392248088,
    "kind": "task",
    "actor": "retriever",
    "model": "mad-work",
    "taskId": "r2",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "done",
-   "prevHash": "aa5ac7e9ea6b9d5e4545af55f685692fa64bfb705e049bfe0a53eaa7e0a94e6d",
-   "hash": "1d3017b8311c826d8888b038321cd83e7789568bc99490c3bbf36aa32bc7e9a3"
+   "prevHash": "ff75c68c129f343cf665c95f02d7df17f3ccd4636c1379ac3871b00dad32ed22",
+   "hash": "1a096aca8d648b3869ce1213374278eded8f86984fb5e2c1e79eb9a7b053f587"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
-   "seq": 13,
-   "at": 1791331273262,
-   "kind": "model",
-   "actor": "retriever",
-   "model": "mad-work",
-   "taskId": "r1",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
-   "detail": "in=50 out=10 cached=0 usd=0.000000",
-   "prevHash": "1d3017b8311c826d8888b038321cd83e7789568bc99490c3bbf36aa32bc7e9a3",
-   "hash": "6bbe3c2cb4f2b1d722cd707155d1d3672f63a8b25e0044d4b39119d95cb6f034"
-  },
-  {
-   "scope": "g-71bfe3fd4ea6",
-   "seq": 14,
-   "at": 1791331273267,
-   "kind": "task",
-   "actor": "retriever",
-   "model": "mad-work",
-   "taskId": "r1",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
-   "detail": "done",
-   "prevHash": "6bbe3c2cb4f2b1d722cd707155d1d3672f63a8b25e0044d4b39119d95cb6f034",
-   "hash": "a81d6bd53089a1019cec09ebe79c52084ee56453b5a42b239444300dd7903144"
-  },
-  {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 15,
-   "at": 1791331273281,
+   "at": 1791392248096,
    "kind": "task",
    "actor": "analyst",
    "model": null,
    "taskId": "a1",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "start agent=analyst risk=low",
-   "prevHash": "a81d6bd53089a1019cec09ebe79c52084ee56453b5a42b239444300dd7903144",
-   "hash": "888f20784adb550a5a6e5fa3ce4e0b256e1aa80fb373f460a1bd97265a1d5dfc"
+   "prevHash": "1a096aca8d648b3869ce1213374278eded8f86984fb5e2c1e79eb9a7b053f587",
+   "hash": "9bdef95fe06fc1e1391acee415c6279eaf5a47c8c0a2b5c21e4a91d61bc66ba8"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 16,
-   "at": 1791331273294,
+   "at": 1791392248103,
    "kind": "model",
    "actor": "analyst",
    "model": "mad-plan",
    "taskId": "a1",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "in=50 out=10 cached=0 usd=0.000000",
-   "prevHash": "888f20784adb550a5a6e5fa3ce4e0b256e1aa80fb373f460a1bd97265a1d5dfc",
-   "hash": "cf76fd0a2a6cc4ac95a2dfc12297954b055d297a00bc2134365013fbb4a7c1be"
+   "prevHash": "9bdef95fe06fc1e1391acee415c6279eaf5a47c8c0a2b5c21e4a91d61bc66ba8",
+   "hash": "0df4e11cd5e9b98b3ff461a5f087ed45a1bd078374df21511945d1dc972b089e"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 17,
-   "at": 1791331273301,
+   "at": 1791392248107,
    "kind": "task",
    "actor": "analyst",
    "model": "mad-plan",
    "taskId": "a1",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "done",
-   "prevHash": "cf76fd0a2a6cc4ac95a2dfc12297954b055d297a00bc2134365013fbb4a7c1be",
-   "hash": "fa2125b57176c5d61bd499c84afe8d6d23b027bf15d71266e1497e01c54ca909"
+   "prevHash": "0df4e11cd5e9b98b3ff461a5f087ed45a1bd078374df21511945d1dc972b089e",
+   "hash": "69c778100aa56d15f2ee5fbab748453134b85f62ac76cac989ad411e5cf8639d"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 18,
-   "at": 1791331273331,
+   "at": 1791392248122,
    "kind": "model",
    "actor": "mad",
    "model": "mad-plan",
    "taskId": "synthesis",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "in=200 out=40 cached=0 usd=0.000000",
-   "prevHash": "fa2125b57176c5d61bd499c84afe8d6d23b027bf15d71266e1497e01c54ca909",
-   "hash": "77ecd248bd24ef160441714e9bb8063b2af93c0c82e30964668ff7871893d9a5"
+   "prevHash": "69c778100aa56d15f2ee5fbab748453134b85f62ac76cac989ad411e5cf8639d",
+   "hash": "4ab977316ec58214244a4fe47f07955866a34caf753cb147a396e5868da4ba24"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 19,
-   "at": 1791331273338,
+   "at": 1791392248127,
    "kind": "guard",
    "actor": "mad",
    "model": null,
    "taskId": null,
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "answer: ok",
-   "prevHash": "77ecd248bd24ef160441714e9bb8063b2af93c0c82e30964668ff7871893d9a5",
-   "hash": "2b18b7501502fe4fc1f7549e8950fc876e105741a8afa7b252c4587882b4afbe"
+   "prevHash": "4ab977316ec58214244a4fe47f07955866a34caf753cb147a396e5868da4ba24",
+   "hash": "308a405806c643030453b5c7e33968c25e726c5a343293163571ac250125f7d7"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 20,
-   "at": 1791331273348,
+   "at": 1791392248132,
    "kind": "artifact",
    "actor": "mad",
    "model": null,
    "taskId": "synthesis",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
-   "detail": "answer g-71bfe3fd4ea6/respuesta-c-mo-aprueba-permisos-madi.md",
-   "prevHash": "2b18b7501502fe4fc1f7549e8950fc876e105741a8afa7b252c4587882b4afbe",
-   "hash": "4fcda5cee4c74eb82cf0cc25f234f7f58f824de19c1deadf9a15b2eafdfe7316"
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
+   "detail": "answer g-045413459363/respuesta-c-mo-aprueba-permisos-madi.md",
+   "prevHash": "308a405806c643030453b5c7e33968c25e726c5a343293163571ac250125f7d7",
+   "hash": "be39ac66b1ed3c3eccc9f47516191daedc56f0214ee09adb4bedd4dda43cd1a1"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 21,
-   "at": 1791331273368,
+   "at": 1791392248144,
    "kind": "model",
    "actor": "verifier",
    "model": "mad-plan",
    "taskId": "verification",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "in=100 out=20 cached=0 usd=0.000000",
-   "prevHash": "4fcda5cee4c74eb82cf0cc25f234f7f58f824de19c1deadf9a15b2eafdfe7316",
-   "hash": "17fb0b08861ec54024e81554971ef4374f92f0e5fe889cf1315b82e4e60c4996"
+   "prevHash": "be39ac66b1ed3c3eccc9f47516191daedc56f0214ee09adb4bedd4dda43cd1a1",
+   "hash": "04089ad439821c9520271e7c4b6f25283e83c0f609bf84c4f78e6bc77e9d4bb0"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 22,
-   "at": 1791331273374,
+   "at": 1791392248147,
    "kind": "verify",
    "actor": "verifier",
    "model": null,
    "taskId": "verification",
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "supported=1 unsupported=0 contradicted=0",
-   "prevHash": "17fb0b08861ec54024e81554971ef4374f92f0e5fe889cf1315b82e4e60c4996",
-   "hash": "c60bd1da2054171503769335a358cbe89a6f79fd08ca98c4c01adbdab33ca681"
+   "prevHash": "04089ad439821c9520271e7c4b6f25283e83c0f609bf84c4f78e6bc77e9d4bb0",
+   "hash": "dfe50e6ad915508a2fddf0c68d9cf6ce946f5e3b6b138c0c51ab1a640a532795"
   },
   {
-   "scope": "g-71bfe3fd4ea6",
+   "scope": "g-045413459363",
    "seq": 23,
-   "at": 1791331273387,
+   "at": 1791392248153,
    "kind": "goal",
    "actor": "mad",
    "model": null,
    "taskId": null,
-   "employeeId": "e-f206399c41",
-   "departmentId": "d-8600fea263",
+   "employeeId": "e-cb32226b11",
+   "departmentId": "d-40645bef3a",
    "detail": "done; evidence=1 cited=1",
-   "prevHash": "c60bd1da2054171503769335a358cbe89a6f79fd08ca98c4c01adbdab33ca681",
-   "hash": "60e85582dbdc7ee809a847ae784289cd6504fbff1d036a5c258fe74c905752e9"
+   "prevHash": "dfe50e6ad915508a2fddf0c68d9cf6ce946f5e3b6b138c0c51ab1a640a532795",
+   "hash": "80c6f65620ccbc9f25e0f187ecd88ecc8dd9f5b4671161cb2fab4fb6f3958865"
   }
  ],
  "kb": [
   {
-   "id": "dept-d-8600fea263",
+   "id": "dept-d-40645bef3a",
    "name": "Demo",
    "kind": "project",
    "root": "",
@@ -879,7 +946,7 @@
    "chunks": 1,
    "semantic": false,
    "embedModel": null,
-   "updatedAt": 1791331270329,
+   "updatedAt": 1791392244778,
    "skipped": 0,
    "truncated": false,
    "progress": null,
@@ -888,7 +955,7 @@
  ],
  "hits": [
   {
-   "collection": "dept-d-8600fea263",
+   "collection": "dept-d-40645bef3a",
    "collectionName": "Demo",
    "chunk": {
     "source": "aprobaciones.md",
@@ -900,7 +967,7 @@
    "score": 0.5,
    "lexical": true,
    "semantic": false,
-   "docId": "doc-fe5ab77ff7603a69",
+   "docId": "doc-cef73a8f90057b96",
    "trust": "member"
   }
  ],
@@ -908,12 +975,12 @@
   {
    "type": "goal",
    "goal": {
-    "id": "g-71bfe3fd4ea6",
+    "id": "g-045413459363",
     "title": "¿Cómo aprueba permisos MADI?",
     "state": "running",
     "autonomy": "assistant",
-    "createdAt": 1791331273094,
-    "updatedAt": 1791331273194,
+    "createdAt": 1791392247975,
+    "updatedAt": 1791392248035,
     "spentUsd": 0.0,
     "budgetUsd": 0.0,
     "tasks": 3,
@@ -925,7 +992,7 @@
   },
   {
    "type": "task",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "task": {
     "id": "r1",
     "agent": "retriever",
@@ -937,7 +1004,7 @@
     "attempts": 1,
     "provider": null,
     "model": null,
-    "startedAt": 1791331273202,
+    "startedAt": 1791392248040,
     "endedAt": null,
     "costUsd": 0.0,
     "usage": {
@@ -960,17 +1027,17 @@
   },
   {
    "type": "log",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "taskId": "r1",
    "line": {
-    "at": 1791331273207,
+    "at": 1791392248045,
     "kind": "info",
     "text": "start: retriever · mad-work"
    }
   },
   {
    "type": "task",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "task": {
     "id": "r2",
     "agent": "retriever",
@@ -982,7 +1049,7 @@
     "attempts": 1,
     "provider": null,
     "model": null,
-    "startedAt": 1791331273209,
+    "startedAt": 1791392248046,
     "endedAt": null,
     "costUsd": 0.0,
     "usage": {
@@ -1005,31 +1072,31 @@
   },
   {
    "type": "log",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "taskId": "r2",
    "line": {
-    "at": 1791331273214,
+    "at": 1791392248052,
     "kind": "info",
     "text": "start: retriever · mad-work"
    }
   },
   {
    "type": "log",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "taskId": "r1",
    "line": {
-    "at": 1791331273216,
+    "at": 1791392248054,
     "kind": "tool",
     "text": "kb_search \"aprobaciones permisos\""
    }
   },
   {
    "type": "evidence",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "items": [
     {
      "id": "S1",
-     "collection": "dept-d-8600fea263",
+     "collection": "dept-d-40645bef3a",
      "collectionName": "Demo",
      "source": "aprobaciones.md",
      "startLine": 2,
@@ -1038,24 +1105,24 @@
      "excerpt": "MADI aprueba permisos con una tarjeta: Denegar (N), Permitir (Y) o Siempre.\nSi nadie responde a tiempo, el hook no decide y Claude Code pregunta en la terminal.",
      "taskId": "r1",
      "root": "",
-     "docId": "doc-fe5ab77ff7603a69",
+     "docId": "doc-cef73a8f90057b96",
      "trust": "member"
     }
    ]
   },
   {
    "type": "log",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "taskId": "r2",
    "line": {
-    "at": 1791331273228,
+    "at": 1791392248062,
     "kind": "tool",
     "text": "kb_search \"aprobaciones permisos\""
    }
   },
   {
    "type": "cost",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "spentUsd": 0.0,
    "budgetUsd": 0.0,
    "daySpentUsd": 0.0,
@@ -1069,30 +1136,30 @@
   },
   {
    "type": "log",
-   "goalId": "g-71bfe3fd4ea6",
-   "taskId": "r2",
+   "goalId": "g-045413459363",
+   "taskId": "r1",
    "line": {
-    "at": 1791331273248,
+    "at": 1791392248075,
     "kind": "info",
     "text": "done"
    }
   },
   {
    "type": "task",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "task": {
-    "id": "r2",
+    "id": "r1",
     "agent": "retriever",
-    "title": "Respuesta tardía",
-    "instructions": "Qué pasa si nadie responde",
+    "title": "Aprobaciones",
+    "instructions": "Busca cómo se aprueban permisos",
     "dependsOn": [],
     "kind": "planned",
     "state": "done",
     "attempts": 1,
     "provider": "local",
     "model": "mad-work",
-    "startedAt": 1791331273209,
-    "endedAt": 1791331273248,
+    "startedAt": 1791392248040,
+    "endedAt": 1791392248075,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 50,
@@ -1116,7 +1183,7 @@
   },
   {
    "type": "cost",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "spentUsd": 0.0,
    "budgetUsd": 0.0,
    "daySpentUsd": 0.0,
@@ -1130,30 +1197,30 @@
   },
   {
    "type": "log",
-   "goalId": "g-71bfe3fd4ea6",
-   "taskId": "r1",
+   "goalId": "g-045413459363",
+   "taskId": "r2",
    "line": {
-    "at": 1791331273266,
+    "at": 1791392248087,
     "kind": "info",
     "text": "done"
    }
   },
   {
    "type": "task",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "task": {
-    "id": "r1",
+    "id": "r2",
     "agent": "retriever",
-    "title": "Aprobaciones",
-    "instructions": "Busca cómo se aprueban permisos",
+    "title": "Respuesta tardía",
+    "instructions": "Qué pasa si nadie responde",
     "dependsOn": [],
     "kind": "planned",
     "state": "done",
     "attempts": 1,
     "provider": "local",
     "model": "mad-work",
-    "startedAt": 1791331273202,
-    "endedAt": 1791331273266,
+    "startedAt": 1791392248046,
+    "endedAt": 1791392248087,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 50,
@@ -1177,7 +1244,7 @@
   },
   {
    "type": "task",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "task": {
     "id": "a1",
     "agent": "analyst",
@@ -1192,7 +1259,7 @@
     "attempts": 1,
     "provider": null,
     "model": null,
-    "startedAt": 1791331273280,
+    "startedAt": 1791392248095,
     "endedAt": null,
     "costUsd": 0.0,
     "usage": {
@@ -1215,17 +1282,17 @@
   },
   {
    "type": "log",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "taskId": "a1",
    "line": {
-    "at": 1791331273285,
+    "at": 1791392248099,
     "kind": "info",
     "text": "start: analyst · mad-plan"
    }
   },
   {
    "type": "cost",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "spentUsd": 0.0,
    "budgetUsd": 0.0,
    "daySpentUsd": 0.0,
@@ -1239,17 +1306,17 @@
   },
   {
    "type": "log",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "taskId": "a1",
    "line": {
-    "at": 1791331273299,
+    "at": 1791392248106,
     "kind": "info",
     "text": "done"
    }
   },
   {
    "type": "task",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "task": {
     "id": "a1",
     "agent": "analyst",
@@ -1264,8 +1331,8 @@
     "attempts": 1,
     "provider": "local",
     "model": "mad-plan",
-    "startedAt": 1791331273280,
-    "endedAt": 1791331273299,
+    "startedAt": 1791392248095,
+    "endedAt": 1791392248106,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 50,
@@ -1288,12 +1355,12 @@
   {
    "type": "goal",
    "goal": {
-    "id": "g-71bfe3fd4ea6",
+    "id": "g-045413459363",
     "title": "¿Cómo aprueba permisos MADI?",
     "state": "synthesizing",
     "autonomy": "assistant",
-    "createdAt": 1791331273094,
-    "updatedAt": 1791331273314,
+    "createdAt": 1791392247975,
+    "updatedAt": 1791392248114,
     "spentUsd": 0.0,
     "budgetUsd": 0.0,
     "tasks": 3,
@@ -1305,7 +1372,7 @@
   },
   {
    "type": "task",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "task": {
     "id": "synthesis",
     "agent": "mad",
@@ -1321,7 +1388,7 @@
     "attempts": 1,
     "provider": null,
     "model": null,
-    "startedAt": 1791331273320,
+    "startedAt": 1791392248116,
     "endedAt": null,
     "costUsd": 0.0,
     "usage": {
@@ -1344,32 +1411,32 @@
   },
   {
    "type": "answerDelta",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "text": "MADI aprue"
   },
   {
    "type": "answerDelta",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "text": "ba permiso"
   },
   {
    "type": "answerDelta",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "text": "s con Perm"
   },
   {
    "type": "answerDelta",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "text": "itir o Den"
   },
   {
    "type": "answerDelta",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "text": "egar [S1]."
   },
   {
    "type": "cost",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "spentUsd": 0.0,
    "budgetUsd": 0.0,
    "daySpentUsd": 0.0,
@@ -1383,7 +1450,7 @@
   },
   {
    "type": "task",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "task": {
     "id": "synthesis",
     "agent": "mad",
@@ -1399,8 +1466,8 @@
     "attempts": 1,
     "provider": "local",
     "model": "mad-plan",
-    "startedAt": 1791331273320,
-    "endedAt": 1791331273336,
+    "startedAt": 1791392248116,
+    "endedAt": 1791392248124,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 200,
@@ -1422,26 +1489,28 @@
   },
   {
    "type": "artifact",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "artifact": {
-    "id": "a-14be7178b1ef40b7a9a2375331df416a",
+    "id": "a-b16d4e22a2f6430ca5aed74cebaa1028",
     "taskId": "synthesis",
     "name": "respuesta-c-mo-aprueba-permisos-madi.md",
     "kind": "markdown",
     "size": 50,
-    "path": "g-71bfe3fd4ea6/respuesta-c-mo-aprueba-permisos-madi.md",
-    "createdAt": 1791331273346
+    "path": "g-045413459363/respuesta-c-mo-aprueba-permisos-madi.md",
+    "createdAt": 1791392248131,
+    "mimeType": "text/markdown",
+    "meta": {}
    }
   },
   {
    "type": "goal",
    "goal": {
-    "id": "g-71bfe3fd4ea6",
+    "id": "g-045413459363",
     "title": "¿Cómo aprueba permisos MADI?",
     "state": "verifying",
     "autonomy": "assistant",
-    "createdAt": 1791331273094,
-    "updatedAt": 1791331273355,
+    "createdAt": 1791392247975,
+    "updatedAt": 1791392248136,
     "spentUsd": 0.0,
     "budgetUsd": 0.0,
     "tasks": 3,
@@ -1453,7 +1522,7 @@
   },
   {
    "type": "task",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "task": {
     "id": "verification",
     "agent": "verifier",
@@ -1465,7 +1534,7 @@
     "attempts": 1,
     "provider": null,
     "model": null,
-    "startedAt": 1791331273359,
+    "startedAt": 1791392248139,
     "endedAt": null,
     "costUsd": 0.0,
     "usage": {
@@ -1488,7 +1557,7 @@
   },
   {
    "type": "cost",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "spentUsd": 0.0,
    "budgetUsd": 0.0,
    "daySpentUsd": 0.0,
@@ -1502,17 +1571,17 @@
   },
   {
    "type": "log",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "taskId": "verification",
    "line": {
-    "at": 1791331273373,
+    "at": 1791392248146,
     "kind": "info",
     "text": "supported=1 unsupported=0 contradicted=0"
    }
   },
   {
    "type": "task",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "task": {
     "id": "verification",
     "agent": "verifier",
@@ -1524,8 +1593,8 @@
     "attempts": 1,
     "provider": "local",
     "model": "mad-plan",
-    "startedAt": 1791331273359,
-    "endedAt": 1791331273373,
+    "startedAt": 1791392248139,
+    "endedAt": 1791392248146,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 100,
@@ -1548,12 +1617,12 @@
   {
    "type": "goal",
    "goal": {
-    "id": "g-71bfe3fd4ea6",
+    "id": "g-045413459363",
     "title": "¿Cómo aprueba permisos MADI?",
     "state": "done",
     "autonomy": "assistant",
-    "createdAt": 1791331273094,
-    "updatedAt": 1791331273379,
+    "createdAt": 1791392247975,
+    "updatedAt": 1791392248150,
     "spentUsd": 0.0,
     "budgetUsd": 0.0,
     "tasks": 3,
@@ -1565,7 +1634,7 @@
   },
   {
    "type": "done",
-   "goalId": "g-71bfe3fd4ea6",
+   "goalId": "g-045413459363",
    "state": "done",
    "answer": "MADI aprueba permisos con Permitir o Denegar [S1].",
    "verification": {
@@ -1589,7 +1658,7 @@
  ],
  "tokensApproval": {
   "id": "ap-0",
-  "goalId": "g-71bfe3fd4ea6",
+  "goalId": "g-045413459363",
   "taskId": null,
   "createdAt": 1,
   "expiresAt": 3600001,
@@ -1611,7 +1680,7 @@
  },
  "taskApproval": {
   "id": "ap-1",
-  "goalId": "g-71bfe3fd4ea6",
+  "goalId": "g-045413459363",
   "taskId": "p1",
   "createdAt": 1,
   "expiresAt": 3600001,
@@ -1629,14 +1698,14 @@
   "ok": true,
   "entries": 23,
   "brokenAt": null,
-  "head": "60e85582dbdc7ee809a847ae784289cd6504fbff1d036a5c258fe74c905752e9"
+  "head": "80c6f65620ccbc9f25e0f187ecd88ecc8dd9f5b4671161cb2fab4fb6f3958865"
  },
  "documents": [
   {
-   "id": "doc-fe5ab77ff7603a69",
+   "id": "doc-cef73a8f90057b96",
    "name": "aprobaciones.md",
    "chunks": 1,
-   "updatedAt": 1791331270329,
+   "updatedAt": 1791392244778,
    "uploadedBy": "devserver",
    "trust": "member",
    "sha256": "",
