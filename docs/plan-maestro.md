@@ -708,7 +708,24 @@ Hecho (pendiente de la prueba manual con Claude Code):
 
 ## 11.6 A2A
 
-Agent Card, JSON-RPC, SSE y agente `remote`.
+Hecho, con A2A v1.0 (binding JSON-RPC; formas validadas con el SDK oficial `a2a-sdk` 1.2.2):
+
+- **MAD como agente A2A**:
+  - Agent Card pública en `/.well-known/agent-card.json`.
+  - `POST /a2a` con `SendMessage`, `SendStreamingMessage` (SSE), `GetTask`, `ListTasks`,
+    `CancelTask` y `SubscribeToTask`.
+  - Autenticación con tokens `mcp_` con scopes o con el token del empleado.
+  - Un agente remoto actúa como ese empleado, bajo la misma política, presupuesto y auditoría
+    (origen `a2a`).
+  - **Nunca aprueba**: con una aprobación abierta la tarea queda en `TASK_STATE_INPUT_REQUIRED`
+    hasta que el empleado decide. Sí puede responder las preguntas.
+  - Los archivos llegan *inline* (`raw`); las URL no se descargan (sello).
+- **MAD como cliente**: el agente `remote` delega en los agentes que el operador lista en
+  `a2a/agents.json`.
+  - Cada llamada pasa por la política: `READ` corre directo; si no, se pide la aprobación
+    `remote`, ligada al mensaje exacto.
+  - Respuestas con Safety Guard y marcadas como datos.
+  - Cliente sellado al host del agente.
 
 ## 11.7 Memoria
 

@@ -23,3 +23,6 @@ mcp/secrets.env
 
 # Git credentials referenced as "env:NAME" in code/repos.json
 code/secrets.env
+
+# A2A tokens referenced as "env:NAME" in a2a/agents.json
+a2a/secrets.env

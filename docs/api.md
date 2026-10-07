@@ -79,6 +79,9 @@ Un cliente comprueba `api == 1` antes de pedir el token.
 | `POST /v1/kb/search` | `{query, k?}` | fragmentos `[{chunk:{source, startLine, endLine, heading, text}, score, docId, trust, …}]` |
 | `GET /v1/tokens` · `POST` `{name, scopes, ttlDays?}` · `DELETE /{id}` | | tokens `mcp_` del empleado para el servidor MCP (el token se muestra una vez); `GET` también lista los `scopes` |
 | `POST /mcp/` | MCP (Streamable HTTP) | servidor MCP de MAD (abajo); `Authorization: Bearer mcp_…` o el token del empleado |
+| `GET /.well-known/agent-card.json` | — | Agent Card A2A v1.0 (pública) |
+| `POST /a2a` | JSON-RPC 2.0 (A2A v1.0) | `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`, `CancelTask`, `SubscribeToTask`; mismo token que `/mcp` |
+| `GET /v1/remote-agents` | — | agentes A2A externos del departamento `[{name, available, description, skills, class, error}]` |
 | `GET /v1/repos` | — | repositorios del departamento para el agente `code`: `[{name, branch, commands, testCommand, verify, push}]` |
 | `GET /v1/mcp` | — | servidores MCP que puede usar el departamento: `[{name, transport, status, error, tools:[{name, qualified, description, class, inputSchema}]}]` |
 | `POST /v1/mcp/refresh` | — | `{ok}`; reconecta los servidores MCP (solo admins, 403) |
@@ -145,6 +148,10 @@ Según `kind` traen además:
 - **`tool`** (llamada del agente `mcp` a una herramienta que no es de solo lectura): `server`,
   `tool`, `toolDescription`, `arguments` (JSON de los argumentos, recortado). La aprobación vale
   solo para esos argumentos exactos.
+- **`remote`** (mensaje del agente `remote` a un agente A2A externo que no es `READ`): `agent`,
+  `message`. Vale solo para ese mensaje exacto.
+- **`delegate`** (enviar una tarea de código a Claude Code): `repo`, `branch`, `provider`,
+  `taskTitle`. Crítica.
 - **`apply`** (aplicar el diff del agente `code` a su rama): `repo`, `branch`, `files`, `insertions`,
   `deletions`, `diffArtifactId`, `tests`. Riesgo alto.
 - **`push`** (subir esa rama al remoto; solo si el operador lo habilitó): `repo`, `branch`,

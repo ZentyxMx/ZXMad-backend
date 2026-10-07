@@ -23,8 +23,10 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import Field
 from qdrant_client import AsyncQdrantClient
 
+from . import a2a_server, metrics
 from . import audit as chain
-from . import metrics
+from .a2a_client import RemoteAgents
+from .a2a_client import load as load_agents
 from .agents import AgentRunner, CrewAIRunner
 from .brain import Brain, GoalError
 from .code.claude import HttpClaude, LocalClaude
@@ -64,6 +66,8 @@ class Services:
     bus: EventBus
     mcp: McpManager | None = None
     code: CodeService | None = None
+    app_version: str = "0.2.0"
+    remote: RemoteAgents | None = None
 
 
 class SubmitIn(Camel):
@@ -135,6 +139,7 @@ def build_services(
     bus: EventBus | None = None,
     mcp: McpManager | None = None,
     code: CodeService | None = None,
+    remote: RemoteAgents | None = None,
 ) -> Services:
     store = Store(settings.database_url)
     llm = OpenAICompat(http or sealed_client(settings), settings.vllm_key())
@@ -194,6 +199,9 @@ def build_services(
                     else None
                 ),
             )
+    if remote is None:
+        agents = load_agents(settings.a2a_agents)
+        remote = RemoteAgents(agents) if agents.agents else None
     media = None
     if settings.media_enabled:
         media = NvidiaMedia(
@@ -218,8 +226,9 @@ def build_services(
         mcp,
         code,
         media,
+        remote,
     )
-    return Services(settings, store, kb, llm, router, brain, guard, events, mcp, code)
+    return Services(settings, store, kb, llm, router, brain, guard, events, mcp, code, remote=remote)
 
 
 def create_app(services: Services | None = None) -> FastAPI:
@@ -246,6 +255,8 @@ def create_app(services: Services | None = None) -> FastAPI:
         await svc.bus.start()
         if svc.mcp is not None:
             await svc.mcp.start()
+        if svc.remote is not None:
+            await svc.remote.refresh()
         svc.brain.start()
         holder["svc"] = svc
         mcp_holder["server"] = build_mcp(svc.brain)
@@ -288,6 +299,12 @@ def create_app(services: Services | None = None) -> FastAPI:
             metrics.HTTP_LIMITED.inc()
             return None
         return principal
+
+    def base_url(request: Request) -> str:
+        configured = svc().settings.public_url
+        return (configured or str(request.base_url)).rstrip("/")
+
+    app.include_router(a2a_server.build_router(svc, mcp_principal, base_url))
 
     async def mcp_endpoint(scope: dict, receive: Any, send: Any) -> None:
         await auth_app(mcp_holder["app"], mcp_principal)(scope, receive, send)
@@ -420,6 +437,12 @@ def create_app(services: Services | None = None) -> FastAPI:
         """The repositories the code agent may work on for the employee's department."""
         code = svc().code
         return code.listing(emp.department_id) if code is not None else []
+
+    @app.get("/v1/remote-agents")
+    async def remote_agents(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        """External A2A agents the department may use through the `remote` agent."""
+        remote = svc().remote
+        return remote.status(emp.department_id) if remote is not None else []
 
     @app.get("/v1/mcp")
     async def mcp_servers(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:

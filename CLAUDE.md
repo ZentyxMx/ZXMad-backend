@@ -101,6 +101,7 @@ server/
 │  ├─ runner.py    # servicio mad-runner (comandos con nombre en worktrees, sin red)
 │  ├─ mcp_server.py # MAD como servidor MCP: /mcp con scopes y puente stdio
 │  ├─ media.py · media_tools.py · documents.py  # imagen/video/visión NVIDIA, PDF/DOCX/imágenes
+│  ├─ a2a_server.py · a2a_client.py # A2A v1.0: MAD como agente y agente `remote`
 │  ├─ agents.py    # especialistas CrewAI (retriever, research, analyst, docs, code)
 │  ├─ router.py    # rol → endpoint (work cae a plan; code solo su modelo); salud con caché
 │  ├─ guard.py     # Nemotron Safety Guard 8B v3 (plantilla oficial o turnos en NVIDIA)
@@ -116,6 +117,7 @@ docker-compose.cloud.yml  # modo nube: LiteLLM contra integrate.api.nvidia.com
 litellm/ · observability/ # alias por rol (gpu.yaml, cloud.yaml) · prometheus.yml
 mcp/                      # servers.json (operador), servers.example.json; secrets.env fuera de git
 code/                     # repos.json (operador), repos.example.json; secrets.env fuera de git
+a2a/                      # agents.json (operador), agents.example.json; secrets.env fuera de git
 mad.ps1                   # up / down / status / logs / employee / admin
 docs/plan-maestro.md · docs/api.md · docs/servidor-mad.md · docs/verificacion-2026-10-03.md
 ```
@@ -150,4 +152,7 @@ respaldadas, guard en entrada y salida). En el servidor GPU los repos se eligen 
 - [ ] 11.5 MAD como servidor MCP: `/mcp` (Streamable HTTP) con tokens `mcp_` con scopes y
       caducidad, herramientas `mad.*`, puente stdio para la CLI de Claude Code. Hecho y probado
       con clientes MCP reales; falta la prueba manual con Claude Code.
-- [ ] 11.6 A2A. 11.7 Memoria. 11.8 Integración (ver `docs/plan-maestro.md` §26).
+- [ ] 11.6 A2A v1.0: MAD como agente (Agent Card, `/a2a` JSON-RPC + SSE, nunca aprueba) y
+      como cliente (agente `remote`, aprobación `remote` salvo `READ`). Hecho; formas validadas
+      con `a2a-sdk` 1.2.2 y ida y vuelta MAD↔MAD en pruebas; falta probar con un agente externo.
+- [ ] 11.7 Memoria. 11.8 Integración (ver `docs/plan-maestro.md` §26).

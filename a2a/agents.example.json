@@ -1,0 +1,18 @@
+{
+  "agents": {
+    "legal": {
+      "card": "https://legal-agent.internal.example/.well-known/agent-card.json",
+      "auth": "env:LEGAL_A2A_TOKEN",
+      "departments": ["*"],
+      "class": "READ",
+      "timeoutS": 300
+    },
+    "compras": {
+      "card": "https://procurement.example.com/.well-known/agent-card.json",
+      "auth": "env:PROCUREMENT_A2A_TOKEN",
+      "departments": ["d-0123456789"],
+      "class": "EXTERNAL_SIDE_EFFECT",
+      "timeoutS": 600
+    }
+  }
+}

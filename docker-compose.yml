@@ -196,10 +196,15 @@ services:
       # Delegation to Claude Code (`.\mad.ps1 up -Claude` sets the URL; repos opt in with claudeCode).
       MAD_CLAUDE_URL: ${MAD_CLAUDE_URL:-}
       MAD_CLAUDE_TOKEN: ${MAD_CLAUDE_TOKEN:-}
+      # A2A (phase 11.6): external agents for the `remote` agent; Agent Card links use this URL.
+      MAD_A2A_AGENTS: /app/a2a.json
+      MAD_PUBLIC_URL: ${MAD_PUBLIC_URL:-}
     env_file:
       - path: ./mcp/secrets.env
         required: false
       - path: ./code/secrets.env
+        required: false
+      - path: ./a2a/secrets.env
         required: false
     volumes:
       - mad-artifacts:/data/artifacts
@@ -207,6 +212,7 @@ services:
       - mad-code:/work
       - ./mcp/servers.json:/app/mcp.json:ro
       - ./code/repos.json:/app/repos.json:ro
+      - ./a2a/agents.json:/app/a2a.json:ro
 
   mad-runner:
     # Runs the code agent's named commands (tests, linters) in task worktrees: no network

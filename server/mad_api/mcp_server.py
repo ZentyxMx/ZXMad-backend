@@ -121,7 +121,7 @@ def build_mcp(brain: Any) -> FastMCP:
         """Propose a plan for a goal without running it (advisor level). Returns the goal id and its tasks;
         run it later with mad.execute."""
         p = _principal(ctx, "mad:plan")
-        gid = await brain.submit(p.employee, goal, [], "advisor", locale, None, repo)
+        gid = await brain.submit(p.employee, goal, [], "advisor", locale, None, repo, origin="mcp")
         return view(await wait_for(p.employee, gid, {"proposed", "failed", "cancelled"}, wait_s))
 
     @mcp.tool(name="mad.execute", structured_output=False)
@@ -138,7 +138,7 @@ def build_mcp(brain: Any) -> FastMCP:
         """Ask MAD a question about the department's knowledge: it plans, searches in parallel and answers
         with citations [S#] verified against the evidence. Waits up to wait_s seconds."""
         p = _principal(ctx, "mad:execute")
-        gid = await brain.submit(p.employee, question, [], "assistant", locale)
+        gid = await brain.submit(p.employee, question, [], "assistant", locale, origin="mcp")
         return view(await wait_for(p.employee, gid, {"done", "failed", "cancelled", "paused"}, wait_s))
 
     @mcp.tool(name="mad.code", structured_output=False)
@@ -147,7 +147,7 @@ def build_mcp(brain: Any) -> FastMCP:
         """A code goal on one of the organization's repositories: MAD edits an isolated copy, runs the tests
         and fixes failures; the diff waits for the employee's approval (see mad.pending / mad.approve)."""
         p = _principal(ctx, "mad:execute")
-        gid = await brain.submit(p.employee, goal, [], "assistant", locale, None, repo)
+        gid = await brain.submit(p.employee, goal, [], "assistant", locale, None, repo, origin="mcp")
         return view(await wait_for(p.employee, gid, {"done", "failed", "cancelled", "paused"}, wait_s))
 
     @mcp.tool(name="mad.status", structured_output=False)

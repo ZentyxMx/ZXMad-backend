@@ -263,6 +263,19 @@ Con los modelos alojados de NVIDIA, la misma key:
 - Costo opcional por pieza: `MAD_USD_PER_IMAGE` y `MAD_USD_PER_VIDEO`.
 - Prueba en vivo (gasta créditos): `tests/test_live_nvidia.py::test_media_image_video_and_vision`.
 
+### A2A (fase 11.6)
+
+- **MAD como agente**: los agentes externos usan la Agent Card en
+  `https://<mad>/.well-known/agent-card.json` y `POST /a2a`.
+  - Se autentican con un token `mcp_` con scopes, creado para una cuenta de servicio.
+  - Pon `MAD_PUBLIC_URL` para que la tarjeta anuncie la URL pública.
+  - Un agente remoto nunca aprueba nada; las aprobaciones esperan al empleado.
+- **MAD como cliente**: el operador lista los agentes externos en `a2a/agents.json` (ejemplo en
+  `a2a/agents.example.json`), con sus tokens en `a2a/secrets.env`.
+  - `class: READ` para agentes que solo responden. Si no, cada mensaje pide aprobación
+    `remote`.
+  - Interoperabilidad verificada con el SDK oficial: `tests/a2a_interop.py`.
+
 ### Administración
 
 ```powershell

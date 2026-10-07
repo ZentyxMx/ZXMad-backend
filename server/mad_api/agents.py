@@ -102,6 +102,26 @@ class McpCallTool(BaseTool):
         return self.call_fn(tool, arguments or {})
 
 
+class RemoteAskArgs(BaseModel):
+    agent: str = Field(..., description="Name of the remote agent (from the catalog).")
+    message: str = Field(..., description="Self-contained request for that agent.")
+
+
+class RemoteAskTool(BaseTool):
+    """Delegates to an external A2A agent; MAD authorizes each call."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+    name: str = "remote_ask"
+    description: str = "Ask an external agent (A2A) of the organization."
+    args_schema: type[BaseModel] = RemoteAskArgs
+    ask_fn: Callable[[str, str], str] | None = None
+
+    def _run(self, agent: str, message: str) -> str:
+        if self.ask_fn is None:
+            return "No remote agents are available."
+        return self.ask_fn(agent, message)
+
+
 # ---- runners -------------------------------------------------------------------------------
 
 

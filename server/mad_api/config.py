@@ -155,6 +155,12 @@ class Settings(BaseSettings):
     usd_per_video: float = Field(default=0.0, ge=0)
     max_media_bytes: int = Field(default=50_000_000, ge=1_000_000)
 
+    # External A2A agents the `remote` agent may use (see a2a_client.py).
+    a2a_agents: str | None = None
+
+    # Public base URL of this MAD (Agent Card, links in A2A artifacts); default: the request's.
+    public_url: str | None = None
+
     # Sandbox for artifacts.
     max_artifact_bytes: int = Field(default=5_000_000, ge=1_000)
 
