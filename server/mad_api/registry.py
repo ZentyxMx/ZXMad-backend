@@ -25,6 +25,8 @@ TOOLS: dict[str, ActionClass] = {
     "look": ActionClass.READ,
     # Phase 11.6: each A2A call is authorized on its own (approval `remote` unless READ).
     "remote_ask": ActionClass.READ,
+    # Phase 11.7: past verified answers and shared decisions (read only).
+    "memory_search": ActionClass.READ,
 }
 
 

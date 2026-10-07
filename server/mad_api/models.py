@@ -177,6 +177,9 @@ class Goal(Camel):
     error: str | None = None
     # Repository the code agent works on (phase 11.3), one of the operator's.
     repo: str | None = None
+    # Phase 11.7: the goal this one continues, and the answer style from the preferences.
+    follow_up: str | None = None
+    style: str | None = None
     # Where the goal came from (api, mcp, a2a) and the A2A context it belongs to.
     origin: str = "api"
     context_id: str | None = None

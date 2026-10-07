@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -43,6 +43,7 @@ from .mcp_client import McpManager
 from .mcp_config import load as load_mcp
 from .mcp_server import ALL_SCOPES, SCOPES, Principal, auth_app, build_mcp
 from .media import NvidiaMedia
+from .memory import Memory
 from .models import Attachment, Camel
 from .policy import can_delete_document, can_write_kb
 from .rag import KnowledgeBase
@@ -68,13 +69,17 @@ class Services:
     code: CodeService | None = None
     app_version: str = "0.2.0"
     remote: RemoteAgents | None = None
+    memory: Memory | None = None
 
 
 class SubmitIn(Camel):
     text: str
     attachments: list[Attachment] = Field(default_factory=list, max_length=5)
     autonomy: str | None = None
-    locale: str = "es"
+    # Unset: the employee's preference, else Spanish.
+    locale: str | None = None
+    # Phase 11.7: the goal this one continues (its question and answer become context).
+    follow_up: str | None = Field(default=None, max_length=64)
     # One of the operator's repositories (GET /v1/repos) for code tasks.
     repo: str | None = Field(default=None, max_length=40)
 
@@ -95,6 +100,16 @@ class DocumentIn(Camel):
     # Phase 11.4: a PDF or DOCX as base64 instead of `text` (its text is indexed).
     data: str | None = None
     mime_type: str | None = None
+
+
+class PreferencesIn(Camel):
+    locale: Literal["es", "en"] | None = None
+    autonomy: Literal["advisor", "assistant", "autonomous"] | None = None
+    style: Literal["concise", "detailed"] | None = None
+
+
+class RememberIn(Camel):
+    scope: Literal["me", "department"] = "me"
 
 
 class TokenIn(Camel):
@@ -199,6 +214,7 @@ def build_services(
                     else None
                 ),
             )
+    memory = Memory(client, store, settings.memory_collection, embed=embed) if settings.memory_enabled else None
     if remote is None:
         agents = load_agents(settings.a2a_agents)
         remote = RemoteAgents(agents) if agents.agents else None
@@ -227,8 +243,9 @@ def build_services(
         code,
         media,
         remote,
+        memory,
     )
-    return Services(settings, store, kb, llm, router, brain, guard, events, mcp, code, remote=remote)
+    return Services(settings, store, kb, llm, router, brain, guard, events, mcp, code, remote=remote, memory=memory)
 
 
 def create_app(services: Services | None = None) -> FastAPI:
@@ -252,6 +269,8 @@ def create_app(services: Services | None = None) -> FastAPI:
             except Exception:
                 log.warning("embedding model unavailable; knowledge base is lexical only")
                 svc.kb.embed = None
+        if svc.memory is not None:
+            svc.memory.kb.embed, svc.memory.kb.dims = svc.kb.embed, svc.kb.dims
         await svc.bus.start()
         if svc.mcp is not None:
             await svc.mcp.start()
@@ -274,7 +293,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings0.cors_origins,
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
     )
 
@@ -379,6 +398,46 @@ def create_app(services: Services | None = None) -> FastAPI:
             "tokenExpiresAt": emp.expires_at,
         }
 
+    @app.get("/v1/me/preferences")
+    async def get_preferences(emp: Employee = Depends(employee)) -> dict[str, Any]:
+        return svc().store.preferences(emp.id)
+
+    @app.put("/v1/me/preferences")
+    async def put_preferences(body: PreferencesIn, emp: Employee = Depends(employee)) -> dict[str, Any]:
+        return svc().store.set_preferences(emp.id, body.dump())
+
+    @app.get("/v1/memory")
+    async def memory_list(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        """Your remembered answers and your department's shared decisions."""
+        return [
+            {
+                "id": m.id,
+                "goalId": m.goal_id,
+                "title": m.title,
+                "scope": m.scope,
+                "mine": m.employee_id == emp.id,
+                "chunks": m.chunks,
+                "createdAt": m.created_at,
+            }
+            for m in svc().store.memories_of(emp.id, emp.department_id)
+        ]
+
+    @app.post("/v1/goals/{goal_id}/remember")
+    async def remember(goal_id: str, body: RememberIn, emp: Employee = Depends(employee)) -> dict[str, Any]:
+        try:
+            return await svc().brain.remember(emp, goal_id, body.scope)
+        except GoalError as e:
+            code = 404 if "not found" in str(e) else 403 if "admins" in str(e) else 409
+            raise HTTPException(code, str(e)) from e
+
+    @app.delete("/v1/memory/{memory_id}")
+    async def forget(memory_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:
+        try:
+            await svc().brain.forget(emp, memory_id)
+        except GoalError as e:
+            raise HTTPException(404, str(e)) from e
+        return {"ok": True}
+
     @app.get("/v1/router")
     async def router_status(_: Employee = Depends(employee)) -> dict[str, Any]:
         return await svc().router.status()
@@ -468,7 +527,14 @@ def create_app(services: Services | None = None) -> FastAPI:
     ) -> dict[str, str]:
         try:
             gid = await svc().brain.submit(
-                emp, body.text, body.attachments, body.autonomy, body.locale, idempotency_key or None, body.repo
+                emp,
+                body.text,
+                body.attachments,
+                body.autonomy,
+                body.locale or "",
+                idempotency_key or None,
+                body.repo,
+                follow_up=body.follow_up,
             )
         except GoalError as e:
             raise HTTPException(422, str(e)) from e

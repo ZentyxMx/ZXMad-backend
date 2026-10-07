@@ -62,6 +62,24 @@ class KbSearchTool(BaseTool):
         return self.search_fn(query, k)
 
 
+class MemorySearchTool(BaseTool):
+    """Search MAD's memory: the employee's verified past answers and the department's decisions."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+    name: str = "memory_search"
+    description: str = (
+        "Search MAD's memory: verified answers to this employee's earlier goals and decisions shared with the "
+        "department. Use it for context; prefer the knowledge base for facts (memory may be outdated)."
+    )
+    args_schema: type[BaseModel] = KbSearchArgs
+    search_fn: Callable[[str, int], str] | None = None
+
+    def _run(self, query: str, k: int = 6) -> str:
+        if self.search_fn is None:
+            return "Memory is not available."
+        return self.search_fn(query, k)
+
+
 class AskUserArgs(BaseModel):
     question: str = Field(..., description="A short question for the user.")
 

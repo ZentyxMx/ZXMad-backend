@@ -102,6 +102,7 @@ server/
 │  ├─ mcp_server.py # MAD como servidor MCP: /mcp con scopes y puente stdio
 │  ├─ media.py · media_tools.py · documents.py  # imagen/video/visión NVIDIA, PDF/DOCX/imágenes
 │  ├─ a2a_server.py · a2a_client.py # A2A v1.0: MAD como agente y agente `remote`
+│  ├─ memory.py    # memoria: respuestas verificadas y decisiones (Qdrant `mad_memory`)
 │  ├─ agents.py    # especialistas CrewAI (retriever, research, analyst, docs, code)
 │  ├─ router.py    # rol → endpoint (work cae a plan; code solo su modelo); salud con caché
 │  ├─ guard.py     # Nemotron Safety Guard 8B v3 (plantilla oficial o turnos en NVIDIA)
@@ -155,4 +156,7 @@ respaldadas, guard en entrada y salida). En el servidor GPU los repos se eligen 
 - [ ] 11.6 A2A v1.0: MAD como agente (Agent Card, `/a2a` JSON-RPC + SSE, nunca aprueba) y
       como cliente (agente `remote`, aprobación `remote` salvo `READ`). Hecho; formas validadas
       con `a2a-sdk` 1.2.2 y ida y vuelta MAD↔MAD en pruebas; falta probar con un agente externo.
-- [ ] 11.7 Memoria. 11.8 Integración (ver `docs/plan-maestro.md` §26).
+- [ ] 11.7 Memoria: preferencias, seguimiento (`followUp`), memoria indexada de respuestas
+      verificadas y decisiones del departamento con procedencia y confianza `memory`,
+      `memory_search`, olvidar. Hecho y probado; falta la prueba manual.
+- [ ] 11.8 Integración (ver `docs/plan-maestro.md` §26).

@@ -729,7 +729,23 @@ Hecho, con A2A v1.0 (binding JSON-RPC; formas validadas con el SDK oficial `a2a-
 
 ## 11.7 Memoria
 
-Preferencias, historial de sesión, políticas de recuperación, decisiones indexadas.
+Hecho:
+
+- **Preferencias del empleado** (`PUT /v1/me/preferences`): idioma, autonomía por defecto y
+  estilo (`concise`/`detailed`). Se aplican al crear objetivos y en la síntesis.
+- **Seguimiento** (`followUp`): la pregunta y la respuesta del objetivo anterior entran como
+  contexto (datos).
+- **Memoria indexada** (Qdrant, colección `mad_memory`):
+  - Las respuestas verificadas sin contradicciones se recuerdan para su empleado
+    (`MAD_MEMORY_AUTO`).
+  - Compartirlas como decisión del departamento exige el permiso de escribir en la base.
+  - Los agentes buscan con `memory_search`.
+- **Políticas de recuperación**:
+  - cada fragmento de memoria lleva procedencia (objetivo, fecha, alcance) y confianza `memory`,
+    por debajo de los documentos;
+  - los prompts dicen que puede estar desactualizada y que se prefieren los documentos;
+  - se cita como evidencia y la verificación la revisa;
+  - se olvida con `DELETE /v1/memory/{id}`, y borrar un objetivo borra su memoria.
 
 ## 11.8 Integración
 

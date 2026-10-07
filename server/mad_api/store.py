@@ -165,6 +165,28 @@ class ApiToken(Base):
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class Preferences(Base):
+    __tablename__ = "preferences"
+    employee_id: Mapped[str] = mapped_column(ForeignKey("employees.id"), primary_key=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    updated_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
+
+
+class MemoryRow(Base):
+    """An answer or decision remembered in the memory index (phase 11.7). `scope` is `me` (only
+    its employee) or `department` (a decision shared with the department)."""
+
+    __tablename__ = "memories"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    goal_id: Mapped[str] = mapped_column(String(64), index=True)
+    employee_id: Mapped[str] = mapped_column(String(64), index=True)
+    department_id: Mapped[str] = mapped_column(String(64), index=True)
+    scope: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(200))
+    chunks: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -559,6 +581,67 @@ class Store:
                     .order_by(PendingRow.created_at)
                 )
             )
+
+    # ---- memory (phase 11.7) ------------------------------------------------------------------
+
+    def preferences(self, employee_id: str) -> dict[str, Any]:
+        with self.session() as s:
+            row = s.get(Preferences, employee_id)
+            return dict(row.data) if row else {}
+
+    def set_preferences(self, employee_id: str, data: dict[str, Any]) -> dict[str, Any]:
+        with self.session.begin() as s:
+            row = s.get(Preferences, employee_id)
+            if row is None:
+                s.add(Preferences(employee_id=employee_id, data=data, updated_at=now_ms()))
+            else:
+                row.data, row.updated_at = data, now_ms()
+        return data
+
+    def add_memory(
+        self, goal_id: str, employee_id: str, department_id: str, scope: str, title: str, chunks: int
+    ) -> MemoryRow:
+        row = MemoryRow(
+            id=f"m-{uuid.uuid4().hex[:12]}",
+            goal_id=goal_id,
+            employee_id=employee_id,
+            department_id=department_id,
+            scope=scope,
+            title=title[:200],
+            chunks=chunks,
+            created_at=now_ms(),
+        )
+        with self.session.begin() as s:
+            s.add(row)
+        return row
+
+    def memories_of(self, employee_id: str, department_id: str) -> list[MemoryRow]:
+        """The employee's own memories and their department's shared decisions."""
+        with self.session() as s:
+            return list(
+                s.scalars(
+                    select(MemoryRow)
+                    .where(
+                        (MemoryRow.employee_id == employee_id)
+                        | ((MemoryRow.department_id == department_id) & (MemoryRow.scope == "department"))
+                    )
+                    .order_by(MemoryRow.created_at.desc())
+                )
+            )
+
+    def memory(self, memory_id: str) -> MemoryRow | None:
+        with self.session() as s:
+            return s.get(MemoryRow, memory_id)
+
+    def memories_of_goal(self, goal_id: str) -> list[MemoryRow]:
+        with self.session() as s:
+            return list(s.scalars(select(MemoryRow).where(MemoryRow.goal_id == goal_id)))
+
+    def delete_memory(self, memory_id: str) -> None:
+        with self.session.begin() as s:
+            row = s.get(MemoryRow, memory_id)
+            if row is not None:
+                s.delete(row)
 
     # ---- documents and usage ------------------------------------------------------------------
 

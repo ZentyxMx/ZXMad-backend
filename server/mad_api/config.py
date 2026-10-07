@@ -155,6 +155,12 @@ class Settings(BaseSettings):
     usd_per_video: float = Field(default=0.0, ge=0)
     max_media_bytes: int = Field(default=50_000_000, ge=1_000_000)
 
+    # Memory (phase 11.7): verified answers are remembered for their employee (auto) and agents
+    # can search them; decisions can be shared with the department.
+    memory_enabled: bool = True
+    memory_auto: bool = True
+    memory_collection: str = "mad_memory"
+
     # External A2A agents the `remote` agent may use (see a2a_client.py).
     a2a_agents: str | None = None
 
