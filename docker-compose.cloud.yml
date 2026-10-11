@@ -4,7 +4,8 @@
 # container and is never written to a file.
 #
 # Models (NVIDIA catalog, listed 2026-10-06) are in litellm/cloud.yaml; the code agent stays
-# off: by the owner's decision it only runs on the organization's own model (GPU mode).
+# off: by the owner's decision it only runs on the organization's own model (GPU mode, or this
+# PC's GPU with docker-compose.pc-code.yml / `.\mad.ps1 up -PcCode`).
 
 services:
   litellm:

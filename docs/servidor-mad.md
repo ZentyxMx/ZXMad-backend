@@ -233,6 +233,43 @@ Solo en el servidor GPU: el agente `code` usa el modelo propio y en modo nube es
 **Toolchains:** la imagen del runner trae Python y git. Para repositorios de Node, Rust u otros,
 construye una imagen a partir de la de MAD con esas herramientas y úsala en `mad-runner`.
 
+**En este PC, con su GPU** (`.\mad.ps1 up -PcCode`, decisión del usuario 2026-10-08): modo nube
+más el agente `code` con modelo propio, sin servidor GPU. Lo arma `docker-compose.pc-code.yml`:
+
+- `ollama` con la GPU sirve `qwen3:8b` (alias `mad-code` en `litellm/cloud.yaml`): las 37 capas
+  en la GPU, contexto 16K con flash attention y caché KV de 8 bits (1.2 GB). Llamadas a
+  herramientas nativas (3/3), 4–10 s por paso porque razona antes de responder. `mad.ps1` lo
+  descarga la primera vez (5.2 GB).
+- Se probó antes `qwen2.5-coder:7b`: escribe sus llamadas como JSON sin las etiquetas
+  `<tool_call>` (Ollama no las reconoce) y, con el prompt largo de CrewAI, describe lo que haría
+  en vez de hacerlo. Descartado el 2026-10-08.
+- `mad-runner` usa `server/Dockerfile.runner-node`: Node 22 y las dependencias Linux de MADI,
+  instaladas al construir la imagen desde su `package-lock.json` (el runner no tiene red).
+  `node /opt/toolchains/run.mjs madi test|check` enlaza esas dependencias en el worktree y corre vitest o
+  svelte-check.
+- `mad-api` ve el repo MADI en `/repos/madi` (`MADI_REPO_PATH`, por defecto `../madi`). MAD lo
+  clona, trabaja en `mad/<goal>/<task>` y solo escribe en él con la aprobación `push`. Git solo
+  confía en esa ruta (`safe.directory` en el HOME de git de MAD: Docker Desktop la muestra con
+  otro dueño).
+- `code/repos.json`: repo `madi`, rama `main`, `push: true`, comandos `check` y `test` con
+  `memoryMb: 65536`. Node (WebAssembly) reserva mucho más espacio de direcciones del que usa;
+  el `mem_limit` de `mad-runner` sigue limitando la memoria real.
+- MAD trabaja sobre lo **commiteado** en `main` de MADI: los cambios sin commit no los ve.
+
+**Proyectos nuevos** (decisión del usuario, 2026-10-09): MADI → MAD → "Nuevo proyecto". El empleado
+elige una arquitectura (`server/mad_api/project_templates/`: SvelteKit 2 o Next.js 15) o escribe la
+suya (base TypeScript + Vitest; su texto pasa por el Safety Guard). `POST /v1/projects` crea la
+carpeta en `MAD_PROJECTS_ROOT` (`MAD_PROJECTS_PATH`, por defecto `../proyectos`) con la plantilla,
+`ARCHITECTURE.md` y git en `main`, y la registra en `/work/projects.json` como repositorio del
+departamento. `mad-runner` lee ese registro, pero solo acepta los comandos exactos de las plantillas
+(`node /opt/toolchains/run.mjs <plantilla> check|test`); las dependencias de cada plantilla están en
+su imagen. Verificado el 2026-10-09: las tres plantillas pasan `check` y `test` en el runner sin red.
+
+Verificado el 2026-10-08 en este PC (RTX 5060 8 GB): clon desde el montaje, worktree,
+`check` (svelte-check, 0 errores) y `test` (vitest, 394 pruebas) en `mad-runner` sin red; el
+diff queda limpio después de correrlos. La descarga del modelo falló varias veces con
+`tls: bad record MAC` (red de este equipo); `ollama pull` retoma lo descargado.
+
 Verificado el 2026-10-06 con un stack de prueba:
 
 - desde `mad-runner` no hay red;
@@ -315,7 +352,7 @@ Los agentes `scrum` y `ops` aparecen cuando el departamento tiene servidores MCP
 |---|---|
 | plan / síntesis / verificación | `nvidia/nemotron-3-super-120b-a12b` |
 | work (recuperadores) | `nvidia/nemotron-3.5-lightning-30b-a3b` |
-| Safety Guard (fail-closed) | `nvidia/llama-3.1-nemotron-safety-guard-8b-v3` |
+| Safety Guard (fail-closed) | `nvidia/nemotron-3.5-content-safety` (desde 2026-10-08; el 8B v3 alojado dejó de responder) |
 | embeddings | `nvidia/nemotron-3-embed-1b` |
 | code | **apagado** (`MAD_CODE_ENABLED=false`): por decisión solo corre en el modelo propio |
 

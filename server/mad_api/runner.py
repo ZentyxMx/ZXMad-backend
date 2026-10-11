@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from .code.claude import run_claude
 from .code.exec import Limits
+from .code.projects import merged
 from .code.repos import load as load_repos
 from .code.runner_client import RunnerError, execute
 from .config import get_settings
@@ -57,7 +58,10 @@ def create_app() -> FastAPI:
         if not hmac.compare_digest(authorization.removeprefix("Bearer ").strip(), token):
             raise HTTPException(401, "invalid token")
         try:
-            out = await execute(repos, workdir, body.repo, body.command, body.path, limits)
+            # The projects MAD created (only their template commands; see code/projects.py).
+            out = await execute(
+                merged(repos, workdir / "projects.json"), workdir, body.repo, body.command, body.path, limits
+            )
         except RunnerError as e:
             raise HTTPException(400, str(e)) from e
         r = out.result

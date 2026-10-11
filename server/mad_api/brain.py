@@ -26,6 +26,25 @@ from . import metrics
 from .a2a_client import RemoteAgents, RemoteError
 from .agents import AgentRunner, AskUserTool, KbSearchTool, McpCallTool, MemorySearchTool, RemoteAskTool
 from .budget import Budget, Over
+from .chat_mode import (
+    KB_TOOL,
+    MAX_HISTORY_TURNS,
+    MAX_ROUNDS,
+    MAX_TURN_CHARS,
+    PC_TOOLS,
+    ClientTool,
+    chat_system,
+    check_args,
+    check_client_args,
+    client_action,
+    client_outcome,
+    parse_args,
+    pc_action,
+    tool_result,
+)
+from .chat_mode import (
+    client_tools as chat_client_tools,
+)
 from .code import testparse
 from .code.repos import GitError
 from .code.runner_client import RunnerError
@@ -37,7 +56,7 @@ from .documents import decode as decode_file
 from .events import EventBus
 from .governance import DepartmentPolicy, clamp_autonomy
 from .guard import SafetyGuard, Verdict
-from .llm import LlmError, OpenAICompat
+from .llm import Completion, LlmError, OpenAICompat
 from .mcp_client import McpManager, McpTool
 from .media import MediaError, NvidiaMedia, image_data_url
 from .media_tools import ImageGenerateTool, LookTool, VideoGenerateTool
@@ -57,10 +76,13 @@ from .models import (
 from .plan import PlanError, parse_plan
 from .policy import Action, ActionClass, Decision, Risk, decide
 from .prompts import (
+    STYLES,
     cited_ids,
     correction_user,
+    drop_unknown_citations,
     format_evidence,
     goal_text,
+    normalize_citations,
     parse_verification,
     planner_system,
     repair_prompt,
@@ -84,6 +106,8 @@ MAX_ATTACHMENT_CHARS = 200_000
 MAX_RESULT_CHARS = 40_000
 # How often a waiting approval looks for a decision taken through another API process.
 DECISION_POLL_S = 2.0
+# A PC action waits this long for MADI (no answer = nothing done).
+CLIENT_TTL_S = 600
 
 STOP_SEARCHING = (
     "Search limit reached ({n} searches). Do not search again: write your findings now with the excerpts "
@@ -307,16 +331,23 @@ class Brain:
         return bool(allowed)
 
     async def _wait(
-        self, run: Run, task: Task | None, kind: str, payload: dict[str, Any], action: Action | None = None
+        self,
+        run: Run,
+        task: Task | None,
+        kind: str,
+        payload: dict[str, Any],
+        action: Action | None = None,
+        ttl_s: int | None = None,
     ) -> Any:
         """Opens an approval or a question and waits for the owner's answer, the goal's
         cancellation or the expiry (which counts as "no"). The item is stored, so it survives
         a lost connection and can be decided through any API process."""
         assert self.loop is not None
         g = run.goal
-        pid = f"{'ap' if kind == 'approval' else 'q'}-{uuid.uuid4().hex[:16]}"
+        prefix = {"approval": "ap", "client": "cc"}.get(kind, "q")
+        pid = f"{prefix}-{uuid.uuid4().hex[:16]}"
         created = now_ms()
-        expires = created + self.s.approval_ttl_s * 1_000
+        expires = created + (ttl_s or self.s.approval_ttl_s) * 1_000
         action_hash = action.hash(g.id) if action is not None else ""
         view: dict[str, Any] = {
             "id": pid,
@@ -342,6 +373,8 @@ class Brain:
         if kind == "approval":
             self._set_state(run, "paused", "budget" if approval_kind == "tokens" else "approval")
             self._emit(g, event("approval", approval=view))
+        elif kind == "client":
+            self._emit(g, event("clientCall", call=view))
         else:
             self._emit(g, event("question", question=view))
         timer = metrics.Timer()
@@ -377,7 +410,8 @@ class Brain:
             label = "approved" if result is True else "denied" if outcome == "decided" else outcome
             metrics.APPROVALS.labels(approval_kind, label).inc()
             metrics.APPROVAL_SECONDS.labels(approval_kind).observe(timer.seconds)
-        self._emit(g, event("approvalClosed" if kind == "approval" else "questionClosed", id=pid))
+        closed = {"approval": "approvalClosed", "client": "clientCallClosed"}.get(kind, "questionClosed")
+        self._emit(g, event(closed, id=pid))
         if kind == "approval" and not run.cancelled.is_set():
             self._set_state(run, previous if previous != "paused" else "running")
         return result
@@ -420,6 +454,7 @@ class Brain:
         return {
             "approvals": [p.view for p in mine if p.kind == "approval"],
             "questions": [p.view for p in mine if p.kind == "question"],
+            "clientCalls": [p.view for p in mine if p.kind == "client"],
         }
 
     def pending_of_goal(self, owner_id: str, goal_id: str) -> list[dict[str, Any]]:
@@ -501,6 +536,8 @@ class Brain:
         origin: str = "api",
         context_id: str | None = None,
         follow_up: str | None = None,
+        mode: str = "documents",
+        client_tools: list[dict[str, Any]] | None = None,
     ) -> str:
         if idempotency_key:
             existing = self.store.goal_by_idempotency(employee.id, idempotency_key)
@@ -522,7 +559,10 @@ class Brain:
         prefs = self.store.preferences(employee.id)
         autonomy = autonomy or prefs.get("autonomy")
         locale = locale or prefs.get("locale") or "es"
-        if follow_up:
+        chat = mode == "chat"
+        if follow_up and chat:
+            self.goal(employee, follow_up)  # only the employee's own goals; the chat reads the turns itself
+        elif follow_up:
             previous = self.goal(employee, follow_up)
             attachments.insert(
                 0,
@@ -551,6 +591,19 @@ class Brain:
             context_id=context_id[:200] if context_id else None,
             follow_up=follow_up,
             style=prefs.get("style"),
+            mode="chat" if chat else "documents",
+            client_tools=[
+                {
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.parameters,
+                    "access": t.access,
+                    "critical": t.critical,
+                }
+                for t in chat_client_tools(client_tools or [])
+            ]
+            if chat
+            else [],
         )
         run = Run(goal)
         goal.updated_at = now_ms()
@@ -717,12 +770,19 @@ class Brain:
             fut.add_done_callback(self._drivers.discard)
         self._emit(run.goal, event("goalDeleted", goal_id=goal_id))
 
-    def answer(self, employee: Employee, pending_id: str, value: Any, action_hash: str | None = None) -> bool:
+    def answer(
+        self,
+        employee: Employee,
+        pending_id: str,
+        value: Any,
+        action_hash: str | None = None,
+        kinds: tuple[str, ...] = ("approval", "question"),
+    ) -> bool:
         """Decides an approval (`value` is a bool) or answers a question (`value` is text). Only
         the owner, only once, only before it expires; with `action_hash`, only if it matches
         what the card showed."""
         item = self.store.pending_item(pending_id)
-        if item is None or item.owner_id != employee.id or item.status != "pending":
+        if item is None or item.owner_id != employee.id or item.status != "pending" or item.kind not in kinds:
             return False
         if action_hash and item.action_hash and action_hash != item.action_hash:
             return False
@@ -734,7 +794,7 @@ class Brain:
             return False
         local = self.pending.get(pending_id)
         if local is not None and not local.future.done():
-            local.future.set_result(value if item.kind == "question" else value is True)
+            local.future.set_result(value is True if item.kind == "approval" else value)
         if item.kind == "approval":
             g = self.store.load_goal(item.goal_id)
             if g is not None:
@@ -777,6 +837,9 @@ class Brain:
 
     async def _drive(self, run: Run) -> None:
         g = run.goal
+        if g.mode == "chat":
+            await self._chat(run)
+            return
         if not g.tasks:
             verdict = await self.guard.check_input(goal_text(g.text, g.attachments))
             self._guard_metric("input", verdict)
@@ -797,6 +860,217 @@ class Brain:
             return
         await self._finish(run)
 
+    # ---- general chat (chat_mode.py) -------------------------------------------------------
+
+    def _chat_history(self, g: Goal) -> list[dict[str, Any]]:
+        """The conversation so far: the goals this one continues, oldest first."""
+        turns: list[Goal] = []
+        seen = {g.id}
+        prev_id = g.follow_up
+        while prev_id and len(turns) < MAX_HISTORY_TURNS and prev_id not in seen:
+            seen.add(prev_id)
+            prev = self.runs[prev_id].goal if prev_id in self.runs else self.store.load_goal(prev_id)
+            if prev is None or prev.owner_id != g.owner_id:
+                break
+            turns.append(prev)
+            prev_id = prev.follow_up
+        out: list[dict[str, Any]] = []
+        for t in reversed(turns):
+            out.append({"role": "user", "content": t.text[:MAX_TURN_CHARS]})
+            out.append({"role": "assistant", "content": (t.answer or t.error or "…")[:MAX_TURN_CHARS]})
+        return out
+
+    async def _chat_input_verdict(self, g: Goal, history: list[dict[str, Any]]) -> Verdict:
+        """The Safety Guard on the employee's message, with MAD's last answer as context: alone,
+        short replies ("Sí, ábrela") are misread. That answer already passed the guard. No verdict
+        means no answer (rule 1)."""
+        text = goal_text(g.text, g.attachments)
+        if history and history[-1]["role"] == "assistant":
+            text = f"Assistant (previous turn, context): {history[-1]['content'][-800:]}\nUser: {text}"
+        return await self.guard.check_input(text)
+
+    async def _chat(self, run: Run) -> None:
+        g = run.goal
+        history = self._chat_history(g)
+        verdict = await self._chat_input_verdict(g, history)
+        self._guard_metric("input", verdict)
+        self._audit(run, "guard", None, f"input: {verdict.reason} {', '.join(verdict.categories)}".strip())
+        if not verdict.safe:
+            await self._fail(run, self._guard_message("goal", verdict))
+            return
+        pc = "pc" not in self.policy(g.department_id).disabled_agents
+        task = Task(
+            id="chat",
+            agent="mad",
+            title="Conversation" if g.locale == "en" else "Conversación",
+            kind="synthesis",
+            state="running",
+            attempts=1,
+            started_at=now_ms(),
+        )
+        g.tasks = [task]
+        self._set_state(run, "running")
+        self._emit_task(run, task)
+        services = chat_client_tools(g.client_tools)
+        tools = [KB_TOOL] + ([t.schema() for t in PC_TOOLS.values()] if pc else []) + [t.schema() for t in services]
+        messages: list[dict[str, Any]] = [
+            {
+                "role": "system",
+                "content": chat_system(
+                    g.locale,
+                    self._knowledge_summary(g.department_id),
+                    pc,
+                    STYLES.get(g.style or ""),
+                    services=bool(services),
+                ),
+            },
+            *history,
+            {"role": "user", "content": goal_text(g.text, g.attachments)},
+        ]
+        answer = ""
+        streamed = {"any": False}
+
+        def live(text: str) -> None:
+            # The answer is written as it comes, like any chat (MADI shows it live).
+            streamed["any"] = True
+            self._emit(g, event("answerDelta", goal_id=g.id, text=text))
+
+        for round_ in range(MAX_ROUNDS + 1):
+            if run.cancelled.is_set():
+                self._finish_cancelled(run)
+                return
+            last = round_ == MAX_ROUNDS
+            try:
+                out = await self._complete(
+                    run,
+                    "plan",
+                    messages,
+                    task=task,
+                    max_tokens=8_000,
+                    enable_thinking=False,
+                    tools=None if last else tools,
+                    on_text=live,
+                )
+            except (LlmError, RouterUnavailable) as e:
+                task.state, task.ended_at, task.error = "failed", now_ms(), str(e)
+                self._emit_task(run, task)
+                await self._fail(run, f"chat failed: {e}")
+                return
+            if not out.tool_calls or last:
+                answer = out.text
+                break
+            if out.text and streamed["any"]:
+                live("\n\n")
+            messages.append({"role": "assistant", "content": out.text or "", "tool_calls": out.tool_calls})
+            for call in out.tool_calls:
+                result = await self._chat_tool(run, task, call)
+                messages.append({"role": "tool", "tool_call_id": str(call.get("id") or ""), "content": result})
+            self._save(run)
+        if run.cancelled.is_set():
+            self._finish_cancelled(run)
+            return
+        # Only what kb_search returned can be cited (the evidence of this goal).
+        answer = drop_unknown_citations(normalize_citations(answer.strip()), {e.id for e in g.evidence}) or (
+            "I have no answer." if g.locale == "en" else "No tengo una respuesta."
+        )
+        verdict = await self.guard.check_output(g.text, answer)
+        self._guard_metric("answer", verdict)
+        self._audit(run, "guard", None, f"answer: {verdict.reason} {', '.join(verdict.categories)}".strip())
+        if not verdict.safe:
+            task.state, task.ended_at = "failed", now_ms()
+            self._emit_task(run, task)
+            await self._fail(run, self._guard_message("answer", verdict))
+            return
+        g.answer = answer
+        task.state, task.ended_at, task.result = "done", now_ms(), answer[:MAX_RESULT_CHARS]
+        self._emit_task(run, task)
+        self._save_answer(run, answer)
+        self._set_state(run, "done")
+        self._audit(run, "goal", None, f"chat done; evidence={len(g.evidence)}")
+        self._emit_done(run)
+
+    async def _chat_tool(self, run: Run, task: Task, call: dict[str, Any]) -> str:
+        """Runs one tool call of the chat: knowledge base here, PC actions through MADI."""
+        g = run.goal
+        fn = call.get("function") or {}
+        name = str(fn.get("name") or "")
+        args = parse_args(fn.get("arguments"))
+        if args is None:
+            return tool_result(name or "tool", "The arguments were not valid JSON; nothing was done.")
+        if name == "kb_search":
+            query = str(args.get("query") or "").strip()[:500]
+            if not query:
+                return tool_result(name, "Empty query.")
+            dept = self.store.department(g.department_id)
+            k = args.get("k") if isinstance(args.get("k"), int) else 6
+            self._audit(run, "tool", task.id, f'kb_search "{query[:120]}"', actor="mad")
+            hits = await self.kb.search(
+                g.department_id, query, max(1, min(k, 10)), collection_name=dept.name if dept else ""
+            )
+            metrics.TOOLS.labels("kb_search", "ok" if hits else "empty").inc()
+            found = self._evidence_add(run, task, hits)
+            return tool_result(name, format_evidence(found) if found else "No excerpts found.")
+        service = next((t for t in chat_client_tools(g.client_tools) if t.name == name), None)
+        if service is not None:
+            return await self._chat_client_tool(run, task, service, args)
+        tool = PC_TOOLS.get(name)
+        if tool is None or "pc" in self.policy(g.department_id).disabled_agents:
+            return tool_result(name or "tool", "Unknown tool; nothing was done.")
+        problem = check_args(tool, args)
+        if problem:
+            return tool_result(name, f"Invalid call ({problem}); nothing was done.")
+        action = pc_action(tool, args)
+        decision = decide(action, g.autonomy)
+        if decision == Decision.DENY:
+            self._audit(run, "tool", task.id, f"pc {name}: denied by policy", actor="mad")
+            metrics.TOOLS.labels(name, "denied").inc()
+            return tool_result(
+                name, "The Policy Engine does not allow this at the goal's autonomy level; nothing was done."
+            )
+        # The employee confirms anything that is not a plain read (MADI also asks for programs it would launch).
+        confirm = decision == Decision.ASK or action.cls != ActionClass.READ
+        answer = await self._wait(
+            run,
+            task,
+            "client",
+            {"tool": name, "args": args, "confirm": confirm, "risk": action.effective_risk.label},
+            action=action,
+            ttl_s=CLIENT_TTL_S,
+        )
+        outcome, text = client_outcome(answer)
+        self._audit(run, "tool", task.id, f"pc {action.summary[:200]}: {outcome}", actor="mad")
+        metrics.TOOLS.labels(name, outcome).inc()
+        return tool_result(name, text)
+
+    async def _chat_client_tool(self, run: Run, task: Task, tool: ClientTool, args: dict[str, Any]) -> str:
+        """An integration or MCP tool MADI offered: the Policy Engine decides, MADI asks and runs it."""
+        g = run.goal
+        problem = check_client_args(tool, args)
+        if problem:
+            return tool_result(tool.name, f"Invalid call ({problem}); nothing was done.")
+        action = client_action(tool, args)
+        decision = decide(action, g.autonomy)
+        if decision == Decision.DENY:
+            self._audit(run, "tool", task.id, f"client {tool.name}: denied by policy", actor="mad")
+            metrics.TOOLS.labels("client", "denied").inc()
+            return tool_result(
+                tool.name, "The Policy Engine does not allow this at the goal's autonomy level; nothing was done."
+            )
+        # Reads of MADI's own catalog run alone; any change (and every MCP tool) asks the employee.
+        confirm = decision == Decision.ASK or action.cls != ActionClass.READ
+        answer = await self._wait(
+            run,
+            task,
+            "client",
+            {"tool": tool.name, "args": args, "confirm": confirm, "risk": action.effective_risk.label},
+            action=action,
+            ttl_s=CLIENT_TTL_S,
+        )
+        outcome, text = client_outcome(answer)
+        self._audit(run, "tool", task.id, f"client {action.summary[:200]}: {outcome}", actor="mad")
+        metrics.TOOLS.labels("client", outcome).inc()
+        return tool_result(tool.name, text)
+
     def _finish_cancelled(self, run: Run) -> None:
         for t in run.goal.tasks:
             if t.state not in ("done", "failed", "cancelled"):
@@ -808,6 +1082,11 @@ class Brain:
     async def _model(
         self, run: Run, role: str, messages: list[dict[str, Any]], task: Task | None = None, **kw: Any
     ) -> str:
+        return (await self._complete(run, role, messages, task, **kw)).text
+
+    async def _complete(
+        self, run: Run, role: str, messages: list[dict[str, Any]], task: Task | None = None, **kw: Any
+    ) -> Completion:
         ep: Endpoint = await self.router.pick(role)
         timer = metrics.Timer()
         try:
@@ -819,7 +1098,7 @@ class Brain:
             raise
         metrics.MODEL_SECONDS.labels(role, ep.model).observe(timer.seconds)
         self._account(run, task, out.usage, ep.model)
-        return out.text
+        return out
 
     def _repo_note(self, g: Goal) -> str:
         if not g.repo or self.code is None:
@@ -2037,6 +2316,7 @@ class Brain:
         else:
             answer = "\n\n".join(f"## {t.title}\n\n{t.result or ''}" for t in done)
 
+        answer = normalize_citations(answer)
         verdict = await self.guard.check_output(g.text, answer)
         self._guard_metric("answer", verdict)
         self._audit(run, "guard", None, f"answer: {verdict.reason} {', '.join(verdict.categories)}".strip())
@@ -2163,6 +2443,7 @@ class Brain:
             task.state, task.ended_at, task.error = "failed", now_ms(), str(e)
             self._emit_task(run, task)
             return None
+        fixed = normalize_citations(fixed)
         verdict = await self.guard.check_output(g.text, fixed)
         self._guard_metric("answer", verdict)
         self._audit(run, "guard", task.id, f"corrected answer: {verdict.reason}")

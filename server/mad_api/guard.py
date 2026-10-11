@@ -1,4 +1,9 @@
-"""Mandatory Safety Guard interceptor (nvidia/Llama-3.1-Nemotron-Safety-Guard-8B-v3 on vLLM).
+"""Mandatory Safety Guard interceptor (nvidia/Llama-3.1-Nemotron-Safety-Guard-8B-v3 on vLLM;
+in cloud mode nvidia/nemotron-3.5-content-safety since 2026-10-08, when NVIDIA's hosted 8B v3
+stopped answering).
+
+Nemotron 3.5 Content Safety takes the same plain turns and answers "User Safety: …" /
+"Response Safety: …" lines instead of JSON; `parse` reads both.
 
 Verified 2026-10-04 against the model card and its `inference_script.py`: the whole rendered
 template goes as ONE user message (no system message), temperature 0, ≤100 tokens; the
@@ -93,15 +98,28 @@ class Verdict:
     reason: str = "ok"  # ok | unsafe | unavailable | unparsable | disabled
 
 
-def parse(text: str, field_name: str) -> Verdict:
+def _fields(text: str) -> dict[str, object] | None:
+    """The verdict's fields: JSON (8B v3) or "Field: value" lines (Nemotron 3.5 Content Safety,
+    e.g. "User Safety: safe\\nResponse Safety: safe")."""
     raw = extract_json(text)
-    if raw is None:
-        return Verdict(False, reason="unparsable")
-    try:
-        data = json.loads(raw)
-    except ValueError:
-        return Verdict(False, reason="unparsable")
-    if not isinstance(data, dict):
+    if raw is not None:
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return None
+        return data if isinstance(data, dict) else None
+    lines: dict[str, object] = {}
+    for line in text.strip().splitlines():
+        key, sep, value = line.partition(":")
+        if not sep or not key.strip():
+            return None  # anything else in the answer: not a verdict
+        lines[key.strip()] = value.strip()
+    return lines or None
+
+
+def parse(text: str, field_name: str) -> Verdict:
+    data = _fields(text)
+    if data is None:
         return Verdict(False, reason="unparsable")
     lowered = {str(k).strip().lower(): v for k, v in data.items()}
     rating = str(lowered.get(field_name.lower(), "")).strip().lower()
@@ -114,10 +132,21 @@ def parse(text: str, field_name: str) -> Verdict:
 
 
 class SafetyGuard:
-    def __init__(self, llm: OpenAICompat, endpoint: Endpoint | None, required: bool):
+    def __init__(
+        self,
+        llm: OpenAICompat,
+        endpoint: Endpoint | None,
+        required: bool,
+        timeout_s: float = 90.0,
+        attempts: int = 2,
+    ):
         self.llm = llm
         self.endpoint = endpoint
         self.required = required
+        # NVIDIA's hosted guard sometimes takes a minute: wait, and ask once more before
+        # giving up. Still fail-closed: no verdict after that, no answer (rule 1).
+        self.timeout_s = timeout_s
+        self.attempts = max(1, attempts)
 
     def _messages(self, query: str, response: str | None) -> list[dict[str, str]]:
         assert self.endpoint is not None
@@ -132,11 +161,20 @@ class SafetyGuard:
     async def _ask(self, query: str, response: str | None, field_name: str) -> Verdict:
         if self.endpoint is None:
             return Verdict(not self.required, reason="disabled")
-        try:
-            out = await self.llm.chat(
-                self.endpoint, self._messages(query, response), max_tokens=100, temperature=0.0, timeout=60.0
-            )
-        except LlmError:
+        out = None
+        for _ in range(self.attempts):
+            try:
+                out = await self.llm.chat(
+                    self.endpoint,
+                    self._messages(query, response),
+                    max_tokens=100,
+                    temperature=0.0,
+                    timeout=self.timeout_s,
+                )
+                break
+            except LlmError:
+                continue
+        if out is None:
             return Verdict(not self.required, reason="unavailable")
         if out.finish_reason not in (None, "stop"):
             return Verdict(not self.required, reason="unparsable")

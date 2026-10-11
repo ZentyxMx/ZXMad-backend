@@ -60,7 +60,7 @@ Un cliente comprueba `api == 1` antes de pedir el token.
 | `POST /v1/goals/{id}/remember` | `{scope}` (`me` o `department`) | `{id, scope, chunks}`; `department` exige permiso de escritura en la base (403) |
 | `DELETE /v1/memory/{id}` | — | `{ok}` (la propia, o una decisión del departamento si eres admin) |
 | `GET /v1/agents` | — | `[{id, description, color, purpose, tools, plannable, available, capabilities?, risk?, permissions?, inputs?, outputs?, guardOutput?, approval?}]` |
-| `POST /v1/goals` | `{text, attachments:[{name, text} o {name, data, mimeType?}] (≤5), autonomy?: "advisor"\|"assistant"\|"autonomous", locale?: "es"\|"en", repo?}` (`repo`: uno de `GET /v1/repos`, para tareas de código; `followUp`: id de un objetivo propio que este continúa; sin `locale` o `autonomy` se usan las preferencias) | `{id}`; con la cabecera `Idempotency-Key`, repetir la petición devuelve el mismo objetivo |
+| `POST /v1/goals` | `{text, attachments:[{name, text} o {name, data, mimeType?}] (≤5), autonomy?: "advisor"\|"assistant"\|"autonomous", locale?: "es"\|"en", repo?}` (`repo`: uno de `GET /v1/repos`, para tareas de código; `followUp`: id de un objetivo propio que este continúa; `mode`: `"documents"` (por defecto: plan de agentes sobre la base, citado y verificado) o `"chat"` (conversación general con herramientas y acciones en el PC del empleado por medio de su cliente); `clientTools` (solo chat, ≤80): `[{name, description, parameters, access: "read"|"write", critical?}]`, las integraciones (`int_*`) y herramientas MCP (`mcp_*`) que el cliente ejecuta por el empleado; solo `int_*` con `access: "read"` corre sin preguntar; sin `locale` o `autonomy` se usan las preferencias) | `{id}`; con la cabecera `Idempotency-Key`, repetir la petición devuelve el mismo objetivo |
 | `GET /v1/goals` | — | resúmenes `[{id, title, state, autonomy, createdAt, updatedAt, spentUsd, budgetUsd, tasks, done, failed, error, pauseReason}]` |
 | `GET /v1/goals/{id}` | — | objetivo completo: plan (`planHash`), tareas con log, `risk` y `requiresApproval`, evidencia con `trust`, respuesta, verificación, artefactos, uso, `estimatedTokens`, `estimatedUsd`, `pauseReason` |
 | `POST /v1/goals/{id}/execute` | — | ejecuta un plan propuesto (nivel *advisor*) |
@@ -72,7 +72,8 @@ Un cliente comprueba `api == 1` antes de pedir el token.
 | `GET /v1/goals/{id}/artifacts/{artifact}` | — | `{text}`; para imágenes y videos `{text: "", mimeType, size, contentUrl}` |
 | `GET /v1/goals/{id}/artifacts/{artifact}/content` | — | el archivo (`image/jpeg`, `video/mp4`, …) |
 | `GET /v1/media` | — | galería del empleado: imágenes y videos de sus objetivos `[{goalId, goalTitle, id, name, kind, mimeType, size, meta, createdAt}]` |
-| `GET /v1/pending` | — | `{approvals:[…], questions:[…]}` (solo las que siguen vigentes) |
+| `GET /v1/pending` | — | `{approvals:[…], questions:[…], clientCalls:[…]}` (solo las que siguen vigentes) |
+| `POST /v1/client-calls/{id}/result` | `{ok, denied, output}` (≤60 000 caracteres) | `{ok}`: el cliente (MADI) ejecutó, falló o el empleado denegó una acción en su PC del modo chat; una vez, solo su dueño |
 | `POST /v1/questions/{id}/reply` | `{text}` | `{ok}` |
 | `POST /v1/approvals/{id}` | `{allow: bool, actionHash?}` | `{ok}` |
 | `GET /v1/kb` | — | colección del departamento (`canWrite`) |
@@ -91,6 +92,8 @@ Un cliente comprueba `api == 1` antes de pedir el token.
 | `POST /v1/admin/employees/{id}/rotate` · `/revoke` · `/activate` · `PUT …/role` | | gestión de empleados del propio departamento (nunca a uno mismo, salvo rotar) |
 | `GET /v1/admin/usage` · `GET /v1/admin/audit?scope=admin\|kb` | — | uso del día y cadenas de auditoría del departamento |
 | `GET /v1/repos` | — | repositorios del departamento para el agente `code`: `[{name, branch, commands, testCommand, verify, push}]` |
+| `GET /v1/architectures` | — | plantillas para proyectos nuevos `[{id, name, description, stack, custom, commands}]` (`custom`: la arquitectura la escribe el empleado); `[]` sin `MAD_PROJECTS_ROOT` |
+| `POST /v1/projects` | `{name, architecture, customArchitecture?}` | `{repo, branch, architecture, commands}`: crea la carpeta en `MAD_PROJECTS_ROOT` con la plantilla, `ARCHITECTURE.md` y git en `main`, y la registra como repositorio del departamento; 409 sin `MAD_PROJECTS_ROOT`, 422 nombre inválido o repetido o bloqueado por el Safety Guard |
 | `GET /v1/mcp` | — | servidores MCP que puede usar el departamento: `[{name, transport, status, error, tools:[{name, qualified, description, class, inputSchema}]}]` |
 | `POST /v1/mcp/refresh` | — | `{ok}`; reconecta los servidores MCP (solo admins, 403) |
 | `GET /v1/events[?goal=<id>][&after=<id>]` | — | SSE (abajo) |
@@ -134,6 +137,7 @@ Tiempos en milisegundos Unix. JSON en camelCase.
 | `done` | `goalId, state, answer, verification, error` |
 | `approval` / `approvalClosed` | `approval` (abajo) / `id` |
 | `question` / `questionClosed` | `question:{id, goalId, taskId, text, createdAt, expiresAt}` / `id` |
+| `clientCall` / `clientCallClosed` | `call:{id, goalId, taskId, tool, args, confirm, risk, action, actionClass, createdAt, expiresAt}` / `id`. Modo chat: una acción en el PC del empleado (`pc_list`, `pc_read`, `pc_search`, `pc_open`, `pc_write`, `pc_mkdir`, `pc_move`, `pc_delete`, `pc_run`) o una de sus `clientTools` (`int_*`, `mcp_*`) que el cliente ejecuta y contesta con `POST /v1/client-calls/{id}/result`. `confirm`: el Policy Engine pide confirmación (todo lo que no es lectura). Sin respuesta en 10 min cuenta como "no hecho" |
 | `testResult` | `goalId, taskId, result:{phase, command, at, passed, framework, total, failed, errors, skipped, failures, summary}` (agente `code` con repositorio) |
 | `goalDeleted` | `goalId` |
 

@@ -62,6 +62,8 @@ class Settings(BaseSettings):
 
     # Safety Guard is mandatory and fails closed: no verdict, no progress.
     guard_required: bool = True
+    # Seconds to wait for each Safety Guard verdict (two tries).
+    guard_timeout_s: float = 90.0
 
     # Limits of the task graph.
     concurrency: int = Field(default=4, ge=1, le=16)
@@ -125,6 +127,9 @@ class Settings(BaseSettings):
     # shared with mad-runner, and the runner (unset URL = run commands in this process).
     code_repos: str | None = None
     code_workdir: str = "/work"
+    # Folder of the host (mounted) where MAD creates new projects from its architecture templates
+    # (code/projects.py); unset: no new projects.
+    projects_root: str | None = None
     runner_url: str | None = None
     runner_token: SecretStr | None = None
     code_max_fix_iterations: int = Field(default=5, ge=1, le=10)

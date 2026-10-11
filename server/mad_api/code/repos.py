@@ -31,6 +31,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import re
 import shutil
 from dataclasses import dataclass
@@ -58,6 +59,10 @@ class GitError(Exception):
 class Command(BaseModel):
     argv: list[str] = Field(min_length=1)
     timeout_s: int = Field(default=600, ge=5, le=3_600, alias="timeoutS")
+    # Address space limit (RLIMIT_AS) for this command instead of the runner's. Node needs far
+    # more than it uses (WebAssembly reserves ~10 GB per instance); mad-runner's `mem_limit`
+    # still caps the memory actually used.
+    memory_mb: int | None = Field(default=None, ge=256, le=131_072, alias="memoryMb")
     # Optional JUnit XML report written by the command, relative to the worktree.
     junit: str | None = None
 
@@ -103,6 +108,12 @@ class RepoConfig(BaseModel):
 
     def allowed_for(self, department_id: str) -> bool:
         return "*" in self.departments or department_id in self.departments
+
+    def local_path(self) -> str | None:
+        """The repository's path when it is a local folder (`/repos/x`, `file:///repos/x`, or a
+        Windows path when MAD runs without Docker), else None."""
+        path = self.url.removeprefix("file://")
+        return path.rstrip("/\\") if path.startswith("/") or os.path.isabs(path) else None
 
     def git_env(self) -> dict[str, str]:
         env = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS": ""}
@@ -178,13 +189,30 @@ class Git:
     def branch(goal_id: str, task_id: str) -> str:
         return f"mad/{goal_id}/{task_id}"
 
+    @staticmethod
+    def _trust(home: Path, path: str) -> None:
+        """A folder mounted from the host shows another owner (Docker Desktop: root) and git
+        refuses it as "dubious ownership". Git only takes `safe.directory` from the global config
+        for a local clone (not from `-c` nor GIT_CONFIG_*, checked with git 2.47), so the
+        repository's path, and only that, is listed in the HOME git gets from MAD."""
+        config = home / ".gitconfig"
+        home.mkdir(parents=True, exist_ok=True)
+        current = config.read_text(encoding="utf-8") if config.is_file() else ""
+        # Quoted and escaped: a Windows path's backslashes are escapes in git's config syntax.
+        quote = lambda p: '"' + p.replace("\\", "\\\\").replace('"', '\\"') + '"'  # noqa: E731
+        wanted = [f"\tdirectory = {quote(path)}", f"\tdirectory = {quote(path + '/.git')}"]
+        missing = [line for line in wanted if line not in current.splitlines()]
+        if missing:
+            config.write_text(current + "[safe]\n" + "\n".join(missing) + "\n", encoding="utf-8")
+
     async def _git(
         self, args: list[str], cwd: Path, repo: RepoConfig | None = None, timeout: float = 300
     ) -> CommandResult:
         env = repo.git_env() if repo else {"GIT_TERMINAL_PROMPT": "0"}
-        result = await run_command(
-            self.git, [*GIT_SAFE, *args], cwd, env, Limits(timeout_s=timeout), home=self.workdir / "home" / "git"
-        )
+        home = self.workdir / "home" / "git"
+        if repo is not None and (path := repo.local_path()):
+            self._trust(home, path)
+        result = await run_command(self.git, [*GIT_SAFE, *args], cwd, env, Limits(timeout_s=timeout), home=home)
         if not result.ok:
             raise GitError(f"git {args[0]} failed: {(result.stderr or result.stdout).strip()[-500:]}")
         return result
@@ -236,6 +264,17 @@ class Git:
             sha256=hashlib.sha256(full.encode()).hexdigest(),
             truncated=truncated,
         )
+
+    async def init(self, path: Path, repo: RepoConfig, message: str) -> str:
+        """A new repository on `repo.branch` with everything in `path` as its first commit."""
+        await self._git(["init", "-q", "-b", repo.branch], path, repo)
+        await self._git(["add", "-A"], path, repo)
+        await self._git(
+            ["-c", "user.name=MAD", "-c", "user.email=mad@localhost", "commit", "-q", "--no-verify", "-m", message],
+            path,
+            repo,
+        )
+        return (await self._git(["rev-parse", "HEAD"], path, repo)).stdout.strip()
 
     async def commit(self, path: Path, message: str) -> str:
         await self._git(["add", "-A"], path)

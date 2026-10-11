@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -52,7 +53,7 @@ async def execute(
     lim = Limits(
         timeout_s=min(cmd.timeout_s, limits.timeout_s),
         cpu_s=limits.cpu_s,
-        memory_mb=limits.memory_mb,
+        memory_mb=cmd.memory_mb or limits.memory_mb,
         file_mb=limits.file_mb,
         processes=limits.processes,
         output_chars=limits.output_chars,
@@ -75,13 +76,19 @@ class Runner(Protocol):
 
 
 class LocalRunner:
-    def __init__(self, config: ReposConfig, workdir: Path, limits: Limits):
+    """`config_fn`: read on every run (the projects MAD creates are registered while it runs)."""
+
+    def __init__(
+        self, config: ReposConfig, workdir: Path, limits: Limits, config_fn: Callable[[], ReposConfig] | None = None
+    ):
         self.config = config
         self.workdir = workdir
         self.limits = limits
+        self.config_fn = config_fn
 
     async def run(self, repo: str, command: str, relative: str) -> RunOutput:
-        return await execute(self.config, self.workdir, repo, command, relative, self.limits)
+        config = self.config_fn() if self.config_fn else self.config
+        return await execute(config, self.workdir, repo, command, relative, self.limits)
 
 
 class HttpRunner:

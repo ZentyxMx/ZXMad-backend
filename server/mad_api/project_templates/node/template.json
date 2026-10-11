@@ -1,0 +1,13 @@
+{
+  "name": "Mi arquitectura",
+  "description": "Tú planteas la arquitectura; MAD parte de una base TypeScript con Vitest y la sigue.",
+  "stack": ["TypeScript", "Node", "Vitest"],
+  "custom": true,
+  "architecture": "# Arquitectura\n\n{{architecture}}\n\n## Base\n\nProyecto TypeScript (Node, módulos ES) con Vitest. El agente sigue la arquitectura de arriba; las pruebas van al lado del código (`*.test.ts`).\n\n## Comandos\n\n- `npm run check`: `tsc --noEmit`.\n- `npm test`: Vitest.\n",
+  "commands": {
+    "check": { "timeoutS": 600 },
+    "test": { "timeoutS": 900 }
+  },
+  "testCommand": "test",
+  "verify": ["check", "test"]
+}

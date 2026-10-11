@@ -1,0 +1,49 @@
+# The code agent on this PC (owner's decision, 2026-10-08): the organization's own model on the
+# local GPU through Ollama, instead of the GPU server's vLLM pool. Used on top of cloud mode by
+# `.\mad.ps1 up -PcCode`; nothing here applies otherwise.
+#
+# - ollama: serves qwen3:8b on the GPU (pulled once by mad.ps1, needs egress for that).
+# - mad-runner: runs the repositories' named commands with no network. This image adds Node 22
+#   and MADI's Linux dependencies (installed at build time), since the runner cannot install
+#   anything.
+# - mad-api: sees the MADI repository at /repos/madi. MAD clones it, works on its own branch
+#   `mad/<goal>/<task>` and only writes back to it after the critical `push` approval (never to
+#   its main branch).
+# - New projects (MADI: MAD tab, "Nuevo proyecto") go to MAD_PROJECTS_PATH (default ../proyectos,
+#   next to this repo): one git repository each, registered for the code agent of its department.
+
+services:
+  ollama:
+    profiles: [pccode]
+    environment:
+      OLLAMA_CONTEXT_LENGTH: ${MAD_PC_CODE_CONTEXT:-16384}
+      OLLAMA_KEEP_ALIVE: 30m
+      # The 8B model and a 16K context in an 8 GB laptop GPU: flash attention and an 8-bit KV cache.
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+      # One download stream: parallel ones broke on this network (tls: bad record MAC, 2026-10-08).
+      OLLAMA_MAX_TRANSFER_STREAMS: "1"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  mad-runner:
+    profiles: [pccode]
+    build:
+      context: ./server
+      dockerfile: Dockerfile.runner-node
+      additional_contexts:
+        madi: ${MADI_REPO_PATH:-../madi}
+
+  mad-api:
+    environment:
+      MAD_CODE_ENABLED: "true"
+      # New projects from MAD's architecture templates (POST /v1/projects), in this folder of the PC.
+      MAD_PROJECTS_ROOT: /projects
+    volumes:
+      - ${MADI_REPO_PATH:-../madi}:/repos/madi
+      - ${MAD_PROJECTS_PATH:-../proyectos}:/projects

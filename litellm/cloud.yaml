@@ -18,7 +18,7 @@ model_list:
       allowed_openai_params: ["stream_options"]
   - model_name: mad-guard
     litellm_params:
-      model: nvidia_nim/nvidia/llama-3.1-nemotron-safety-guard-8b-v3
+      model: nvidia_nim/nvidia/nemotron-3.5-content-safety
       api_key: os.environ/NVIDIA_API_KEY
   - model_name: mad-vision
     litellm_params:
@@ -29,6 +29,14 @@ model_list:
     litellm_params:
       model: nvidia_nim/nvidia/nemotron-3-embed-1b
       api_key: os.environ/NVIDIA_API_KEY
+  # The code agent on this PC (`.\mad.ps1 up -PcCode`, owner's decision 2026-10-08): the
+  # organization's own model on the local GPU, never NVIDIA's. Without -PcCode Ollama is not
+  # running, this alias does not answer and the code agent stays off.
+  - model_name: mad-code
+    litellm_params:
+      model: ollama_chat/qwen3:8b
+      api_base: http://ollama:11434
+      keep_alive: 30m
 
 litellm_settings:
   num_retries: 2

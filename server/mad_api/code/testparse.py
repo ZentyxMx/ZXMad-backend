@@ -11,6 +11,8 @@ from xml.etree import ElementTree
 from .exec import CommandResult
 
 MAX_FAILURES = 10
+# Colors and cursor moves some runners print even without a terminal (vitest).
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 @dataclass
@@ -98,7 +100,9 @@ def parse_cargo(text: str) -> TestReport | None:
 
 
 def parse_jest(text: str) -> TestReport | None:
-    m = re.search(r"^\s*Tests?:\s+(.+)$", text, re.MULTILINE)
+    # jest: "Tests:       1 failed, 9 passed, 10 total"; vitest: "      Tests  2 failed | 392 passed (394)"
+    # (not "Test Files  57 passed", which counts files).
+    m = re.search(r"^\s*Tests?(?::|\s{2,})\s*(\d.*)$", text, re.MULTILINE)
     if not m:
         return None
     line = m.group(1)
@@ -166,7 +170,7 @@ def parse_junit(xml: str) -> TestReport | None:
 
 def parse(result: CommandResult, junit_xml: str | None = None) -> TestReport:
     """The report of one test run. The exit code wins over any parsed summary."""
-    text = result.stdout + "\n" + result.stderr
+    text = _ANSI.sub("", result.stdout + "\n" + result.stderr)
     report = (parse_junit(junit_xml) if junit_xml else None) or next(
         (r for r in (p(text) for p in (parse_pytest, parse_cargo, parse_jest, parse_go)) if r is not None), None
     )

@@ -8,6 +8,7 @@ from typing import Any
 
 from .claude import Delegate
 from .exec import Limits
+from .projects import ProjectStore, merged
 from .repos import Git, RepoConfig, ReposConfig
 from .runner_client import HttpRunner, LocalRunner, Runner
 
@@ -19,6 +20,12 @@ class CodeService:
     runner: Runner
     max_file_bytes: int = 1_000_000
     delegate: Delegate | None = None
+    # New projects from MAD's templates (MAD_PROJECTS_ROOT), registered next to the operator's.
+    projects: ProjectStore | None = None
+
+    def all(self) -> ReposConfig:
+        """The operator's repositories plus the projects MAD created."""
+        return merged(self.repos, self.projects.registry if self.projects else None)
 
     @classmethod
     def build(
@@ -30,22 +37,28 @@ class CodeService:
         limits: Limits,
         max_file_bytes: int,
         delegate: Delegate | None = None,
+        projects_root: Path | None = None,
     ) -> CodeService:
+        git = Git(workdir)
+        projects = ProjectStore(projects_root, workdir / "projects.json", git) if projects_root else None
+        registry = projects.registry if projects else None
         runner: Runner = (
-            HttpRunner(runner_url, runner_token or "") if runner_url else LocalRunner(repos, workdir, limits)
+            HttpRunner(runner_url, runner_token or "")
+            if runner_url
+            else LocalRunner(repos, workdir, limits, config_fn=lambda: merged(repos, registry))
         )
-        return cls(repos, Git(workdir), runner, max_file_bytes, delegate)
+        return cls(repos, git, runner, max_file_bytes, delegate, projects)
 
     def can_delegate(self, department_id: str, repo: str | None = None) -> bool:
         if self.delegate is None:
             return False
-        repos = self.repos.for_department(department_id)
+        repos = self.all().for_department(department_id)
         if repo is not None:
             return repo in repos and repos[repo].claude_code
         return any(r.claude_code for r in repos.values())
 
     def repo(self, name: str, department_id: str) -> RepoConfig | None:
-        cfg = self.repos.repos.get(name)
+        cfg = self.all().repos.get(name)
         return cfg if cfg is not None and cfg.allowed_for(department_id) else None
 
     def listing(self, department_id: str) -> list[dict[str, Any]]:
@@ -59,5 +72,5 @@ class CodeService:
                 "push": r.push,
                 "claudeCode": r.claude_code and self.delegate is not None,
             }
-            for name, r in sorted(self.repos.for_department(department_id).items())
+            for name, r in sorted(self.all().for_department(department_id).items())
         ]

@@ -133,7 +133,7 @@ async def test_mcp_over_http_with_scopes(server):
             session, "mad.artifacts", {"goal_id": plan["goalId"], "artifact_id": arts["artifacts"][-1]["id"]}
         )
         assert "[S1]" in text["text"]
-        assert (await call(session, "mad.pending", {})) == {"approvals": [], "questions": []}
+        assert (await call(session, "mad.pending", {})) == {"approvals": [], "questions": [], "clientCalls": []}
         bad = await call(session, "mad.approve", {"approval_id": "ap-x", "allow": True, "action_hash": "short"})
         assert bad["ok"] is False and "actionHash is required" in bad["error"]
         research = await call(session, "mad.research", {"question": "¿Cómo aprueba permisos MADI?", "wait_s": 30})

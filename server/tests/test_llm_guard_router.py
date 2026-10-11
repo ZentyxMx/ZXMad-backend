@@ -96,6 +96,20 @@ def test_guard_parsing():
     assert parse("no sé", "User Safety").reason == "unparsable"
 
 
+def test_guard_parsing_of_content_safety_lines():
+    """Nemotron 3.5 Content Safety (cloud guard since 2026-10-08) answers in lines, not JSON."""
+    assert parse("User Safety: safe", "User Safety").safe
+    assert not parse("User Safety: unsafe", "User Safety").safe
+    assert parse("User Safety: unsafe\nResponse Safety: safe", "Response Safety").safe  # a safe refusal
+    v = parse("User Safety: unsafe\nResponse Safety: unsafe\nSafety Categories: Violence", "Response Safety")
+    assert not v.safe and v.categories == ["Violence"]
+    # Still fail-closed: a missing field or anything that is not a verdict blocks.
+    assert parse("User Safety: safe", "Response Safety").reason == "unparsable"
+    assert parse("User Safety: safe\nOk, I checked it", "User Safety").reason == "unparsable"
+    assert parse("User Safety: maybe", "User Safety").reason == "unparsable"
+    assert parse("", "User Safety").reason == "unparsable"
+
+
 async def test_guard_fails_closed_and_checks_once_per_chunk():
     calls = []
 

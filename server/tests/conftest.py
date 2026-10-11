@@ -41,6 +41,8 @@ class Pool:
     calls: list[dict] = field(default_factory=list)
     # Verifier answers to use in order (then the default "supported" one).
     verdicts: list[str] = field(default_factory=list)
+    # General chat (chat_mode.py): replies in order, each {"content": …} or {"tool_calls": […]}.
+    chat_script: list[dict] = field(default_factory=list)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.method == "GET":
@@ -68,6 +70,11 @@ class Pool:
             return self._chat(
                 '{"claims":[{"claim":"MADI aprueba permisos","status":"supported","sources":["S1"]}],"summary":"Respaldado."}'
             )
+        if "capable general assistant" in system:
+            reply = self.chat_script.pop(0) if self.chat_script else {"content": "Hola, ¿en qué te ayudo?"}
+            if body.get("stream"):
+                return self._stream(reply.get("content", ""), reply.get("tool_calls"))
+            return self._chat(reply.get("content", ""), reply.get("tool_calls"))
         if "orchestrator of a multi-agent RAG" in system:
             answer = "MADI aprueba permisos con Permitir o Denegar [S1]."
             if "FLAG_ANSWER" in text:
@@ -78,21 +85,31 @@ class Pool:
         return self._chat("?")
 
     @staticmethod
-    def _chat(content: str) -> httpx.Response:
+    def _chat(content: str, tool_calls: list | None = None) -> httpx.Response:
+        message: dict = {"content": content}
+        if tool_calls:
+            message["tool_calls"] = tool_calls
         return httpx.Response(
             200,
             json={
                 "model": "x",
-                "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+                "choices": [{"message": message, "finish_reason": "tool_calls" if tool_calls else "stop"}],
                 "usage": {"prompt_tokens": 100, "completion_tokens": 20},
             },
         )
 
     @staticmethod
-    def _stream(content: str) -> httpx.Response:
+    def _stream(content: str, tool_calls: list | None = None) -> httpx.Response:
         pieces = [content[i : i + 10] for i in range(0, len(content), 10)]
-        lines = [{"choices": [{"delta": {"content": p}}]} for p in pieces]
-        lines.append({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+        lines: list[dict] = [{"choices": [{"delta": {"content": p}}]} for p in pieces]
+        for i, call in enumerate(tool_calls or []):
+            # As OpenAI streams them: the name first, the arguments in two fragments.
+            args = call["function"]["arguments"]
+            head = {"index": i, "id": call["id"], "type": "function", "function": {"name": call["function"]["name"]}}
+            lines.append({"choices": [{"delta": {"tool_calls": [head]}}]})
+            for frag in (args[: len(args) // 2], args[len(args) // 2 :]):
+                lines.append({"choices": [{"delta": {"tool_calls": [{"index": i, "function": {"arguments": frag}}]}}]})
+        lines.append({"choices": [{"delta": {}, "finish_reason": "tool_calls" if tool_calls else "stop"}]})
         lines.append({"choices": [], "usage": {"prompt_tokens": 200, "completion_tokens": 40}})
         body = "".join(f"data: {json.dumps(x)}\n\n" for x in lines) + "data: [DONE]\n\n"
         return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})

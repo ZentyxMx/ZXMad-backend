@@ -1,0 +1,12 @@
+{
+  "name": "SvelteKit",
+  "description": "Web con frontend y API en el mismo proyecto: SvelteKit 2, Svelte 5 y TypeScript, servidor Node.",
+  "stack": ["SvelteKit 2", "Svelte 5", "TypeScript", "Vite", "Vitest"],
+  "architecture": "# Arquitectura: SvelteKit\n\nWeb con frontend y API en el mismo proyecto (SvelteKit 2, Svelte 5 con runes, TypeScript estricto, `adapter-node`).\n\n## Capas\n\n- `src/routes/`: páginas (`+page.svelte`) y su carga (`+page.server.ts`); API en `+server.ts`. Solo reciben, validan y delegan.\n- `src/lib/server/`: lógica de negocio y acceso a datos. Solo se importa desde el servidor.\n- `src/lib/components/`: componentes de interfaz reutilizables, sin lógica de negocio.\n- `src/lib/`: tipos y utilidades compartidas, puras y probadas.\n\n## Reglas\n\n- Validar toda entrada en el borde (`+server.ts`, acciones de formulario).\n- La lógica vive en `src/lib/server/` y se prueba con Vitest (`*.test.ts` al lado del código).\n- Sin secretos en el código: variables de entorno con `$env/static/private`.\n- Sin dependencias nuevas sin necesidad: el proyecto ya trae lo necesario.\n\n## Comandos\n\n- `npm run check`: `svelte-kit sync` + `svelte-check`.\n- `npm test`: Vitest.\n- `npm run dev` / `npm run build`.\n",
+  "commands": {
+    "check": { "timeoutS": 600 },
+    "test": { "timeoutS": 900 }
+  },
+  "testCommand": "test",
+  "verify": ["check", "test"]
+}

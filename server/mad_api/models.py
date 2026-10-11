@@ -179,6 +179,11 @@ class Goal(Camel):
     repo: str | None = None
     # Phase 11.7: the goal this one continues, and the answer style from the preferences.
     follow_up: str | None = None
+    # "documents": plan of agents over the knowledge base, cited and checked (the default).
+    # "chat": a general conversation with tools, PC actions through MADI (chat_mode.py).
+    mode: Literal["documents", "chat"] = "documents"
+    # Chat: tools MADI offers and runs (integrations int_*, MCP mcp_*; see chat_mode.ClientTool).
+    client_tools: list[dict[str, Any]] = Field(default_factory=list)
     style: str | None = None
     # Where the goal came from (api, mcp, a2a) and the A2A context it belongs to.
     origin: str = "api"

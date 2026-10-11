@@ -31,6 +31,8 @@ from .agents import AgentRunner, CrewAIRunner
 from .brain import Brain, GoalError
 from .code.claude import HttpClaude, LocalClaude
 from .code.exec import Limits
+from .code.projects import ProjectError, architectures
+from .code.repos import GitError
 from .code.repos import load as load_repos
 from .code.service import CodeService
 from .config import Settings, get_settings
@@ -72,6 +74,14 @@ class Services:
     memory: Memory | None = None
 
 
+class ClientToolIn(Camel):
+    name: str = Field(min_length=3, max_length=64)
+    description: str = Field(default="", max_length=1_000)
+    parameters: dict[str, Any] = Field(default_factory=lambda: {"type": "object", "properties": {}})
+    access: Literal["read", "write"] = "write"
+    critical: bool = False
+
+
 class SubmitIn(Camel):
     text: str
     attachments: list[Attachment] = Field(default_factory=list, max_length=5)
@@ -82,6 +92,18 @@ class SubmitIn(Camel):
     follow_up: str | None = Field(default=None, max_length=64)
     # One of the operator's repositories (GET /v1/repos) for code tasks.
     repo: str | None = Field(default=None, max_length=40)
+    # "documents" (plan of agents over the knowledge base) or "chat" (general, with PC actions).
+    mode: Literal["documents", "chat"] = "documents"
+    # Chat: the employee's integrations and MCP tools MADI can run for it (chat_mode.ClientTool).
+    client_tools: list[ClientToolIn] = Field(default_factory=list, max_length=80)
+
+
+class ClientResultIn(Camel):
+    """What MADI did with a PC action: done (`ok`), failed, or denied by the employee."""
+
+    ok: bool = False
+    denied: bool = False
+    output: str = Field(default="", max_length=60_000)
 
 
 class ReplyIn(Camel):
@@ -92,6 +114,15 @@ class ApproveIn(Camel):
     allow: bool
     # Optional: the hash shown on the card. When sent, the decision only applies to that action.
     action_hash: str | None = Field(default=None, max_length=64)
+
+
+class ProjectIn(Camel):
+    """A new project from one of MAD's architecture templates (code/projects.py)."""
+
+    name: str = Field(min_length=2, max_length=40)
+    architecture: str = Field(min_length=1, max_length=40)
+    # The employee's own architecture (template ), or notes for a ready-made one.
+    custom_architecture: str | None = Field(default=None, max_length=8_000)
 
 
 class DocumentIn(Camel):
@@ -176,7 +207,7 @@ def build_services(
             api_key=settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None,
         )
     kb = KnowledgeBase(client, settings.qdrant_collection, embed=embed)
-    guard = SafetyGuard(llm, settings.guard, settings.guard_required)
+    guard = SafetyGuard(llm, settings.guard, settings.guard_required, timeout_s=settings.guard_timeout_s)
     events = bus or build_bus(
         settings.nats_url,
         settings.nats_token.get_secret_value() if settings.nats_token else None,
@@ -188,7 +219,8 @@ def build_services(
         mcp = McpManager(mcp_config, Path(settings.mcp_workdir)) if mcp_config.servers else None
     if code is None:
         repos = load_repos(settings.code_repos)
-        if repos.repos:
+        # MAD_PROJECTS_ROOT: new projects from the templates count as repositories too.
+        if repos.repos or settings.projects_root:
             code = CodeService.build(
                 repos,
                 Path(settings.code_workdir),
@@ -213,6 +245,7 @@ def build_services(
                     if settings.claude_executable
                     else None
                 ),
+                projects_root=Path(settings.projects_root) if settings.projects_root else None,
             )
     memory = Memory(client, store, settings.memory_collection, embed=embed) if settings.memory_enabled else None
     if remote is None:
@@ -499,6 +532,52 @@ def create_app(services: Services | None = None) -> FastAPI:
         code = svc().code
         return code.listing(emp.department_id) if code is not None else []
 
+    @app.get("/v1/architectures")
+    async def list_architectures(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        """Templates for new projects; empty when MAD_PROJECTS_ROOT is not set."""
+        code = svc().code
+        return [a.public() for a in architectures()] if code is not None and code.projects is not None else []
+
+    @app.post("/v1/projects")
+    async def create_project(body: ProjectIn, emp: Employee = Depends(employee)) -> dict[str, Any]:
+        """Creates the project (folder, template, ARCHITECTURE.md, git on main) and registers it as a
+        repository of the employee's department for code goals."""
+        s = svc()
+        code = s.code
+        if code is None or code.projects is None:
+            raise HTTPException(409, "new projects are not enabled on this MAD (MAD_PROJECTS_ROOT)")
+        custom = (body.custom_architecture or "").strip()
+        if custom:
+            # It becomes ARCHITECTURE.md, which the code agent reads: checked like any input (rule 1).
+            verdict = await s.guard.check_input(f"Architecture of project {body.name}:\n{custom}")
+            metrics.GUARD.labels("input", "safe" if verdict.safe else verdict.reason).inc()
+            if not verdict.safe:
+                raise HTTPException(
+                    422,
+                    "the Safety Guard could not give a verdict"
+                    if verdict.reason != "unsafe"
+                    else f"blocked by the Safety Guard ({', '.join(verdict.categories) or 'unsafe content'})",
+                )
+        try:
+            cfg, arch = await code.projects.create(
+                body.name, body.architecture, emp.department_id, set(code.repos.repos), custom or None
+            )
+        except ProjectError as e:
+            raise HTTPException(422, str(e)) from e
+        except GitError as e:
+            log.warning("project %s: %s", body.name, e)
+            raise HTTPException(500, "could not create the project's git repository") from e
+        s.store.audit(
+            f"emp-{emp.id}",
+            emp.id,
+            "project",
+            None,
+            f"created {body.name} ({arch.id})",
+            actor=emp.id,
+            department_id=emp.department_id,
+        )
+        return {"repo": body.name, "branch": cfg.branch, "architecture": arch.id, "commands": sorted(cfg.commands)}
+
     @app.get("/v1/remote-agents")
     async def remote_agents(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
         """External A2A agents the department may use through the `remote` agent."""
@@ -537,6 +616,8 @@ def create_app(services: Services | None = None) -> FastAPI:
                 idempotency_key or None,
                 body.repo,
                 follow_up=body.follow_up,
+                mode=body.mode,
+                client_tools=[t.model_dump() for t in body.client_tools],
             )
         except GoalError as e:
             raise HTTPException(422, str(e)) from e
@@ -632,6 +713,12 @@ def create_app(services: Services | None = None) -> FastAPI:
     @app.post("/v1/questions/{qid}/reply")
     async def reply(qid: str, body: ReplyIn, emp: Employee = Depends(employee)) -> dict[str, bool]:
         return {"ok": svc().brain.answer(emp, qid, body.text.strip())}
+
+    @app.post("/v1/client-calls/{cid}/result")
+    async def client_result(cid: str, body: ClientResultIn, emp: Employee = Depends(employee)) -> dict[str, bool]:
+        """MADI ran (or the employee denied) a PC action of the general chat. Once, by its owner."""
+        result = json.dumps({"ok": body.ok and not body.denied, "denied": body.denied, "output": body.output})
+        return {"ok": svc().brain.answer(emp, cid, result, kinds=("client",))}
 
     @app.post("/v1/approvals/{aid}")
     async def approve(aid: str, body: ApproveIn, emp: Employee = Depends(employee)) -> dict[str, bool]:

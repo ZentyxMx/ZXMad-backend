@@ -108,6 +108,18 @@ def test_parsers_and_exit_code_wins():
     assert (cargo.framework, cargo.failed, cargo.failures) == ("cargo", 1, ["a::b"])
     jest = testparse.parse(result("Tests:       1 failed, 9 passed, 10 total", 1))
     assert (jest.framework, jest.failed, jest.total) == ("jest", 1, 10)
+    vitest = testparse.parse(
+        result(
+            " \x1b[31mFAIL\x1b[39m  src/a.test.ts > suma > da 4\n"
+            "\x1b[2m Test Files \x1b[22m \x1b[1m\x1b[31m1 failed\x1b[39m\x1b[22m\x1b[2m | \x1b[22m56 passed (57)\n"
+            "\x1b[2m      Tests \x1b[22m \x1b[1m\x1b[31m2 failed\x1b[39m\x1b[22m\x1b[2m | \x1b[22m392 passed (394)\n",
+            1,
+        )
+    )
+    assert (vitest.failed, vitest.total, vitest.passed) == (2, 394, False)
+    assert vitest.failures == ["src/a.test.ts > suma > da 4"]
+    ok = testparse.parse(result("      Tests  394 passed (394)"))
+    assert (ok.passed, ok.total, ok.summary) == (True, 394, "394 passed (394)")
     go = testparse.parse(result("--- FAIL: TestAdd (0.00s)\nFAIL\tpkg/calc\t0.01s", 1))
     assert go.framework == "go" and go.failures == ["TestAdd"]
     junit = testparse.parse(
@@ -142,6 +154,21 @@ def test_repository_config_is_strict():
         assert env.git_env()["GIT_CONFIG_VALUE_0"] == "Authorization: Bearer tok"
     finally:
         del os.environ["MAD_TEST_GIT_TOKEN"]
+
+
+def test_a_mounted_repository_is_trusted_only_at_its_path(tmp_path):
+    """A host folder mounted into Docker shows another owner; git trusts only that path, from
+    the HOME MAD gives it (git ignores `safe.directory` from -c for a local clone)."""
+    assert RepoConfig.model_validate({"url": "/repos/madi"}).local_path() == "/repos/madi"
+    assert RepoConfig.model_validate({"url": "file:///repos/madi/"}).local_path() == "/repos/madi"
+    assert RepoConfig.model_validate({"url": "https://git.example/r.git"}).local_path() is None
+    Git._trust(tmp_path, "/repos/madi")
+    Git._trust(tmp_path, "/repos/madi")  # once
+    lines = (tmp_path / ".gitconfig").read_text().splitlines()
+    assert lines == ["[safe]", '\tdirectory = "/repos/madi"', '\tdirectory = "/repos/madi/.git"']
+    # A Windows path (MAD without Docker): escaped, or git rejects the whole file.
+    Git._trust(tmp_path, "C:\\proyectos\\tienda")
+    assert '\tdirectory = "C:\\\\proyectos\\\\tienda"' in (tmp_path / ".gitconfig").read_text().splitlines()
 
 
 # ---- git and worktrees ------------------------------------------------------------------------
@@ -201,6 +228,36 @@ async def test_runner_only_runs_named_commands_in_task_worktrees(origin, tmp_pat
     for bad in ("tasks/../mirrors", "mirrors/calc.git/x", "tasks/g-1/../../x"):
         with pytest.raises(RunnerError):
             resolve_task_path(work, bad)
+
+
+async def test_a_command_may_have_its_own_address_space_limit(origin, tmp_path, monkeypatch):
+    """Node (WebAssembly) needs a far larger address space than it uses: `memoryMb` per command."""
+    from mad_api.code import runner_client
+
+    seen: dict[str, int] = {}
+
+    async def fake_run(executable, args, cwd, env, limits, home):
+        seen[args[-1]] = limits.memory_mb
+        return CommandResult(0, "", "", 0.1)
+
+    monkeypatch.setattr(runner_client, "run_command", fake_run)
+    work = tmp_path / "work"
+    cfg = RepoConfig.model_validate(
+        {
+            "url": str(origin),
+            "commands": {
+                "node": {"argv": ["node", "run.mjs", "node"], "memoryMb": 32_768},
+                "py": {"argv": ["python", "-c", "py"]},
+            },
+        }
+    )
+    await Git(work).worktree("calc", cfg, "g-1", "c1")
+    runner = LocalRunner(ReposConfig(repos={"calc": cfg}), work, Limits(timeout_s=120, memory_mb=4_096))
+    await runner.run("calc", "node", "tasks/g-1/c1")
+    await runner.run("calc", "py", "tasks/g-1/c1")
+    assert seen == {"node": 32_768, "py": 4_096}
+    with pytest.raises(ValueError):
+        RepoConfig.model_validate({"url": "/r", "commands": {"x": {"argv": ["node"], "memoryMb": 10}}})
 
 
 def test_runner_service_requires_its_token(origin, tmp_path, monkeypatch):

@@ -1,3 +1,17 @@
 {
-  "repos": {}
+  "repos": {
+    "madi": {
+      "url": "/repos/madi",
+      "branch": "main",
+      "departments": ["*"],
+      "push": true,
+      "claudeCode": false,
+      "commands": {
+        "test": { "argv": ["node", "/opt/toolchains/run.mjs", "madi", "test"], "timeoutS": 900, "memoryMb": 65536 },
+        "check": { "argv": ["node", "/opt/toolchains/run.mjs", "madi", "check"], "timeoutS": 600, "memoryMb": 65536 }
+      },
+      "testCommand": "test",
+      "verify": ["check", "test"]
+    }
+  }
 }

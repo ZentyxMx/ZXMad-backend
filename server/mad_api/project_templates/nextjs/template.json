@@ -1,0 +1,12 @@
+{
+  "name": "Next.js",
+  "description": "Web con React: Next.js 15 (App Router), React 19 y TypeScript; API en route handlers.",
+  "stack": ["Next.js 15", "React 19", "TypeScript", "Vitest"],
+  "architecture": "# Arquitectura: Next.js\n\nWeb con frontend y API en el mismo proyecto (Next.js 15 con App Router, React 19, TypeScript estricto).\n\n## Capas\n\n- `app/`: rutas. `page.tsx` y `layout.tsx` (Server Components por defecto; `'use client'` solo donde haga falta interacción). API en `app/api/**/route.ts`: reciben, validan y delegan.\n- `lib/`: lógica de negocio y acceso a datos, en TypeScript puro y probado.\n- `components/`: componentes de interfaz reutilizables, sin lógica de negocio.\n\n## Reglas\n\n- Validar toda entrada en los route handlers y server actions.\n- La lógica vive en `lib/` y se prueba con Vitest (`*.test.ts` al lado del código).\n- Sin secretos en el cliente: solo variables `NEXT_PUBLIC_*` llegan al navegador.\n- Sin dependencias nuevas sin necesidad: el proyecto ya trae lo necesario.\n\n## Comandos\n\n- `npm run check`: `tsc --noEmit`.\n- `npm test`: Vitest.\n- `npm run dev` / `npm run build`.\n",
+  "commands": {
+    "check": { "timeoutS": 600 },
+    "test": { "timeoutS": 900 }
+  },
+  "testCommand": "test",
+  "verify": ["check", "test"]
+}

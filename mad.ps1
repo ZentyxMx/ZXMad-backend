@@ -4,6 +4,7 @@
 #   .\mad.ps1 up -Gpu                  # GPU server: local vLLM pool (fill the model repos in .env)
 #   .\mad.ps1 up -Ollama -Observability  # optional profiles: Ollama, Prometheus (127.0.0.1:9090)
 #   .\mad.ps1 up -Gpu -Claude          # + mad-claude: code delegation to Claude Code (asks for the Anthropic key)
+#   .\mad.ps1 up -PcCode               # cloud mode + the code agent on this PC's GPU (Ollama, MADI repo)
 #   .\mad.ps1 employee "Tu nombre" [-Department General] [-Admin]   # prints the token once
 #   .\mad.ps1 admin list-employees | rotate-token <id> | revoke <id> | set-role <id> admin | verify-audit <goal>
 #   .\mad.ps1 status | logs | down
@@ -19,7 +20,8 @@ param(
     [switch]$Gpu,
     [switch]$Ollama,
     [switch]$Observability,
-    [switch]$Claude
+    [switch]$Claude,
+    [switch]$PcCode
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -64,6 +66,7 @@ function Compose {
     param([string[]]$ComposeArgs)
     $files = @("-f", "docker-compose.yml")
     if ($Gpu) { $files += @("--profile", "gpu") } else { $files += @("-f", "docker-compose.cloud.yml") }
+    if ($PcCode -and -not $Gpu) { $files += @("-f", "docker-compose.pc-code.yml", "--profile", "pccode") }
     if ($Ollama) { $files += @("--profile", "ollama") }
     if ($Observability) { $files += @("--profile", "observability") }
     if ($Claude) { $files += @("--profile", "claude") }
@@ -118,6 +121,10 @@ switch ($Command) {
         $metrics = Get-Content ".env" | Where-Object { $_ -like "MAD_METRICS_TOKEN=*" } | Select-Object -First 1
         if ($metrics) { $env:MAD_METRICS_TOKEN = $metrics.Substring("MAD_METRICS_TOKEN=".Length) }
         Compose @("up", "-d", "--build")
+        if ($PcCode -and -not $Gpu) {
+            # The code model of litellm/cloud.yaml (mad-code), once: about 5.2 GB, kept in ollama-data.
+            Compose @("exec", "-T", "ollama", "ollama", "pull", "qwen3:8b")
+        }
         Wait-Healthy
     }
     "down" { Compose @("down") }

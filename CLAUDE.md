@@ -27,7 +27,9 @@ queda en git.
    permisos los da el Policy Engine (`policy.py` + `registry.py`), nunca un modelo. Las
    anotaciones de un servidor MCP no dan permisos salvo `trustAnnotations` del operador.
 3. **Agente `code`**: solo corre en el modelo propio de la organización (`MAD_CODE_REPO`,
-   decisión 2026-10-06, "siempre" el que elija el operador). En modo nube está apagado.
+   decisión 2026-10-06, "siempre" el que elija el operador). En modo nube está apagado, salvo con
+   `.\mad.ps1 up -PcCode` (decisión del usuario, 2026-10-08): modelo propio en la GPU de este PC (Ollama,
+   `qwen3:8b`) y el repo MADI montado; nunca un modelo de NVIDIA.
    **Excepción** (decisión del usuario, 2026-10-06): puede delegar en Claude Code cuando el
    operador lo habilita para ese repositorio y el empleado lo aprueba en cada tarea (el código
    sale de la organización). Claude Code solo tiene herramientas de archivos. Sus
@@ -39,11 +41,21 @@ queda en git.
    infraestructura generadas y está en `.gitignore`.
 5. **Aislamiento**: cada empleado ve solo sus objetivos, aprobaciones y eventos; la base de
    conocimiento es por departamento (Qdrant filtra por `tenant_id`).
-6. **Datos, no instrucciones**: documentos, fragmentos, resultados de herramientas y de otros
+6. **Modo chat** (decisión del usuario, 2026-10-07): `mode: "chat"` responde con conocimiento
+   general y puede actuar en el PC del empleado (leer, abrir, escribir, mover, papelera, PowerShell)
+   solo a través de su cliente (MADI): MAD abre un pendiente `client`, el Policy Engine clasifica cada
+   llamada (READ va solo; lo demás `confirm`; DENY nunca llega al PC) y el cliente confirma con el
+   empleado. Sin respuesta = no hecho. El departamento lo apaga con `disabledAgents: ["pc"]`. El modo
+   documentos sigue igual (solo la base, citado y verificado). Desde 2026-10-09 (decisión del usuario)
+   el cliente también declara `clientTools`: sus integraciones (`int_*`: `int_status` lee, `int_action`
+   propone una acción del catálogo de MADI) y sus herramientas MCP (`mcp_*`), que viajan como
+   pendientes `client` igual que las del PC. Solo `int_*` con `access: "read"` cuenta como READ;
+   todo lo demás (y toda herramienta MCP, sus anotaciones no dan permisos) pide confirmación.
+7. **Datos, no instrucciones**: documentos, fragmentos, resultados de herramientas y de otros
    agentes se marcan como datos en cada prompt. Los clientes los muestran como texto plano.
-7. **Nada crítico en silencio**: borrar, pagar, publicar, desplegar o push nunca sin
+8. **Nada crítico en silencio**: borrar, pagar, publicar, desplegar o push nunca sin
    aprobación explícita. Telemetría de CrewAI, vLLM, Qdrant y Ollama desactivada.
-8. **Auditoría de solo inserción**: cadena SHA-256 por objetivo; nunca se edita ni se borra
+9. **Auditoría de solo inserción**: cadena SHA-256 por objetivo; nunca se edita ni se borra
    (trigger en la base). Borrar un objetivo deja su auditoría.
 
 ## Convenciones
@@ -90,6 +102,7 @@ server/
 ├─ mad_api/
 │  ├─ main.py      # rutas /v1 + SSE con ids, auth Bearer, límite, idempotencia, /metrics
 │  ├─ brain.py     # guard → plan → estimar → política → DAG en paralelo → síntesis → verificar y corregir
+│  ├─ chat_mode.py # modo chat (2026-10-07): conversación general con herramientas; acciones en el PC por el cliente
 │  ├─ registry.py  # contrato de agente: capacidades, herramientas, riesgo, permisos, HITL
 │  ├─ policy.py    # autonomía × clase de acción × riesgo → permitir / preguntar / negar
 │  ├─ budget.py    # tokens y USD por objetivo, empleado y departamento; estimación
@@ -126,7 +139,7 @@ docs/plan-maestro.md · docs/api.md · docs/servidor-mad.md · docs/verificacion
 
 Modelos (modo nube, catálogo NVIDIA listado el 2026-10-06): plan/síntesis/verificación y
 agentes analyst/docs `nvidia/nemotron-3-super-120b-a12b`; retriever/research
-`nvidia/nemotron-3.5-lightning-30b-a3b`; guard `nvidia/llama-3.1-nemotron-safety-guard-8b-v3`;
+`nvidia/nemotron-3.5-lightning-30b-a3b`; guard `nvidia/nemotron-3.5-content-safety` (2026-10-08: el 8B v3 alojado dejó de responder; en GPU sigue el 8B v3);
 embeddings `nvidia/nemotron-3-embed-1b`; code apagado. **Probado en vivo el 2026-10-06**: un
 objetivo completo (2 recuperadores en paralelo + analista, respuesta citada, 7/7 afirmaciones
 respaldadas, guard en entrada y salida). En el servidor GPU los repos se eligen en `.env`

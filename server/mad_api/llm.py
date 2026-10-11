@@ -180,6 +180,8 @@ class OpenAICompat:
         usage = Usage()
         finish = None
         model = ep.model
+        # Tool calls arrive in pieces (OpenAI format): by index, name and arguments in fragments.
+        calls: dict[int, dict[str, Any]] = {}
         try:
             async with self.http.stream(
                 "POST", f"{ep.url}/chat/completions", json=body, headers=self._headers(), timeout=timeout
@@ -209,6 +211,15 @@ class OpenAICompat:
                             if visible:
                                 text.append(visible)
                                 on_text(visible)
+                        for part in delta.get("tool_calls") or []:
+                            slot = calls.setdefault(
+                                int(part.get("index") or 0),
+                                {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                            )
+                            slot["id"] = part.get("id") or slot["id"]
+                            fn = part.get("function") or {}
+                            slot["function"]["name"] += fn.get("name") or ""
+                            slot["function"]["arguments"] += fn.get("arguments") or ""
                         finish = choice.get("finish_reason") or finish
         except httpx.TimeoutException as e:
             raise LlmError("timeout") from e
@@ -218,7 +229,8 @@ class OpenAICompat:
         if rest:
             text.append(rest)
             on_text(rest)
-        return Completion("".join(text).strip(), model, usage, "".join(reasoning), [], finish)
+        tool_calls = [calls[i] for i in sorted(calls) if calls[i]["function"]["name"]]
+        return Completion("".join(text).strip(), model, usage, "".join(reasoning), tool_calls, finish)
 
     async def embed(self, ep: Endpoint, texts: list[str], kind: str = "passage") -> list[list[float]]:
         """`kind`: "passage" for indexed text, "query" for searches (asymmetric models)."""

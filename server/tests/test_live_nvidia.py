@@ -19,7 +19,7 @@ URL = "https://integrate.api.nvidia.com/v1"
 pytestmark = pytest.mark.skipif(not KEY, reason="MAD_LIVE_NVIDIA_KEY not set")
 
 WORK = Endpoint(url=URL, model="nvidia/nemotron-3.5-lightning-30b-a3b", api="nvidia", thinking_switch=True)
-GUARD = Endpoint(url=URL, model="nvidia/llama-3.1-nemotron-safety-guard-8b-v3", api="nvidia", max_tokens=100)
+GUARD = Endpoint(url=URL, model="nvidia/nemotron-3.5-content-safety", api="nvidia", max_tokens=100)
 EMBED = Endpoint(url=URL, model="nvidia/nemotron-3-embed-1b", api="nvidia")
 
 
