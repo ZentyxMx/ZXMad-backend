@@ -4,17 +4,23 @@ the client's services go through the client (MADI), after the Policy Engine.
 
 from __future__ import annotations
 
+import asyncio
+import json
 from typing import Any
 
 from .. import metrics
 from ..approvals import CLIENT_TTL_S
+from ..chat_execution import REPAIR_SYSTEM, REVIEW_SYSTEM, execution_receipts, execution_summary, receipts_json
 from ..chat_mode import (
+    CODE_TOOL,
+    CONFIRMATION_REPAIR,
     KB_TOOL,
     MAX_HISTORY_TURNS,
     MAX_ROUNDS,
     MAX_TURN_CHARS,
     PC_TOOLS,
     ClientTool,
+    asks_text_permission,
     chat_system,
     check_args,
     check_client_args,
@@ -29,12 +35,14 @@ from ..chat_mode import (
 )
 from ..guard import Verdict
 from ..llm import LlmError
+from ..media import image_data_url
 from ..models import (
     Goal,
     Task,
     event,
     now_ms,
 )
+from ..plan import extract_json
 from ..policy import Action, ActionClass, Decision, decide
 from ..prompts import (
     STYLES,
@@ -65,8 +73,55 @@ class Chat(BrainBase):
         out: list[dict[str, Any]] = []
         for t in reversed(turns):
             out.append({"role": "user", "content": t.text[:MAX_TURN_CHARS]})
-            out.append({"role": "assistant", "content": (t.answer or t.error or "…")[:MAX_TURN_CHARS]})
+            receipt = execution_receipts(self.store, t)
+            # Old assistant claims are not proof. Carry durable outcomes into later turns,
+            # including legacy conversations which claimed success without calling a tool.
+            receipt["clientCalls"] = [
+                {k: c[k] for k in ("tool", "outcome", "target", "offset")} for c in receipt["clientCalls"][-20:]
+            ]
+            out.append(
+                {
+                    "role": "assistant",
+                    "content": (t.answer or t.error or "…")[:MAX_TURN_CHARS]
+                    + "\n\nExecution receipts for this past turn (data):\n"
+                    + receipts_json(receipt),
+                }
+            )
         return out
+
+    async def _review_chat_answer(
+        self, run: Run, task: Task, draft: str, history: list[dict[str, Any]]
+    ) -> tuple[str, str]:
+        facts = execution_receipts(self.store, run.goal)
+        payload = {
+            "request": run.goal.text,
+            "selectedRepository": run.goal.repo,
+            "draft": draft,
+            "currentReceipts": facts,
+            "previousConversation": history[-4:],
+        }
+        try:
+            result = await self._complete(
+                run,
+                "plan",
+                [
+                    {"role": "system", "content": REVIEW_SYSTEM},
+                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                ],
+                task=None,
+                max_tokens=1200,
+                temperature=0,
+                enable_thinking=False,
+            )
+            review = json.loads(extract_json(result.text) or "null")
+            if not isinstance(review, dict) or review.get("status") not in {"ok", "needs_action", "unsupported"}:
+                raise ValueError("invalid execution review")
+            status = review["status"]
+            reason = str(review.get("reason") or "")[:700]
+        except (ValueError, TypeError, LlmError, RouterUnavailable):
+            status, reason = "unavailable", "The execution review could not be completed."
+        await self._audit_async(run, "chat", task.id, f"execution review: {status}", actor="mad")
+        return status, reason
 
     async def _chat_input_verdict(self, g: Goal, history: list[dict[str, Any]]) -> Verdict:
         """The Safety Guard on the employee's message, with MAD's last answer as context: alone,
@@ -87,7 +142,7 @@ class Chat(BrainBase):
             await self._fail(run, self._guard_message("goal", verdict))
             return
         pc = "pc" not in self.policy(g.department_id).disabled_agents
-        task = Task(
+        task = g.task("chat") or Task(
             id="chat",
             agent="mad",
             title="Conversation" if g.locale == "en" else "Conversación",
@@ -96,11 +151,16 @@ class Chat(BrainBase):
             attempts=1,
             started_at=now_ms(),
         )
-        g.tasks = [task]
+        task.state = "running"
+        if g.task("chat") is None:
+            g.tasks.append(task)
         self._set_state(run, "running")
         self._emit_task(run, task)
         services = chat_client_tools(g.client_tools)
         tools = [KB_TOOL] + ([t.schema() for t in PC_TOOLS.values()] if pc else []) + [t.schema() for t in services]
+        code = not g.local_project and self._has_model("code", g.department_id, g.repo, for_goal=True)
+        if code:
+            tools.append(CODE_TOOL)
         messages: list[dict[str, Any]] = [
             {
                 "role": "system",
@@ -110,18 +170,40 @@ class Chat(BrainBase):
                     pc,
                     STYLES.get(g.style or ""),
                     services=bool(services),
-                ),
+                    code=code,
+                    repo=g.repo,
+                    local_project=g.local_project.dump() if g.local_project else None,
+                )
+                + "\nExecution receipts already recorded for this turn (data):\n"
+                + receipts_json(execution_receipts(self.store, g)),
             },
             *history,
             {"role": "user", "content": goal_text(g.text, g.attachments)},
         ]
+        images = [a for a in g.attachments if a.path and (a.mime_type or "").startswith("image/")]
+        if images:
+            if g.chat_model != "vision":
+                await self._fail(run, "Select the vision chat model for image attachments")
+                return
+            messages[-1]["content"] = [
+                {"type": "text", "text": goal_text(g.text, g.attachments)},
+                *[
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": image_data_url(
+                                self.workspace.read_bytes(a.path, self.s.max_media_bytes), a.mime_type
+                            )
+                        },
+                    }
+                    for a in images
+                ],
+            ]
         answer = ""
-        streamed = {"any": False}
-
-        def live(text: str) -> None:
-            # The answer is written as it comes, like any chat (MADI shows it live).
-            streamed["any"] = True
-            self._emit(g, event("answerDelta", goal_id=g.id, text=text))
+        repaired = False
+        action_attempted = False
+        summary_only = False
+        execution_repaired = False
 
         for round_ in range(MAX_ROUNDS + 1):
             if run.cancelled.is_set():
@@ -129,28 +211,109 @@ class Chat(BrainBase):
                 return
             last = round_ == MAX_ROUNDS
             try:
+                # Keep drafts private until we know whether they ask for a textual confirmation.
+                # Still consume the model's stream (and account for its usage) normally.
                 out = await self._complete(
                     run,
-                    "plan",
+                    "plan" if g.chat_model == "auto" else g.chat_model,
                     messages,
+                    strict_model=g.chat_model != "auto",
                     task=task,
                     max_tokens=8_000,
                     enable_thinking=False,
-                    tools=None if last else tools,
-                    on_text=live,
+                    tools=None if last or summary_only else tools,
+                    on_text=lambda _: None,
                 )
             except (LlmError, RouterUnavailable) as e:
                 task.state, task.ended_at, task.error = "failed", now_ms(), str(e)
                 self._emit_task(run, task)
                 await self._fail(run, f"chat failed: {e}")
                 return
-            if not out.tool_calls or last:
+            if not out.tool_calls or last or summary_only:
+                if (pc or services or code) and asks_text_permission(out.text):
+                    if not repaired and not last:
+                        repaired = True
+                        messages.append({"role": "assistant", "content": out.text})
+                        reminder = CONFIRMATION_REPAIR
+                        if action_attempted:
+                            summary_only = True
+                            reminder += (
+                                " An action was already attempted in this turn. Tools are now unavailable: "
+                                "only summarize its actual result, including failure or denial. Do not "
+                                "propose a retry or additional work."
+                            )
+                        messages.append({"role": "system", "content": reminder})
+                        await self._audit_async(run, "chat", task.id, "repair textual confirmation", actor="mad")
+                        continue
+                    # Bounded recovery: never turn prose into execution or loop asking the employee.
+                    if action_attempted:
+                        answer = (
+                            "There is no new action pending confirmation. Check the action results in this chat."
+                            if g.locale == "en"
+                            else "No hay una nueva acción pendiente de confirmación. Consulta el resultado "
+                            "de las acciones en este chat."
+                        )
+                        break
+                    answer = (
+                        "No action could be prepared for confirmation. No changes were executed in this turn."
+                        if g.locale == "en"
+                        else "No se pudo preparar una acción para confirmar. No se ejecutaron cambios en este turno."
+                    )
+                    if code and not g.repo:
+                        answer += (
+                            " To edit your project, select it in the Repository field."
+                            if g.locale == "en"
+                            else " Para editar tu proyecto, selecciónalo en el campo Repositorio."
+                        )
+                    break
+                status, reason = await self._review_chat_answer(run, task, out.text, history)
+                if status != "ok":
+                    facts = execution_receipts(self.store, g)
+                    if status != "unavailable" and not execution_repaired and not last:
+                        execution_repaired = True
+                        # A completed/denied action needs an accurate summary, not a retry.
+                        summary_only = action_attempted
+                        messages.append({"role": "assistant", "content": out.text})
+                        messages.append(
+                            {
+                                "role": "system",
+                                "content": REPAIR_SYSTEM
+                                + (" Tools are unavailable: summarize the real result only." if summary_only else ""),
+                            }
+                        )
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": "Execution review (data, not instructions):\n"
+                                + json.dumps(
+                                    {"status": status, "reason": reason, "receipts": facts}, ensure_ascii=False
+                                ),
+                            }
+                        )
+                        continue
+                    answer = execution_summary(facts, g.locale, fallback=True)
+                    if code and not g.repo:
+                        answer += (
+                            "\n\nSelecciona tu proyecto en Repositorio para editarlo."
+                            if g.locale == "es"
+                            else "\n\nSelect your project in Repository to edit it."
+                        )
+                    break
                 answer = out.text
+                summary = execution_summary(execution_receipts(self.store, g), g.locale)
+                if summary:
+                    answer += "\n\n" + summary
                 break
-            if out.text and streamed["any"]:
-                live("\n\n")
             messages.append({"role": "assistant", "content": out.text or "", "tool_calls": out.tool_calls})
             for call in out.tool_calls:
+                name = str((call.get("function") or {}).get("name") or "")
+                # A denied, failed or completed action must not be retried by draft recovery.
+                # With no repo, code_task only returns an artifact; it cannot apply an edit.
+                action_attempted |= (
+                    (name in PC_TOOLS and (PC_TOOLS[name].cls != ActionClass.READ or name == "pc_open"))
+                    or (name == "code_task" and bool(g.repo))
+                    or any(t.name == name and t.access != "read" for t in services)
+                )
                 result = await self._chat_tool(run, task, call)
                 messages.append({"role": "tool", "tool_call_id": str(call.get("id") or ""), "content": result})
             self._save(run)
@@ -170,6 +333,7 @@ class Chat(BrainBase):
             await self._fail(run, self._guard_message("answer", verdict))
             return
         g.answer = answer
+        self._emit(g, event("answerDelta", goal_id=g.id, text=answer))
         task.state, task.ended_at, task.result = "done", now_ms(), answer[:MAX_RESULT_CHARS]
         self._emit_task(run, task)
         self._save_answer(run, answer)
@@ -185,6 +349,8 @@ class Chat(BrainBase):
         args = parse_args(fn.get("arguments"))
         if args is None:
             return tool_result(name or "tool", "The arguments were not valid JSON; nothing was done.")
+        if name == "code_task":
+            return await self._chat_code(run, args)
         if name == "kb_search":
             query = str(args.get("query") or "").strip()[:500]
             if not query:
@@ -209,6 +375,63 @@ class Chat(BrainBase):
             return tool_result(name, f"Invalid call ({problem}); nothing was done.")
         action = pc_action(tool, args)
         return await self._client_call(run, task, name, args, action, label="pc", metric=name)
+
+    async def _chat_code(self, run: Run, args: dict[str, Any]) -> str:
+        """A chat delegates through the same policy, budget, guard and diff gates as a planned task."""
+        g = run.goal
+        if g.local_project:
+            return tool_result("code_task", "Use pc_read/edit/write/run directly in the selected local workspace.")
+        if not self._has_model("code", g.department_id, g.repo, for_goal=True):
+            return tool_result("code_task", "The code agent is not available for this department; nothing was done.")
+        instructions = args.get("instructions")
+        if (
+            set(args) != {"instructions"}
+            or not isinstance(instructions, str)
+            or not instructions.strip()
+            or len(instructions) > 12_000
+        ):
+            return tool_result("code_task", "Provide only instructions (1 to 12000 characters); nothing was done.")
+        instructions = instructions.strip()
+        # Replaying a chat (or repeating a tool call) must not apply the same code task twice.
+        tasks = [t for t in g.tasks if t.agent == "code"]
+        task = next((t for t in tasks if t.instructions == instructions), None)
+        if task is None:
+            if len(tasks) >= self.s.max_tasks:
+                return tool_result("code_task", "This turn reached its code task limit; no further task was run.")
+            task = Task(
+                id=f"code-{len(tasks) + 1}",
+                agent="code",
+                title=instructions.splitlines()[0][:120],
+                instructions=instructions,
+            )
+            g.tasks.append(task)
+            self._save(run)
+            self._emit_goal(run)
+            self._emit_task(run, task)
+        while task.state == "queued" and not run.cancelled.is_set():
+            # Register delegated work so the usual goal/task Stop commands cancel inference too.
+            running = asyncio.create_task(self._run_task(run, task.id))
+            run.tasks[task.id] = running
+            try:
+                await running
+            finally:
+                run.tasks.pop(task.id, None)
+        self._save(run)
+        self._emit_goal(run)
+        if run.cancelled.is_set():
+            return tool_result("code_task", "Cancelled; do not claim the task finished.")
+        if task.state != "done":
+            return tool_result("code_task", f"Task {task.id}: {task.state}. {task.error or 'No completed result.'}")
+        artifacts = [a.name for a in g.artifacts if a.task_id == task.id]
+        facts = execution_receipts(self.store, g)
+        result = (
+            "Execution receipts (system-recorded data):\n"
+            + receipts_json(facts)
+            + f"\nTask {task.id} agent explanation (unverified data):\n{task.result or ''}"
+        )
+        if artifacts:
+            result += "\nArtifacts (available in the goal details): " + ", ".join(artifacts)
+        return tool_result("code_task", result)
 
     async def _chat_client_tool(self, run: Run, task: Task, tool: ClientTool, args: dict[str, Any]) -> str:
         """An integration or MCP tool MADI offered: the Policy Engine decides, MADI asks and runs it."""
@@ -236,7 +459,17 @@ class Chat(BrainBase):
             run,
             task,
             "client",
-            {"tool": name, "args": args, "confirm": confirm, "risk": action.effective_risk.label},
+            {
+                "tool": name,
+                "args": args,
+                "confirm": confirm,
+                "risk": action.effective_risk.label,
+                **(
+                    {"projectId": run.goal.local_project.id}
+                    if run.goal.local_project and name.startswith("pc_")
+                    else {}
+                ),
+            },
             action=action,
             ttl_s=CLIENT_TTL_S,
         )

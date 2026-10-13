@@ -18,6 +18,7 @@ from mad_api.code.tools import Worktree, WorktreeError
 
 from .conftest import wait_done
 from .test_brain import setup_people
+from .test_chat_mode import call, chat_calls
 
 PY = sys.executable
 BUGGY = "def add(a, b):\n    return a - b\n"
@@ -393,6 +394,46 @@ async def test_denied_diff_is_not_committed(code_env):
     task = env.brain.goal(ana, gid).task("c1")
     assert task.state == "done" and "not applied" in task.result
     assert [a["kind"] for a in approvals] == ["apply"] and task.diff["commit"] is None
+
+
+@pytest.mark.parametrize("allow", [True, False])
+async def test_chat_code_edits_test_and_diff_still_require_approval(code_env, allow):
+    env, origin = code_env
+    _, ana = await setup_people(env)
+    env.brain.runner = CodeRunner(env.brain.runner, fix_on=1)
+    env.pool.chat_script = [
+        {"content": "", "tool_calls": [call("code_task", {"instructions": "Arregla add"})]},
+        {"content": "Revisa el resultado de la tarea."},
+    ]
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "Arregla add", [], None, "es", mode="chat", repo="calc")
+    approvals = []
+    async with asyncio.timeout(60):
+        while True:
+            ev = await q.get()
+            if ev["type"] == "approval":
+                approval = ev["approval"]
+                approvals.append(approval)
+                task = env.brain.goal(ana, gid).task("code-1")
+                if approval["kind"] == "apply":
+                    assert task.diff["commit"] is None and task.tests[-1]["passed"]
+                    assert approval["files"] == ["calc.py"] and len(approval["actionHash"]) == 64
+                assert git(origin, "show", "main:calc.py") + "\n" == BUGGY
+                env.brain.answer(ana, approval["id"], allow)
+            if ev["type"] == "done":
+                break
+    g = env.brain.goal(ana, gid)
+    task = g.task("code-1")
+    assert g.state == "done" and task.state == "done", g.error or task.error
+    assert [a["kind"] for a in approvals] == (["apply", "push"] if allow else ["apply"])
+    assert "Selected repository: calc" in chat_calls(env)[0]["messages"][0]["content"]
+    if allow:
+        assert task.diff["commit"] and task.diff["pushed"]
+        assert git(origin, "show", f"mad/{gid}/code-1:calc.py") + "\n" == FIXED
+    else:
+        assert task.diff["commit"] is None and "not applied" in task.result
+        assert "not applied" in chat_calls(env)[1]["messages"][-1]["content"]
+    assert git(origin, "show", "main:calc.py") + "\n" == BUGGY
 
 
 async def test_unknown_repository_is_refused(code_env):

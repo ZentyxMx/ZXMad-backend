@@ -134,6 +134,8 @@ switch ($Command) {
         }
         Compose $upArgs
         if ($PcCode -and -not $Gpu) {
+            # `up -d` only means the container started. Wait for Ollama's API before pulling.
+            Compose @("up", "-d", "--no-deps", "--wait", "--wait-timeout", "180", "ollama")
             # The code model of litellm/cloud.yaml (mad-code), once: about 5.2 GB, kept in ollama-data.
             Compose @("exec", "-T", "ollama", "ollama", "pull", "qwen3:8b")
         }

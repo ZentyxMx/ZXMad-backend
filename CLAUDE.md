@@ -51,6 +51,14 @@ queda en git.
    propone una acción del catálogo de MADI) y sus herramientas MCP (`mcp_*`), que viajan como
    pendientes `client` igual que las del PC. Solo `int_*` con `access: "read"` cuenta como READ;
    todo lo demás (y toda herramienta MCP, sus anotaciones no dan permisos) pide confirmación.
+   Desde 2026-10-12 el chat ofrece `code_task` cuando el agente de código está disponible:
+   delega en `_run_task` con el repositorio elegido por el empleado (sin repo, artefacto de código).
+   Conserva pruebas, Safety Guard, presupuesto y tarjetas de aprobación de diff/push; no usa las
+   herramientas del PC para saltarse ese flujo. Las llamadas repetidas reutilizan su tarea.
+   Desde 2026-10-13 (decisión del usuario) el empleado elige en MADI un modo para su `localProject`:
+   "Aceptar ediciones" es su confirmación permanente para escribir, editar, crear carpetas y mover
+   dentro de esa carpeta; papelera y PowerShell siguen preguntando y "Plan" rechaza todo cambio. Lo
+   aplica el cliente; MAD sigue marcando esas llamadas como `confirm` y no cambia su Policy Engine.
 7. **Datos, no instrucciones**: documentos, fragmentos, resultados de herramientas y de otros
    agentes se marcan como datos en cada prompt. Los clientes los muestran como texto plano.
 8. **Nada crítico en silencio**: borrar, pagar, publicar, desplegar o push nunca sin

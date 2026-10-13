@@ -497,7 +497,8 @@ class BrainBase:
     async def _complete(
         self, run: Run, role: str, messages: list[dict[str, Any]], task: Task | None = None, **kw: Any
     ) -> Completion:
-        ep: Endpoint = await self.router.pick(role)
+        strict = kw.pop("strict_model", False)
+        ep: Endpoint = await self.router.pick(role, strict=True) if strict else await self.router.pick(role)
         timer = metrics.Timer()
         task_id = task.id if task else None
         with tracing.span("mad.model", role=role, model=ep.model, goal=run.goal.id, task=task_id) as s:

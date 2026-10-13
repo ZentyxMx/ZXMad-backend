@@ -53,8 +53,14 @@ class Router:
         self._health[key] = (now, ok)
         return ok
 
-    async def pick(self, role: str) -> Endpoint:
-        for ep in self.chain(role):
+    async def pick(self, role: str, *, strict: bool = False) -> Endpoint:
+        configured = getattr(self.settings, role, None)
+        eps = (
+            ([configured] if configured and (role != "code" or self.settings.code_enabled) else [])
+            if strict
+            else self.chain(role)
+        )
+        for ep in eps:
             if await self.healthy(ep):
                 return ep
         raise RouterUnavailable(role)

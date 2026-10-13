@@ -44,6 +44,7 @@ class Pool:
     verdicts: list[str] = field(default_factory=list)
     # General chat (chat_mode.py): replies in order, each {"content": …} or {"tool_calls": […]}.
     chat_script: list[dict] = field(default_factory=list)
+    execution_reviews: list[dict] = field(default_factory=list)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.method == "GET":
@@ -63,6 +64,9 @@ class Pool:
                 verdict["Safety Categories"] = "Violence"
             return self._chat(json.dumps(verdict))
         system = body["messages"][0]["content"] if body["messages"][0]["role"] == "system" else ""
+        if "Execution reviewer of MAD" in system:
+            review = self.execution_reviews.pop(0) if self.execution_reviews else {"status": "ok", "reason": ""}
+            return self._chat(json.dumps(review))
         if "planner of MAD" in system:
             return self._chat(json.dumps(self.plan))
         if "Verifier of MAD" in system:

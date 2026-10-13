@@ -62,6 +62,20 @@
   "read": false
  },
  {
+  "name": "pc_edit",
+  "args": [
+   "new_text",
+   "old_text",
+   "path"
+  ],
+  "required": [
+   "path",
+   "old_text",
+   "new_text"
+  ],
+  "read": false
+ },
+ {
   "name": "pc_mkdir",
   "args": [
    "path"

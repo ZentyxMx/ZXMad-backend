@@ -15,6 +15,8 @@ from pathlib import Path
 
 import httpx
 
+from .capture_repo_import import capture as capture_repo_import
+
 OUT = Path(__file__).resolve().parent / "mad-contract.json"
 
 
@@ -44,6 +46,7 @@ def main() -> None:
     t.join(60)
 
     fixture = {
+        "repoImport": capture_repo_import(),
         "goal": client.get(f"/v1/goals/{gid}").json(),
         "goals": client.get("/v1/goals").json(),
         "agents": client.get("/v1/agents").json(),

@@ -137,7 +137,10 @@ def api(tmp_path):
         _, ana = svc.store.create_employee(dept.id, "Ana")
         other = svc.store.create_department("RRHH")
         _, eva = svc.store.create_employee(other.id, "Eva")
-        yield c, pool, {"ana": {"Authorization": f"Bearer {ana}"}, "eva": {"Authorization": f"Bearer {eva}"}}
+        try:
+            yield c, pool, {"ana": {"Authorization": f"Bearer {ana}"}, "eva": {"Authorization": f"Bearer {eva}"}}
+        finally:
+            svc.store.engine.dispose()
 
 
 def test_api_creates_a_project_the_department_can_use(api):

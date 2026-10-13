@@ -37,6 +37,8 @@ def build_router(api: Api) -> APIRouter:
                 body.repo,
                 follow_up=body.follow_up,
                 mode=body.mode,
+                local_project=body.local_project,
+                chat_model=body.chat_model,
                 client_tools=[t.model_dump() for t in body.client_tools],
             )
         except GoalError as e:

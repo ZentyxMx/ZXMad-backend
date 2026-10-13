@@ -265,10 +265,10 @@ class Git:
             truncated=truncated,
         )
 
-    async def init(self, path: Path, repo: RepoConfig, message: str) -> str:
+    async def init(self, path: Path, repo: RepoConfig, message: str, *, force: bool = False) -> str:
         """A new repository on `repo.branch` with everything in `path` as its first commit."""
         await self._git(["init", "-q", "-b", repo.branch], path, repo)
-        await self._git(["add", "-A"], path, repo)
+        await self._git(["add", *(["-f"] if force else []), "-A"], path, repo)
         await self._git(
             ["-c", "user.name=MAD", "-c", "user.email=mad@localhost", "commit", "-q", "--no-verify", "-m", message],
             path,

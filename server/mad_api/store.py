@@ -728,6 +728,19 @@ class Store:
                 )
             )
 
+    def client_calls_of(self, goal_id: str, owner_id: str) -> list[PendingRow]:
+        """Execution receipts, including closed calls, scoped to this employee and goal."""
+        with self.session() as s:
+            rows = list(
+                s.scalars(
+                    select(PendingRow)
+                    .where(PendingRow.goal_id == goal_id, PendingRow.owner_id == owner_id, PendingRow.kind == "client")
+                    .order_by(PendingRow.created_at.desc())
+                    .limit(128)
+                )
+            )
+            return list(reversed(rows))
+
     # ---- governance (phase 11.8) --------------------------------------------------------------
 
     def department_policy(self, department_id: str) -> dict[str, Any]:

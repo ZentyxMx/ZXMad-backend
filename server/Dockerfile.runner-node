@@ -1,5 +1,5 @@
 # mad-runner with Node 22 and the Linux dependencies of each Node toolchain (`.\mad.ps1 up -PcCode`):
-# MADI (from its lockfile, build context `madi`, see docker-compose.pc-code.yml) and MAD's project
+# MADI and S4B (from their lockfiles, build contexts `madi` and `s4b`) and MAD's project
 # templates (mad_api/project_templates). The runner has no network, so they are installed here, at
 # build time; /opt/toolchains/run.mjs links them into each task's worktree and runs the command.
 FROM node:22-slim AS node
@@ -8,6 +8,11 @@ FROM node AS madi-deps
 WORKDIR /opt/toolchains/madi
 COPY --from=madi package.json package-lock.json ./
 # No install scripts: MADI's are Tauri/dev hooks; esbuild and rollup ship prebuilt Linux packages.
+RUN npm ci --ignore-scripts --no-audit --no-fund && npm cache clean --force
+
+FROM node AS s4b-deps
+WORKDIR /opt/toolchains/s4b-frontend
+COPY --from=s4b package.json package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm cache clean --force
 
 FROM node AS template-deps
@@ -24,6 +29,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_M
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=madi-deps /opt/toolchains/madi/node_modules /opt/toolchains/madi/node_modules
+COPY --from=s4b-deps /opt/toolchains/s4b-frontend/node_modules /opt/toolchains/s4b-frontend/node_modules
 COPY --from=template-deps /opt/toolchains /opt/toolchains
 COPY runner-node/run.mjs /opt/toolchains/run.mjs
 

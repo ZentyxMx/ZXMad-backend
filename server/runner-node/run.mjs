@@ -16,6 +16,12 @@ const TOOLCHAINS = {
     test: vitest,
     check: (deps) => [[`${deps}/svelte-check/bin/svelte-check`, '--tsconfig', './tsconfig.json', '--threshold', 'error']],
   },
+  's4b-frontend': {
+    test: vitest,
+    check: (deps) => [[`${deps}/astro/bin/astro.mjs`, 'check']],
+    build: (deps) => [[`${deps}/astro/bin/astro.mjs`, 'check'], [`${deps}/astro/bin/astro.mjs`, 'build']],
+    lint: (deps) => [[`${deps}/eslint/bin/eslint.js`, 'src/**/*.{ts,tsx}', 'vitest.config.ts']],
+  },
   sveltekit: {
     test: vitest,
     check: (deps) => [
@@ -44,6 +50,6 @@ for (const entry of fs.readdirSync(deps)) {
 }
 
 for (const argv of steps(deps)) {
-  const result = spawnSync(process.execPath, argv, { stdio: 'inherit', env: { ...process.env, CI: '1' } });
+  const result = spawnSync(process.execPath, argv, { stdio: 'inherit', env: { ...process.env, CI: '1', ASTRO_TELEMETRY_DISABLED: '1' } });
   if (result.status !== 0) process.exit(result.status ?? 1);
 }

@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from ..models import Attachment, Camel
+from ..models import Attachment, Camel, ChatModel, LocalProject
 
 MAX_DOC_CHARS = 1_000_000
 
@@ -31,6 +31,8 @@ class SubmitIn(Camel):
     repo: str | None = Field(default=None, max_length=40)
     # "documents" (plan of agents over the knowledge base) or "chat" (general, with PC actions).
     mode: Literal["documents", "chat"] = "documents"
+    local_project: LocalProject | None = None
+    chat_model: ChatModel = "auto"
     # Chat: the employee's integrations and MCP tools MADI can run for it (chat_mode.ClientTool).
     client_tools: list[ClientToolIn] = Field(default_factory=list, max_length=80)
 

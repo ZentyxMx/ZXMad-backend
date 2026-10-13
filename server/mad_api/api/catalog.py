@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 
 from .. import metrics
+from ..code.imports import SnapshotIn, import_snapshot
 from ..code.projects import ProjectError, architectures
 from ..code.repos import GitError
 from ..store import Employee
@@ -26,6 +27,35 @@ def build_router(api: Api) -> APIRouter:
     async def router_status(_: Employee = Depends(employee)) -> dict[str, Any]:
         return await svc().router.status()
 
+    @router.get("/v1/chat-models")
+    async def chat_models(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        brain = svc().brain
+        names = {
+            "plan": ("Nemotron 3 Super 120B-A12B", "Análisis, planificación y conversación"),
+            "work": ("Nemotron 3.5 Lightning 30B-A3B", "Conversación y búsqueda"),
+            "code": ("Qwen3 · 8B", "Programación local"),
+            "vision": ("Nemotron 3 Nano Omni 30B-A3B Reasoning", "Conversación multimodal"),
+            "guard": ("Nemotron 3.5 Content Safety", "Protección automática de entradas y salidas"),
+            "embed": ("Nemotron 3 Embed 1B", "Indexación y búsqueda semántica automática"),
+        }
+        out = []
+        for role, (label, purpose) in names.items():
+            ep = getattr(brain.s, role, None)
+            available = ep is not None and role not in brain.policy(emp.department_id).disabled_agents
+            if role == "code":
+                available = available and brain.s.code_enabled
+            out.append(
+                {
+                    "id": role,
+                    "name": label if ep and ep.model == "mad-" + role else ep.model if ep else label,
+                    "purpose": purpose,
+                    "model": ep.model if ep else None,
+                    "selectable": role not in ("guard", "embed"),
+                    "available": available,
+                }
+            )
+        return out
+
     @router.get("/v1/agents")
     async def agents(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
         return svc().brain.agents(emp)
@@ -41,6 +71,26 @@ def build_router(api: Api) -> APIRouter:
         """Templates for new projects; empty when MAD_PROJECTS_ROOT is not set."""
         code = svc().code
         return [a.public() for a in architectures()] if code is not None and code.projects is not None else []
+
+    @router.post("/v1/repos/import")
+    async def import_repo(body: SnapshotIn, emp: Employee = Depends(employee)) -> dict[str, Any]:
+        code = svc().code
+        if code is None or code.projects is None:
+            raise HTTPException(409, "folder imports require MAD_PROJECTS_ROOT and the code agent")
+        try:
+            result = await import_snapshot(code.projects, body, emp.id, emp.department_id)
+        except (ProjectError, GitError) as e:
+            raise HTTPException(422, "could not import source snapshot: check branch, paths and size") from e
+        svc().store.audit(
+            f"emp-{emp.id}",
+            emp.id,
+            "project",
+            None,
+            f"imported {result['repo']}",
+            actor=emp.id,
+            department_id=emp.department_id,
+        )
+        return result
 
     @router.post("/v1/projects")
     async def create_project(body: ProjectIn, emp: Employee = Depends(employee)) -> dict[str, Any]:

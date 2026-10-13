@@ -286,6 +286,17 @@ más el agente `code` con modelo propio, sin servidor GPU. Lo arma `docker-compo
   el `mem_limit` de `mad-runner` sigue limitando la memoria real.
 - MAD trabaja sobre lo **commiteado** en `main` de MADI: los cambios sin commit no los ve.
 
+**S4BSilentPage-frontend** (2026-10-12): disponible como `s4b-frontend` en el selector de
+repositorios del chat y del panel MAD. `S4B_FRONTEND_REPO_PATH` apunta por defecto a
+`C:/laragon/www/S4BSilentPage-frontend`; se monta de solo lectura en `/repos/s4b-frontend`.
+Qwen lee la rama `main` y prepara propuestas en sus worktrees. `push` está desactivado para
+este proyecto. El runner instala sus dependencias desde `package-lock.json` al construir la
+imagen; tiene comandos `test` (Vitest), `check` (Astro), `build` y `lint` (ESLint). Al cambiar
+las dependencias, reconstruye con `.\mad.ps1 up -PcCode`. Los cambios sin commit en la carpeta
+de Laragon tampoco entran en la copia que analiza Qwen.
+Verificado en el runner: 2 pruebas pasan y `astro check` revisa 162 archivos con 0 errores
+(37 avisos informativos); los comandos dejan el diff limpio.
+
 **Proyectos nuevos** (decisión del usuario, 2026-10-09): MADI → MAD → "Nuevo proyecto". El empleado
 elige una arquitectura (`server/mad_api/project_templates/`: SvelteKit 2 o Next.js 15) o escribe la
 suya (base TypeScript + Vitest; su texto pasa por el Safety Guard). `POST /v1/projects` crea la

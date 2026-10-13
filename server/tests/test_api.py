@@ -241,3 +241,21 @@ def test_sse_resumes_with_last_event_id(gov):
     middle = ids[len(ids) // 2]
     rest = read(h | {"Last-Event-ID": str(middle)})
     assert [i for i, _ in rest] == [i for i in ids if i > middle]
+
+
+def test_chat_model_catalog_and_invalid_selection(client):
+    c, tokens = client
+    r = c.get("/v1/chat-models", headers=auth(tokens["ana"]))
+    assert r.status_code == 200
+    models = {m["id"]: m for m in r.json()}
+    assert models["work"]["selectable"] and models["work"]["available"]
+    assert not models["guard"]["selectable"] and not models["embed"]["selectable"]
+    assert not models["vision"]["available"]
+    assert "url" not in str(models)
+    for role in ("guard", "embed", "arbitrary"):
+        assert (
+            c.post(
+                "/v1/goals", headers=auth(tokens["ana"]), json={"text": "hello", "mode": "chat", "chatModel": role}
+            ).status_code
+            == 422
+        )

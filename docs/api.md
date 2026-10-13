@@ -61,8 +61,9 @@ que el cliente solo recarga su estado entonces. Sin ese campo, recarga en cada r
 | `GET /v1/memory` | — | memoria del empleado y decisiones del departamento `[{id, goalId, title, scope, mine, chunks, createdAt}]` |
 | `POST /v1/goals/{id}/remember` | `{scope}` (`me` o `department`) | `{id, scope, chunks}`; `department` exige permiso de escritura en la base (403) |
 | `DELETE /v1/memory/{id}` | — | `{ok}` (la propia, o una decisión del departamento si eres admin) |
+| `GET /v1/chat-models` | — | modelos del modo chat por rol `[{id, name, purpose, model, selectable, available}]` (`id`: `plan`, `work`, `code`, `vision`, `guard`, `embed`; `guard` y `embed` no se eligen: trabajan siempre; `available` aplica la política del departamento y `MAD_CODE_ENABLED`) |
 | `GET /v1/agents` | — | `[{id, description, color, purpose, tools, plannable, available, capabilities?, risk?, permissions?, inputs?, outputs?, guardOutput?, approval?}]` |
-| `POST /v1/goals` | `{text, attachments:[{name, text} o {name, data, mimeType?}] (≤5), autonomy?: "advisor"\|"assistant"\|"autonomous", locale?: "es"\|"en", repo?}` (`repo`: uno de `GET /v1/repos`, para tareas de código; `followUp`: id de un objetivo propio que este continúa; `mode`: `"documents"` (por defecto: plan de agentes sobre la base, citado y verificado) o `"chat"` (conversación general con herramientas y acciones en el PC del empleado por medio de su cliente); `clientTools` (solo chat, ≤80): `[{name, description, parameters, access: "read"|"write", critical?}]`, las integraciones (`int_*`) y herramientas MCP (`mcp_*`) que el cliente ejecuta por el empleado; solo `int_*` con `access: "read"` corre sin preguntar; sin `locale` o `autonomy` se usan las preferencias) | `{id}`; con la cabecera `Idempotency-Key`, repetir la petición devuelve el mismo objetivo |
+| `POST /v1/goals` | `{text, attachments:[{name, text} o {name, data, mimeType?}] (≤5), autonomy?: "advisor"\|"assistant"\|"autonomous", locale?: "es"\|"en", repo?}` (`repo`: uno de `GET /v1/repos`, para tareas de código; `followUp`: id de un objetivo propio que este continúa; `mode`: `"documents"` (por defecto: plan de agentes sobre la base, citado y verificado) o `"chat"` (conversación general con herramientas y acciones en el PC del empleado por medio de su cliente); `clientTools` (solo chat, ≤80): `[{name, description, parameters, access: "read"|"write", critical?}]`, las integraciones (`int_*`) y herramientas MCP (`mcp_*`) que el cliente ejecuta por el empleado; solo `int_*` con `access: "read"` corre sin preguntar; `chatModel` (solo chat): `"auto"` (por defecto) o un rol de `GET /v1/chat-models` (`plan`, `work`, `code`, `vision`), estricto y sin respaldo; 409 si el rol no está configurado o el departamento lo apagó, y las imágenes adjuntas piden `vision`; `localProject` (solo chat, sin `repo`): `{id, path, name, git?, branch?, commit?, dirty?}`, una carpeta del PC del empleado que su cliente abrió (`id`: 32 hex del cliente); MAD nunca la lee: trabaja con las herramientas `pc_*` del cliente, que lleva el `projectId` en cada `clientCall`, y no ofrece `code_task`; sin `locale` o `autonomy` se usan las preferencias) | `{id}`; con la cabecera `Idempotency-Key`, repetir la petición devuelve el mismo objetivo |
 | `GET /v1/goals` | — | resúmenes `[{id, title, state, autonomy, createdAt, updatedAt, spentUsd, budgetUsd, tasks, done, failed, error, pauseReason}]` |
 | `GET /v1/goals/{id}` | — | objetivo completo: plan (`planHash`), tareas con log, `risk` y `requiresApproval`, evidencia con `trust`, respuesta, verificación, artefactos, uso, `estimatedTokens`, `estimatedUsd`, `pauseReason` |
 | `POST /v1/goals/{id}/execute` | — | ejecuta un plan propuesto (nivel *advisor*) |
@@ -94,6 +95,7 @@ que el cliente solo recarga su estado entonces. Sin ese campo, recarga en cada r
 | `POST /v1/admin/employees/{id}/rotate` · `/revoke` · `/activate` · `PUT …/role` | | gestión de empleados del propio departamento (nunca a uno mismo, salvo rotar) |
 | `GET /v1/admin/usage` · `GET /v1/admin/audit?scope=admin\|kb` | — | uso del día y cadenas de auditoría del departamento |
 | `GET /v1/repos` | — | repositorios del departamento para el agente `code`: `[{name, branch, commands, testCommand, verify, push}]` |
+| `POST /v1/repos/import` | `{name, branch, commit?: SHA, files:[{path, content}]}` | `{repo, branch, commit, files}`: copia inmutable de texto elegida desde MADI, registrada para el departamento. Requiere código y `MAD_PROJECTS_ROOT`; máximo 3000 archivos, 1 millón de caracteres por archivo, 8 MB totales. Rechaza rutas privadas, Git interno y recorridos fuera del proyecto. Sin comandos ejecutables ni push. No cambia la carpeta local. |
 | `GET /v1/architectures` | — | plantillas para proyectos nuevos `[{id, name, description, stack, custom, commands}]` (`custom`: la arquitectura la escribe el empleado); `[]` sin `MAD_PROJECTS_ROOT` |
 | `POST /v1/projects` | `{name, architecture, customArchitecture?}` | `{repo, branch, architecture, commands}`: crea la carpeta en `MAD_PROJECTS_ROOT` con la plantilla, `ARCHITECTURE.md` y git en `main`, y la registra como repositorio del departamento; 409 sin `MAD_PROJECTS_ROOT`, 422 nombre inválido o repetido o bloqueado por el Safety Guard |
 | `GET /v1/mcp` | — | servidores MCP que puede usar el departamento: `[{name, transport, status, error, tools:[{name, qualified, description, class, inputSchema}]}]` |
@@ -179,6 +181,31 @@ Las tareas del agente `code` con repositorio traen `tests` (cada corrida de prue
 (`{artifactId, branch, files, insertions, deletions, sha256, truncated, commit, pushed}`). Si las
 pruebas siguen fallando tras los intentos permitidos, la tarea falla con un error que empieza por
 `FAILED_AUTOFIX_LIMIT` y el diff queda como artefacto para revisión.
+
+En `mode: "chat"`, el asistente también puede llamar a `code_task` para programar, explicar o
+corregir código con el agente `code`. Usa el `repo` elegido al crear el objetivo; el modelo no
+puede cambiarlo. Sin repositorio genera código como artefacto. Con repositorio usa el mismo
+flujo de pruebas, diff y aprobaciones `apply`/`push`; el cliente puede mostrar estas tarjetas
+dentro del chat. Se mantienen las políticas del departamento, presupuesto y Safety Guard.
+
+El chat detecta formas comunes de pedir permiso por texto («dime sí y creo el archivo») y
+reintenta una vez para preparar la llamada que abre la tarjeta de confirmación. El borrador
+no se convierte en autorización ni se ejecuta como código. Si ya se intentó una acción, la
+corrección solo resume su resultado, sin herramientas. Si falta el repositorio o un dato,
+se solicita ese dato. El texto final se publica después de esta revisión y del Safety Guard;
+los eventos de progreso y las tarjetas siguen llegando mientras se ejecutan las herramientas.
+
+Antes de publicar la respuesta del chat, un revisor contrasta las afirmaciones de lectura,
+escritura y pruebas con los resultados durables de las llamadas del cliente y los diffs/commits
+de las tareas de código. Las respuestas anteriores del asistente no sirven como comprobante.
+Una respuesta sin respaldo se corrige una vez; si no puede verificarse, se muestra el estado
+real de ejecución. Guardar un commit en `mad/<goal>/<task>` no modifica la carpeta local del
+usuario ni integra la rama. La respuesta y la tarjeta de aprobación explican ese destino.
+
+`pc_edit` reemplaza una coincidencia exacta y única en un documento UTF-8 (hasta 1 MB), conserva
+el resto del archivo y rechaza el cambio si el contenido varió durante la aprobación. MADI
+verifica `pc_write` y `pc_edit` leyendo de nuevo los bytes escritos. `pc_read` devuelve el rango
+real leído y el próximo `offset` dentro del límite de respuesta; no omite líneas al paginar.
 
 Una aprobación es de un solo uso y caduca en `expiresAt`. Caducada, cuenta como **denegada**. Si
 el cliente envía `actionHash`, MAD solo la aplica cuando coincide con el de la acción.

@@ -153,6 +153,20 @@ class Attachment(Camel):
     path: str | None = None
 
 
+ChatModel = Literal["auto", "plan", "work", "code", "vision"]
+
+
+class LocalProject(Camel):
+    # Native MADI capability; MAD never accesses this path on its server.
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    path: str = Field(min_length=1, max_length=4096)
+    name: str = Field(min_length=1, max_length=256)
+    git: bool = False
+    branch: str | None = Field(default=None, max_length=512)
+    commit: str | None = Field(default=None, max_length=64)
+    dirty: bool = False
+
+
 class Goal(Camel):
     id: str
     title: str
@@ -177,6 +191,8 @@ class Goal(Camel):
     error: str | None = None
     # Repository the code agent works on (phase 11.3), one of the operator's.
     repo: str | None = None
+    local_project: LocalProject | None = None
+    chat_model: ChatModel = "auto"
     # Phase 11.7: the goal this one continues, and the answer style from the preferences.
     follow_up: str | None = None
     # "documents": plan of agents over the knowledge base, cited and checked (the default).

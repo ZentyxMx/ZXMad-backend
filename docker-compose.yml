@@ -90,6 +90,13 @@ services:
       OLLAMA_KEEP_ALIVE: 30m
     volumes:
       - ollama-data:/root/.ollama
+    healthcheck:
+      # Checks the server without requiring a model to be downloaded or loaded.
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
 
   litellm:
     # Inference gateway: one alias per MAD role (litellm/gpu.yaml or litellm/cloud.yaml).

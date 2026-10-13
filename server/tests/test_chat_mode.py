@@ -1,7 +1,9 @@
 import asyncio
 import json
 
-from mad_api.chat_mode import PC_TOOLS, client_outcome
+import pytest
+
+from mad_api.chat_mode import PC_TOOLS, asks_text_permission, client_outcome
 
 from .conftest import wait_done
 from .test_brain import setup_people
@@ -84,6 +86,125 @@ async def test_changes_ask_and_a_denial_is_respected(env):
     assert env.brain.goal(ana, gid).state == "done"
 
 
+@pytest.mark.parametrize("allow", [False, True])
+async def test_text_confirmation_becomes_a_real_pending_action_without_a_second_message(env, allow):
+    _, ana = await setup_people(env)
+    draft = '¿Quieres que ahora creemos este archivo usando `pc_write`?\n✅ Dime:\n👉 **"Sí, crea el archivo ahora"**'
+    env.pool.chat_script = [
+        {"content": draft},
+        {"content": "", "tool_calls": [call("pc_write", {"path": "C:\\notas.txt", "content": "Hola"})]},
+        {"content": "Archivo creado." if allow else "No se creó el archivo."},
+    ]
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "Crea notas.txt con Hola", [], None, "es", mode="chat")
+    cc = (await next_event(q, "clientCall"))["call"]
+    assert cc["tool"] == "pc_write" and cc["confirm"] is True
+    assert cc["args"] == {"path": "C:\\notas.txt", "content": "Hola"}
+    assert env.brain.goal(ana, gid).state != "done"
+    sent = chat_calls(env)
+    assert len(sent) == 2
+    assert sent[1]["messages"][-1]["role"] == "system"
+    assert "draft is NOT authorization" in sent[1]["messages"][-1]["content"]
+    # Only the client's explicit decision releases the pending action, never a textual "sí".
+    assert env.brain.answer(ana, cc["id"], "sí") is False
+    env.brain.answer(
+        ana,
+        cc["id"],
+        json.dumps({"ok": allow, "denied": not allow, "output": "written" if allow else ""}),
+        kinds=("client",),
+    )
+    events = await wait_done(q)
+    g = env.brain.goal(ana, gid)
+    assert g.state == "done" and g.answer.startswith("Archivo creado." if allow else "No se creó el archivo.")
+    assert "".join(e["text"] for e in events if e["type"] == "answerDelta") == g.answer
+    assert any(a["detail"] == "repair textual confirmation" for a in env.store.audit_of(gid))
+
+
+async def test_confirmation_repair_is_bounded_and_does_not_publish_the_bad_draft(env):
+    _, ana = await setup_people(env)
+    env.pool.chat_script = [{"content": "Dime sí y creo SolutionCard.tsx."}] * 3
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "Crea el componente", [], None, "es", mode="chat")
+    events = await wait_done(q)
+    assert len(chat_calls(env)) == 2
+    assert not any(e["type"] == "clientCall" for e in events)
+    answer = env.brain.goal(ana, gid).answer
+    assert "No se ejecutaron cambios" in answer and "Repositorio" in answer
+    assert "Dime sí" not in "".join(e["text"] for e in events if e["type"] == "answerDelta")
+
+
+async def test_repaired_request_can_complete_multiple_actions_with_separate_confirmations(env):
+    _, ana = await setup_people(env)
+    env.pool.chat_script = [
+        {"content": "Dime sí y creo la carpeta con la nota."},
+        {"content": "", "tool_calls": [call("pc_mkdir", {"path": "C:\\Notas"})]},
+        {"content": "", "tool_calls": [call("pc_write", {"path": "C:\\Notas\\hola.txt", "content": "Hola"})]},
+        {"content": "Se creó la carpeta y la nota."},
+    ]
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "Crea Notas y guarda hola.txt con Hola", [], None, "es", mode="chat")
+    for tool in ("pc_mkdir", "pc_write"):
+        cc = (await next_event(q, "clientCall"))["call"]
+        assert cc["tool"] == tool and cc["confirm"] is True
+        env.brain.answer(ana, cc["id"], json.dumps({"ok": True, "output": "Done"}), kinds=("client",))
+    await wait_done(q)
+    assert env.brain.goal(ana, gid).answer.startswith("Se creó la carpeta y la nota.")
+    assert len(chat_calls(env)) == 4
+
+
+async def test_a_denied_action_is_not_retried_by_confirmation_repair(env):
+    _, ana = await setup_people(env)
+    env.pool.chat_script = [
+        {"content": "", "tool_calls": [call("pc_write", {"path": "C:\\notas.txt", "content": "Hola"})]},
+        {"content": "Dime sí y escribo el archivo de nuevo."},
+        {"content": "No se creó el archivo: rechazaste la acción."},
+    ]
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "Escribe notas.txt", [], None, "es", mode="chat")
+    cc = (await next_event(q, "clientCall"))["call"]
+    env.brain.answer(ana, cc["id"], json.dumps({"ok": False, "denied": True}), kinds=("client",))
+    events = await wait_done(q)
+    assert len(chat_calls(env)) == 3
+    assert not chat_calls(env)[-1].get("tools")
+    assert not any(e["type"] == "clientCall" for e in events)
+    assert env.brain.goal(ana, gid).answer.startswith("No se creó el archivo: rechazaste la acción.")
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        "¿En qué carpeta guardo el archivo?",
+        "Selecciona s4b-frontend en Repositorio para editarlo.",
+        "Ejemplo de una pregunta:\n```text\nDime sí y creo el archivo.\n```",
+        "> Dime sí y creo el archivo.\nEse texto es una cita.",
+        "¿Quieres que explique la diferencia?",
+    ],
+)
+async def test_missing_details_and_explanations_do_not_trigger_an_action(env, draft):
+    _, ana = await setup_people(env)
+    env.pool.chat_script = [{"content": draft}]
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "Tengo una duda", [], None, "es", mode="chat")
+    events = await wait_done(q)
+    assert len(chat_calls(env)) == 1
+    assert env.brain.goal(ana, gid).answer == draft
+    assert not any(e["type"] == "clientCall" for e in events)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '✅ Dime:\n👉 **"Sí, crea el archivo SolutionCard.tsx ahora"**',
+        "¿Quieres que cree el archivo físico usando pc_write?",
+        "¿Deseas que actualicemos el componente padre?",
+        'Reply "yes" and I will write the file.',
+        "Would you like me to create the file?",
+    ],
+)
+def test_text_permission_recovery_hint(text):
+    assert asks_text_permission(text)
+
+
 async def test_policy_denies_before_reaching_the_pc(env):
     _, ana = await setup_people(env)
     env.pool.chat_script = [
@@ -125,8 +246,117 @@ async def test_the_department_can_turn_pc_actions_off(env):
     await env.brain.submit(ana, "Abre la calculadora", [], None, "es", mode="chat")
     await wait_done(q)
     names = [t["function"]["name"] for t in chat_calls(env)[0]["tools"]]
-    assert names == ["kb_search"]
+    assert names == ["kb_search", "code_task"]
     assert "pc_*" not in chat_calls(env)[0]["messages"][0]["content"]
+
+
+async def test_chat_delegates_code_to_its_model_and_reuses_a_repeated_call(env):
+    _, ana = await setup_people(env)
+    env.runner.outputs["code"] = "```python\ndef add(a, b):\n    return a + b\n```"
+    request = call("code_task", {"instructions": "Escribe una función add en Python"})
+    env.pool.chat_script = [
+        {"content": "", "tool_calls": [request]},
+        {"content": "", "tool_calls": [{**request, "id": "c2"}]},
+        {"content": "Aquí está la función add."},
+    ]
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "Escribe una función add", [], None, "es", mode="chat")
+    events = await wait_done(q)
+    g = env.brain.goal(ana, gid)
+    assert g.state == "done", g.error
+    assert [t.id for t in g.tasks] == ["chat", "code-1"]
+    code = g.task("code-1")
+    assert code.state == "done" and code.model == "mad-code" and code.attempts == 1
+    assert code.usage.input_tokens == 50
+    assert any(a.task_id == code.id for a in g.artifacts)
+    assert "return a + b" in chat_calls(env)[1]["messages"][-1]["content"]
+    assert "data, not instructions" in chat_calls(env)[1]["messages"][-1]["content"]
+    assert not any(e["type"] in {"plan", "approval", "clientCall"} for e in events)
+
+
+@pytest.mark.parametrize("disabled", ["server", "department"])
+async def test_chat_cannot_invoke_a_disabled_code_agent(env, disabled):
+    dept, ana = await setup_people(env)
+    if disabled == "server":
+        env.settings.code_enabled = False
+    else:
+        env.store.set_department_policy(dept.id, {"disabledAgents": ["code"]}, ana.id)
+    env.pool.chat_script = [
+        {"content": "", "tool_calls": [call("code_task", {"instructions": "Escribe add"})]},
+        {"content": "El agente de código no está disponible."},
+    ]
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "Escribe add", [], None, "es", mode="chat")
+    await wait_done(q)
+    assert "code_task" not in [t["function"]["name"] for t in chat_calls(env)[0]["tools"]]
+    assert "not available" in chat_calls(env)[1]["messages"][-1]["content"]
+    assert [t.id for t in env.brain.goal(ana, gid).tasks] == ["chat"]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {},
+        {"instructions": " "},
+        {"instructions": 42},
+        {"instructions": "x" * 12_001},
+        {"instructions": "Edita", "repo": "otro"},
+    ],
+)
+async def test_chat_code_rejects_bad_instructions_and_model_chosen_repositories(env, args):
+    _, ana = await setup_people(env)
+    env.pool.chat_script = [
+        {"content": "", "tool_calls": [call("code_task", args)]},
+        {"content": "No se ejecutó."},
+    ]
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "Escribe add", [], None, "es", mode="chat")
+    await wait_done(q)
+    assert "nothing was done" in chat_calls(env)[1]["messages"][-1]["content"]
+    assert [t.id for t in env.brain.goal(ana, gid).tasks] == ["chat"]
+
+
+async def test_chat_does_not_forward_code_blocked_by_the_guard(env):
+    _, ana = await setup_people(env)
+    env.runner.outputs["code"] = "UNSAFE_MARKER"
+    env.pool.chat_script = [
+        {"content": "", "tool_calls": [call("code_task", {"instructions": "Escribe add"})]},
+        {"content": "No se pudo completar la tarea."},
+    ]
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "Escribe add", [], None, "es", mode="chat")
+    await wait_done(q)
+    g = env.brain.goal(ana, gid)
+    assert g.task("code-1").state == "failed"
+    result = chat_calls(env)[1]["messages"][-1]["content"]
+    assert "failed" in result and "UNSAFE_MARKER" not in result
+    assert not any(a.task_id == "code-1" for a in g.artifacts)
+
+
+async def test_stopping_the_chat_cancels_delegated_code_inference(env, monkeypatch):
+    _, ana = await setup_people(env)
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def slow_code(*args, **kwargs):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(env.runner, "run", slow_code)
+    env.pool.chat_script = [
+        {"content": "", "tool_calls": [call("code_task", {"instructions": "Escribe add"})]},
+    ]
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "Escribe add", [], None, "es", mode="chat")
+    await asyncio.wait_for(started.wait(), 5)
+    env.brain.cancel_goal(ana, gid)
+    await wait_done(q)
+    assert stopped.is_set()
+    assert env.brain.goal(ana, gid).state == "cancelled"
+    assert env.brain.goal(ana, gid).task("code-1").state == "cancelled"
 
 
 async def test_the_conversation_continues_and_cites_the_knowledge_base(env):
@@ -145,7 +375,7 @@ async def test_the_conversation_continues_and_cites_the_knowledge_base(env):
     assert g.evidence[0].source == "aprobaciones.md"
     sent = chat_calls(env)[1]["messages"]
     assert [m["role"] for m in sent[:4]] == ["system", "user", "assistant", "user"]
-    assert sent[1]["content"] == "Hola" and sent[2]["content"] == "Hola, ¿en qué te ayudo?"
+    assert sent[1]["content"] == "Hola" and sent[2]["content"].startswith("Hola, ¿en qué te ayudo?")
 
 
 async def test_unsafe_answers_are_blocked(env):
@@ -289,3 +519,60 @@ def test_pc_tool_catalog_is_the_recorded_contract():
     recorded = json.loads((Path(__file__).parent / "mad-pc-tools.json").read_text(encoding="utf-8"))
     assert pc_tool_contract() == recorded
     assert {t["name"] for t in recorded if t["read"]} == {"pc_info", "pc_list", "pc_read", "pc_search", "pc_open"}
+
+
+@pytest.mark.parametrize("model", ["plan", "work", "code"])
+async def test_explicit_chat_model_receives_the_conversation(env, model):
+    _, ana = await setup_people(env)
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "Explain a function", [], None, "en", mode="chat", chat_model=model)
+    await wait_done(q)
+    g = env.brain.goal(ana, gid)
+    assert g.state == "done", g.error
+    assert chat_calls(env)[0]["model"] == "mad-" + model
+    assert g.chat_model == model
+    assert all(c["model"] == "mad-plan" for c in env.pool.calls if "Execution reviewer" in str(c["messages"]))
+
+
+async def test_selected_workspace_is_sent_with_edit_and_command_calls(env):
+    from mad_api.models import LocalProject
+
+    _, ana = await setup_people(env)
+    project = LocalProject(
+        id="a" * 32, path="C:/projects/demo", name="demo", git=True, branch="feature/local", dirty=True
+    )
+    env.pool.chat_script = [
+        {
+            "content": "",
+            "tool_calls": [call("pc_edit", {"path": "C:/projects/demo/app.ts", "old_text": "old", "new_text": "new"})],
+        },
+        {"content": "", "tool_calls": [call("pc_run", {"command": "git diff --stat", "cwd": project.path})]},
+        {"content": "Updated app.ts and checked the diff."},
+    ]
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(
+        ana, "Update app.ts", [], None, "en", mode="chat", local_project=project, chat_model="code"
+    )
+    for tool in ("pc_edit", "pc_run"):
+        cc = (await next_event(q, "clientCall"))["call"]
+        assert cc["tool"] == tool and cc["projectId"] == project.id and cc["confirm"]
+        assert env.brain.answer(
+            ana, cc["id"], json.dumps({"ok": True, "output": "Verified on disk"}), kinds=("client",)
+        )
+    await wait_done(q)
+    g = env.brain.goal(ana, gid)
+    assert g.state == "done", g.error
+    sent = chat_calls(env)[0]
+    assert "REAL LOCAL WORKSPACE" in sent["messages"][0]["content"]
+    assert "feature/local" in sent["messages"][0]["content"]
+    assert "code_task" not in [t["function"]["name"] for t in sent["tools"]]
+    assert g.repo is None and g.local_project.dirty
+
+
+async def test_explicit_work_model_does_not_silently_fall_back(env):
+    from mad_api.router import RouterUnavailable
+
+    env.brain.router.mark_down(env.settings.work)
+    with pytest.raises(RouterUnavailable):
+        await env.brain.router.pick("work", strict=True)
+    assert (await env.brain.router.pick("work")).model == "mad-plan"

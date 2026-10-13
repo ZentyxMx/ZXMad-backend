@@ -23,7 +23,9 @@ from ..llm import LlmError
 from ..models import (
     ACTIVE,
     Attachment,
+    ChatModel,
     Goal,
+    LocalProject,
     Task,
     event,
     now_ms,
@@ -211,6 +213,8 @@ class Goals(BrainBase):
         context_id: str | None = None,
         follow_up: str | None = None,
         mode: str = "documents",
+        local_project: LocalProject | None = None,
+        chat_model: ChatModel = "auto",
         client_tools: list[dict[str, Any]] | None = None,
     ) -> str:
         if idempotency_key:
@@ -227,6 +231,19 @@ class Goals(BrainBase):
             raise GoalError("attachments need different names")
         if repo and (self.code is None or self.code.repo(repo, employee.department_id) is None):
             raise GoalError(f"unknown repository {repo!r} for your department")
+        if local_project:
+            if mode != "chat" or repo:
+                raise GoalError("a local project requires chat mode without a server repository")
+            if "pc" in self.policy(employee.department_id).disabled_agents:
+                raise GoalError("PC tools are disabled for your department")
+        if chat_model != "auto":
+            if mode != "chat" or chat_model not in ("plan", "work", "code", "vision"):
+                raise GoalError("invalid chat model")
+            endpoint = getattr(self.s, chat_model, None)
+            if endpoint is None or (chat_model == "code" and not self.s.code_enabled):
+                raise GoalError("the selected chat model is not configured")
+            if chat_model in self.policy(employee.department_id).disabled_agents:
+                raise GoalError("the selected model is disabled for your department")
         title = next((line.strip() for line in text.splitlines() if line.strip()), "")
         goal_id = f"g-{uuid.uuid4().hex[:12]}"
         # PDF and DOCX parsing is CPU work: off the event loop.
@@ -262,6 +279,8 @@ class Goals(BrainBase):
             token_budget=self.s.goal_token_budget,
             budget_usd=self.s.goal_usd_budget,
             repo=repo or None,
+            local_project=local_project,
+            chat_model=chat_model,
             origin=origin,
             context_id=context_id[:200] if context_id else None,
             follow_up=follow_up,
