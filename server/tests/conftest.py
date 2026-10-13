@@ -8,8 +8,9 @@ import pytest
 from qdrant_client import AsyncQdrantClient
 
 from mad_api.agents import AgentRun
-from mad_api.brain import Brain, EventBus
+from mad_api.brain import Brain
 from mad_api.config import Endpoint, Settings
+from mad_api.events import EventBus
 from mad_api.guard import SafetyGuard
 from mad_api.llm import OpenAICompat
 from mad_api.models import Usage
@@ -116,8 +117,8 @@ class Pool:
 
 
 class FakeRunner:
-    """Stands in for CrewAI: retrievers search the knowledge base (tools run in a worker
-    thread, as in CrewAI), other agents answer from their prompt."""
+    """Stands in for the agents' tool loop: retrievers search the knowledge base through their
+    tool, other agents answer from their prompt."""
 
     def __init__(self) -> None:
         self.outputs: dict[str, str] = {}
@@ -130,8 +131,8 @@ class FakeRunner:
             if "SEARCH_MANY" in prompt:
                 # An agent that keeps rephrasing the same search.
                 for _ in range(6):
-                    self.search_log.append(await asyncio.to_thread(kb._run, "aprobaciones permisos", 4))
-            found = await asyncio.to_thread(kb._run, "aprobaciones permisos", 4)
+                    self.search_log.append(await kb.run("aprobaciones permisos", 4))
+            found = await kb.run("aprobaciones permisos", 4)
             ids = [line.split("]")[0][1:] for line in found.splitlines() if line.startswith("[S")]
             return AgentRun(f"- Hallazgo [{ids[0]}]" if ids else "Nada.", usage, endpoint.model)
         if spec.id in self.outputs:
@@ -177,6 +178,7 @@ async def env(tmp_path: Path):
     )
     brain.start()
     yield Env(brain, store, kb, pool, runner, settings)
+    await brain.stop()
 
 
 async def wait_done(q: asyncio.Queue, timeout: float = 10.0) -> list[dict]:

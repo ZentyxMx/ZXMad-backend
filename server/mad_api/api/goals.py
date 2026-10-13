@@ -1,0 +1,129 @@
+"""Goals: submit, list, read, execute, cancel, delete, retry, audit and artifacts."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.responses import Response
+
+from .. import audit as chain
+from ..brain import GoalError
+from ..store import Employee
+from .deps import Api, guarded
+from .schemas import (
+    SubmitIn,
+)
+
+
+def build_router(api: Api) -> APIRouter:
+    router = APIRouter()
+    svc, employee = api.svc, api.employee
+
+    @router.post("/v1/goals")
+    async def submit(
+        body: SubmitIn,
+        emp: Employee = Depends(employee),
+        idempotency_key: str | None = Header(default=None, max_length=100),
+    ) -> dict[str, str]:
+        try:
+            gid = await svc().brain.submit(
+                emp,
+                body.text,
+                body.attachments,
+                body.autonomy,
+                body.locale or "",
+                idempotency_key or None,
+                body.repo,
+                follow_up=body.follow_up,
+                mode=body.mode,
+                client_tools=[t.model_dump() for t in body.client_tools],
+            )
+        except GoalError as e:
+            raise HTTPException(422, str(e)) from e
+        return {"id": gid}
+
+    @router.get("/v1/goals")
+    async def goals(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        return svc().brain.goals(emp)
+
+    @router.get("/v1/goals/{goal_id}")
+    async def goal(goal_id: str, emp: Employee = Depends(employee)) -> dict[str, Any]:
+        g = guarded(lambda: svc().brain.goal(emp, goal_id))
+        data = g.dump()
+        for k in ("ownerId", "departmentId", "tokenBudget"):
+            data.pop(k, None)
+        return data
+
+    @router.post("/v1/goals/{goal_id}/execute")
+    async def execute(goal_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:
+        guarded(lambda: svc().brain.execute(emp, goal_id))
+        return {"ok": True}
+
+    @router.post("/v1/goals/{goal_id}/cancel")
+    async def cancel(goal_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:
+        guarded(lambda: svc().brain.cancel_goal(emp, goal_id))
+        return {"ok": True}
+
+    @router.delete("/v1/goals/{goal_id}")
+    async def delete(goal_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:
+        guarded(lambda: svc().brain.delete_goal(emp, goal_id))
+        return {"ok": True}
+
+    @router.post("/v1/goals/{goal_id}/tasks/{task_id}/cancel")
+    async def cancel_task(goal_id: str, task_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:
+        guarded(lambda: svc().brain.cancel_task(emp, goal_id, task_id))
+        return {"ok": True}
+
+    @router.post("/v1/goals/{goal_id}/tasks/{task_id}/retry")
+    async def retry_task(goal_id: str, task_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:
+        guarded(lambda: svc().brain.retry_task(emp, goal_id, task_id))
+        return {"ok": True}
+
+    def owned_scope(emp: Employee, goal_id: str) -> None:
+        """A goal's audit is readable by its owner, also after the goal was deleted."""
+        try:
+            svc().brain.goal(emp, goal_id)
+        except GoalError:
+            entries = svc().store.audit_of(goal_id)
+            if not entries or entries[0]["employeeId"] != emp.id:
+                raise HTTPException(404, "goal not found") from None
+
+    @router.get("/v1/goals/{goal_id}/audit")
+    def audit(goal_id: str, emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        owned_scope(emp, goal_id)
+        return svc().store.audit_of(goal_id)
+
+    @router.get("/v1/goals/{goal_id}/audit/verify")
+    def audit_verify(goal_id: str, emp: Employee = Depends(employee)) -> dict[str, Any]:
+        owned_scope(emp, goal_id)
+        return chain.verify(svc().store.audit_of(goal_id))
+
+    @router.get("/v1/goals/{goal_id}/artifacts/{artifact_id}")
+    async def artifact(goal_id: str, artifact_id: str, emp: Employee = Depends(employee)) -> dict[str, Any]:
+        goal = guarded(lambda: svc().brain.goal(emp, goal_id))
+        art = next((a for a in goal.artifacts if a.id == artifact_id), None)
+        if art is not None and art.kind in ("image", "video"):
+            return {
+                "text": "",
+                "mimeType": art.mime_type,
+                "size": art.size,
+                "contentUrl": f"/v1/goals/{goal_id}/artifacts/{artifact_id}/content",
+            }
+        return {"text": guarded(lambda: svc().brain.artifact_text(emp, goal_id, artifact_id))}
+
+    @router.get("/v1/goals/{goal_id}/artifacts/{artifact_id}/content")
+    async def artifact_content(goal_id: str, artifact_id: str, emp: Employee = Depends(employee)) -> Response:
+        data, mime = guarded(lambda: svc().brain.artifact_bytes(emp, goal_id, artifact_id))
+        return Response(
+            data,
+            media_type=mime,
+            headers={"Content-Disposition": "inline", "X-Content-Type-Options": "nosniff", "Cache-Control": "private"},
+        )
+
+    @router.get("/v1/media")
+    def media_gallery(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        """The employee's images and videos across their goals (newest first)."""
+        return svc().brain.media_of(emp)
+
+    return router

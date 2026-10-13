@@ -24,7 +24,7 @@ class RecallRunner:
     async def run(self, spec, prompt, endpoint, tools, max_rounds, timeout_s):
         tool = next((t for t in tools if t.name == "memory_search"), None)
         if tool is not None and spec.id == "retriever" and not self.recalls:
-            self.recalls.append(await asyncio.to_thread(tool._run, "aprobar permisos", 3))
+            self.recalls.append(await tool.run("aprobar permisos", 3))
         return await self.inner.run(spec, prompt, endpoint, tools, max_rounds, timeout_s)
 
 

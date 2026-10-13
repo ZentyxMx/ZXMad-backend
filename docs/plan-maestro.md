@@ -8,7 +8,8 @@
 
 Esta versión adapta el plan 3.0 a las decisiones del 2026-10-06:
 
-- MAD es un **servicio independiente**: FastAPI + CrewAI, en Python.
+- MAD es un **servicio independiente**: FastAPI y agentes con un bucle de herramientas propio, en Python
+  (CrewAI hasta el 2026-10-11).
 - MAD **es el Control Plane**.
 - MADI solo lo usa por HTTP + SSE y no aplica políticas por su cuenta.
 
@@ -31,7 +32,7 @@ Principios:
 1. **MAD es la autoridad de ejecución y seguridad.** Ningún cliente, agente ni modelo se salta
    sus políticas.
 2. **Ninguna acción crítica ocurre sin aprobación explícita del empleado.**
-3. **Los agentes son especialistas; el Brain orquesta.** CrewAI ejecuta un agente por nodo del
+3. **Los agentes son especialistas; el Brain orquesta.** El bucle de `agents.py` ejecuta un agente por nodo del
    grafo. El planificador de MAD controla el paralelismo, la cancelación, los reintentos, el
    presupuesto y el Safety Guard.
 4. **Todo lo ejecutado se puede explicar, auditar y reproducir.**
@@ -43,7 +44,7 @@ Principios:
 | Capa | Tecnología |
 |---|---|
 | Control Plane y API | Python 3.13, FastAPI, SSE (`/v1`) |
-| Agentes | CrewAI (un agente por nodo, sin telemetría) |
+| Agentes | Bucle de herramientas propio y async (un agente por nodo; CrewAI hasta 2026-10-11) |
 | Gateway de inferencia | LiteLLM Proxy (Docker); directo a NVIDIA en `local.ps1` |
 | Inferencia | vLLM (servidor GPU), Ollama (perfil opcional), NVIDIA (modo nube) |
 | Razonamiento | NVIDIA Nemotron 3 Super; respaldo opcional DeepSeek-R1 Distilled |
@@ -123,7 +124,7 @@ familia de modelos.
 ```text
 server/mad_api/
 ├── main.py         # rutas /v1, SSE, auth, límite de peticiones, idempotencia
-├── brain.py        # ciclo del objetivo
+├── brain/          # ciclo del objetivo; base.py tiene la Action Gate (política + HITL + auditoría)
 ├── plan.py         # DAG tipado y validado
 ├── router.py       # rol → endpoint, salud con caché
 ├── registry.py     # contrato de agente: capacidades, riesgo, herramientas, límites, HITL
@@ -136,7 +137,7 @@ server/mad_api/
 ├── events.py       # bus de eventos (memoria o NATS JetStream) con reenvío
 ├── metrics.py      # métricas Prometheus y logs JSON
 ├── guard.py · rag.py · store.py · llm.py · prompts.py · text.py · config.py · admin.py
-├── agents.py       # especialistas CrewAI (retriever, research, analyst, docs, code)
+├── agents.py       # especialistas: bucle de herramientas propio (retriever, research, analyst, docs, code)
 ├── migrations/     # Alembic
 │
 ├── code/           # 11.3: worktree, exec, testparse, fixloop, diff
@@ -535,15 +536,18 @@ Servicios:
 
 ```text
 mad-api · postgres · qdrant · nats · litellm
+mad-worker × N                            (perfil workers, `-Workers N`)
 vllm-plan · vllm-code · vllm-guard        (perfil gpu)
 ollama                                    (perfil ollama)
-prometheus                                (perfil observability)
+prometheus · jaeger                       (perfil observability)
 ```
 
 - No se ejecutan todos los modelos a la vez si la GPU no tiene VRAM. El pool se reparte por GPU
   en `.env`.
 - Programar la carga según la VRAM disponible queda para después de verificar el hardware.
-- Opcionales futuros: redis, minio (artefactos) y trazas OpenTelemetry.
+- Un objetivo corre solo en el proceso que tiene su *lease*; `mad-worker` y `mad-api` se reparten
+  los objetivos y uno toma los de otro que muere. Artefactos y worktrees en volúmenes compartidos
+  (un servidor; MinIO queda para varios hosts).
 
 ---
 
@@ -563,6 +567,10 @@ Mínimo:
 - latencia de las aprobaciones.
 
 `GET /metrics` en formato Prometheus, protegido con `MAD_METRICS_TOKEN`.
+
+Trazas OpenTelemetry opcionales (extra `otel`, `MAD_OTEL_ENDPOINT`): un span por objetivo, tarea,
+agente, llamada a modelo, herramienta, decisión de la Action Gate y veredicto del guard, solo con
+ids y decisiones (`mad_api/tracing.py`).
 
 ---
 
@@ -955,6 +963,11 @@ audit --> ledger["Cadena de solo inserción"]
 | 2026-10-06 | Se avanza fase a fase, con prueba manual del usuario al cierre de cada una |
 | 2026-10-06 | 11.4 (imagen, video, visión) usa los modelos alojados de NVIDIA |
 | 2026-10-06 | Excepción a la regla del agente `code`: puede delegar en Claude Code, con permiso del operador por repositorio y aprobación por tarea |
+| 2026-10-11 | Revisión de arquitectura: Brain en paquete, Action Gate única para toda acción con efectos, rutas `/v1` por recurso |
+| 2026-10-11 | Escalado: lease por objetivo, roles `all`/`api`/`worker`, comandos entre procesos, límite y uso compartidos en la base |
+| 2026-10-11 | CrewAI se sustituye por un bucle de herramientas propio y async (`agents.py`) |
+| 2026-10-11 | Trazas OpenTelemetry como extra opcional; Jaeger en el perfil observability |
+| 2026-10-11 | Artefactos en volúmenes compartidos (un servidor); MinIO solo si hace falta más de un host |
 
 ---
 

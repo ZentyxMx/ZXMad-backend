@@ -44,11 +44,13 @@ JSON `{"detail": "…"}` con estos códigos:
 
 ```json
 {"name":"mad-api","version":"0.2.0","api":1,"guard":true,"semantic":true,"roles":["plan","work"],
- "events":"nats","approvalTtlS":3600,"mcp":1,"repos":1,
+ "events":"nats","resync":true,"approvalTtlS":3600,"mcp":1,"repos":1,
  "media":{"image":true,"video":true,"vision":true}}
 ```
 
-Un cliente comprueba `api == 1` antes de pedir el token.
+Un cliente comprueba `api == 1` antes de pedir el token. `resync: true` (desde 2026-10-11): al
+reconectar con `Last-Event-ID`, el stream avisa con `resync` si el reenvío puede tener huecos, así
+que el cliente solo recarga su estado entonces. Sin ese campo, recarga en cada reconexión.
 
 ## Rutas
 
@@ -116,11 +118,14 @@ Tiempos en milisegundos Unix. JSON en camelCase.
 ### Formato y reenvío
 
 - Cada evento llega como `id: <n>` + `data: {"type": …}`, y solo llegan los eventos del empleado.
-- Los ids crecen, aunque no siempre de uno en uno.
+- Los ids crecen, aunque no siempre de uno en uno, también entre reinicios de MAD (enteros grandes;
+  trátalos como opacos).
 - Cada 15 s llega un comentario `: keepalive`. Si pasan unos 45 s sin bytes, el cliente reconecta
   con `Last-Event-ID: <último id>` (o `?after=<id>`) y recibe lo que se perdió.
 - MAD guarda los últimos `MAD_EVENT_REPLAY` eventos por empleado (en NATS, según la retención del
-  stream). Si el hueco es mayor, el cliente vuelve a pedir `/v1/goals` y `/v1/pending`.
+  stream). Si al reconectar no puede garantizar que el reenvío esté completo (MAD se reinició, o se
+  descartaron eventos del hueco), el stream empieza con `{"type": "resync"}` (sin `id`): el cliente
+  vuelve a pedir `/v1/goals` y `/v1/pending` en vez de fiarse del reenvío. Desde 2026-10-11.
 
 ### Tipos
 
@@ -140,6 +145,7 @@ Tiempos en milisegundos Unix. JSON en camelCase.
 | `clientCall` / `clientCallClosed` | `call:{id, goalId, taskId, tool, args, confirm, risk, action, actionClass, createdAt, expiresAt}` / `id`. Modo chat: una acción en el PC del empleado (`pc_list`, `pc_read`, `pc_search`, `pc_open`, `pc_write`, `pc_mkdir`, `pc_move`, `pc_delete`, `pc_run`) o una de sus `clientTools` (`int_*`, `mcp_*`) que el cliente ejecuta y contesta con `POST /v1/client-calls/{id}/result`. `confirm`: el Policy Engine pide confirmación (todo lo que no es lectura). Sin respuesta en 10 min cuenta como "no hecho" |
 | `testResult` | `goalId, taskId, result:{phase, command, at, passed, framework, total, failed, errors, skipped, failures, summary}` (agente `code` con repositorio) |
 | `goalDeleted` | `goalId` |
+| `resync` | (nada) primer evento de una reconexión cuyo reenvío puede tener huecos: recargar el estado |
 
 ### Tarjetas de aprobación
 

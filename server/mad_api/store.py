@@ -27,6 +27,7 @@ from sqlalchemy import (
     String,
     Text,
     create_engine,
+    delete,
     inspect,
     select,
     update,
@@ -77,6 +78,9 @@ class GoalRow(Base):
     updated_at: Mapped[int] = mapped_column(BigInteger)
     data: Mapped[dict[str, Any]] = mapped_column(JSON)
     idempotency_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Only the holder of a live lease runs the goal (scale-out: several API or worker processes).
+    lease_owner: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    lease_until: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
 class AuditRow(Base):
@@ -193,6 +197,32 @@ class DepartmentPolicyRow(Base):
     data: Mapped[dict[str, Any]] = mapped_column(JSON)
     updated_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
     updated_by: Mapped[str] = mapped_column(String(64))
+
+
+class GoalCommandRow(Base):
+    """A command for a goal that runs in another process (cancel the goal or one task). Its
+    lease holder applies it on its next heartbeat."""
+
+    __tablename__ = "goal_commands"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    goal_id: Mapped[str] = mapped_column(String(64), index=True)
+    kind: Mapped[str] = mapped_column(String(24))  # cancel | cancel_task
+    task_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    done_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+
+
+class RateHit(Base):
+    """Requests per key and minute, shared by every API process (`MAD_RATE_LIMIT_SHARED`)."""
+
+    __tablename__ = "rate_hits"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    window: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    count: Mapped[int] = mapped_column(Integer)
+
+
+ACTIVE_STATES = ("planning", "running", "paused", "synthesizing", "verifying")
 
 
 def hash_token(token: str) -> str:
@@ -418,10 +448,118 @@ class Store:
 
     def active_goals(self) -> list[Goal]:
         with self.session() as s:
-            rows = s.scalars(
-                select(GoalRow).where(GoalRow.state.in_(["planning", "running", "paused", "synthesizing", "verifying"]))
-            ).all()
+            rows = s.scalars(select(GoalRow).where(GoalRow.state.in_(ACTIVE_STATES))).all()
             return [Goal.model_validate(r.data) for r in rows]
+
+    # ---- leases (one runner per goal) ------------------------------------------------------
+
+    def claim_goal(self, goal_id: str, owner: str, ttl_ms: int) -> tuple[bool, str | None]:
+        """Takes the goal's lease when it is free, expired or already ours (one atomic UPDATE, so
+        two processes can never both win). Returns whether it was taken and the previous holder."""
+        now = now_ms()
+        with self.session.begin() as s:
+            previous = s.scalar(select(GoalRow.lease_owner).where(GoalRow.id == goal_id))
+            won = s.execute(
+                update(GoalRow)
+                .where(
+                    GoalRow.id == goal_id,
+                    (GoalRow.lease_owner.is_(None)) | (GoalRow.lease_owner == owner) | (GoalRow.lease_until < now),
+                )
+                .values(lease_owner=owner, lease_until=now + ttl_ms)
+            ).rowcount
+        return won == 1, previous
+
+    def renew_leases(self, owner: str, goal_ids: list[str], ttl_ms: int) -> set[str]:
+        """Extends our leases; returns the goals we still hold (a lease is only lost when this
+        process stalled for longer than its TTL)."""
+        if not goal_ids:
+            return set()
+        with self.session.begin() as s:
+            s.execute(
+                update(GoalRow)
+                .where(GoalRow.id.in_(goal_ids), GoalRow.lease_owner == owner)
+                .values(lease_until=now_ms() + ttl_ms)
+            )
+            held = s.scalars(select(GoalRow.id).where(GoalRow.id.in_(goal_ids), GoalRow.lease_owner == owner)).all()
+        return set(held)
+
+    def release_goal(self, goal_id: str, owner: str) -> None:
+        with self.session.begin() as s:
+            s.execute(
+                update(GoalRow)
+                .where(GoalRow.id == goal_id, GoalRow.lease_owner == owner)
+                .values(lease_owner=None, lease_until=None)
+            )
+
+    def lease_of(self, goal_id: str) -> str | None:
+        """The holder of the goal's live lease (None when it is free or expired)."""
+        with self.session() as s:
+            row = s.execute(select(GoalRow.lease_owner, GoalRow.lease_until).where(GoalRow.id == goal_id)).first()
+        if row is None or row[0] is None or (row[1] or 0) < now_ms():
+            return None
+        return row[0]
+
+    def claimable_goals(self, owner: str, limit: int) -> list[str]:
+        """Active goals nobody holds (new ones from API processes, or orphans of a process that
+        died), oldest first."""
+        now = now_ms()
+        with self.session() as s:
+            return list(
+                s.scalars(
+                    select(GoalRow.id)
+                    .where(
+                        GoalRow.state.in_(ACTIVE_STATES),
+                        (GoalRow.lease_owner.is_(None)) | (GoalRow.lease_until < now) | (GoalRow.lease_owner == owner),
+                    )
+                    .order_by(GoalRow.created_at)
+                    .limit(limit)
+                ).all()
+            )
+
+    # ---- commands for goals running elsewhere ----------------------------------------------
+
+    def add_command(self, goal_id: str, kind: str, by: str, task_id: str | None = None) -> None:
+        with self.session.begin() as s:
+            s.add(GoalCommandRow(goal_id=goal_id, kind=kind, task_id=task_id, by=by, created_at=now_ms()))
+
+    def take_commands(self, goal_ids: list[str]) -> list[GoalCommandRow]:
+        """Open commands for these goals, marked as done (each one is applied once)."""
+        if not goal_ids:
+            return []
+        with self.session.begin() as s:
+            rows = list(
+                s.scalars(
+                    select(GoalCommandRow)
+                    .where(GoalCommandRow.goal_id.in_(goal_ids), GoalCommandRow.done_at.is_(None))
+                    .order_by(GoalCommandRow.id)
+                ).all()
+            )
+            for r in rows:
+                r.done_at = now_ms()
+            return rows
+
+    # ---- shared request limit ---------------------------------------------------------------
+
+    def hit(self, key: str, per_min: int) -> bool:
+        """Counts one request in the current minute; False when the key is over its limit."""
+        window = now_ms() // 60_000
+        for _ in range(3):
+            try:
+                with self.session.begin() as s:
+                    n = s.execute(
+                        update(RateHit)
+                        .where(RateHit.key == key, RateHit.window == window)
+                        .values(count=RateHit.count + 1)
+                    ).rowcount
+                    if n == 0:
+                        s.add(RateHit(key=key, window=window, count=1))
+                        s.flush()
+                    count = s.scalar(select(RateHit.count).where(RateHit.key == key, RateHit.window == window))
+                    s.execute(delete(RateHit).where(RateHit.key == key, RateHit.window < window))
+                return (count or 0) <= per_min
+            except IntegrityError:
+                continue  # another process created the row first: count on top of it
+        return False
 
     def delete_goal(self, goal_id: str) -> None:
         """Deletes the goal's content; its audit chain stays."""
@@ -715,21 +853,27 @@ class Store:
             return True
 
     def add_usage(self, employee_id: str, department_id: str | None, tokens: int, usd: float) -> None:
+        """Adds to today's counters with SQL increments, so processes spending at the same time
+        never lose each other's usage (the department limit is a hard one)."""
         tokens, usd, day = max(0, tokens), max(0.0, usd), today()
-        with self.session.begin() as s:
-            row = s.get(DailyUsage, (employee_id, day))
-            if row is None:
-                row = DailyUsage(employee_id=employee_id, day=day, tokens=0, usd=0.0)
-                s.add(row)
-            row.tokens += tokens
-            row.usd += usd
-            if department_id:
-                dept = s.get(DepartmentUsage, (department_id, day))
-                if dept is None:
-                    dept = DepartmentUsage(department_id=department_id, day=day, tokens=0, usd=0.0)
-                    s.add(dept)
-                dept.tokens += tokens
-                dept.usd += usd
+        rows: list[tuple[Any, dict[str, str]]] = [(DailyUsage, {"employee_id": employee_id, "day": day})]
+        if department_id:
+            rows.append((DepartmentUsage, {"department_id": department_id, "day": day}))
+        for _ in range(3):
+            try:
+                with self.session.begin() as s:  # one transaction for both counters
+                    for table, key in rows:
+                        cond = [getattr(table, k) == v for k, v in key.items()]
+                        n = s.execute(
+                            update(table).where(*cond).values(tokens=table.tokens + tokens, usd=table.usd + usd)
+                        ).rowcount
+                        if n == 0:
+                            s.add(table(**key, tokens=tokens, usd=usd))
+                            s.flush()
+                return
+            except IntegrityError:
+                continue  # created by another process meanwhile: increment it
+        raise RuntimeError("could not record usage")
 
     def usage_today(self, employee_id: str) -> tuple[int, float]:
         with self.session() as s:

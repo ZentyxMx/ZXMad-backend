@@ -174,7 +174,7 @@ async def test_unreachable_server_reports_a_redacted_error(tmp_path):
 
 
 class McpRunner:
-    """Stands in for CrewAI: the mcp agent makes the calls listed in `calls`."""
+    """Stands in for the tool loop: the mcp agent makes the calls listed in `calls`."""
 
     def __init__(self, inner, calls):
         self.inner = inner
@@ -187,7 +187,7 @@ class McpRunner:
         tool = next(t for t in tools if t.name == "mcp_call")
         assert "tickets.create_ticket [EXTERNAL_SIDE_EFFECT]" in tool.description
         for name, args in self.calls:
-            self.outputs.append(await asyncio.to_thread(tool._run, name, args))
+            self.outputs.append(await tool.run(name, args))
         from mad_api.agents import AgentRun
         from mad_api.models import Usage
 

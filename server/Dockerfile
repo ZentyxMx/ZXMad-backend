@@ -5,10 +5,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_M
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.18 /uv /usr/local/bin/uv
 WORKDIR /app
+# Optional extras, e.g. MAD_EXTRAS=otel for OpenTelemetry traces.
+ARG MAD_EXTRAS=""
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --frozen --no-dev --no-install-project ${MAD_EXTRAS:+--extra $MAD_EXTRAS}
 COPY mad_api ./mad_api
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev ${MAD_EXTRAS:+--extra $MAD_EXTRAS}
 
 RUN useradd --create-home --uid 10001 mad && mkdir -p /data/artifacts /data/mcp /work && chown -R mad /data /work
 USER mad

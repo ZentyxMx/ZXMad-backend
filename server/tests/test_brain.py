@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import pytest
@@ -145,3 +146,45 @@ async def test_repeated_searches_are_told_to_stop(env):
     assert sum("[S1]" in e for e in log) == 2
     assert sum(e.startswith("Nothing new") for e in log) == 6
     assert sum(e.startswith("Search limit reached") for e in log) == 4
+
+
+async def test_finished_goals_leave_memory_but_stay_queryable(env):
+    _, ana = await setup_people(env)
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "¿Cómo aprueba permisos MADI?", [], None, "es")
+    assert gid in env.brain.runs
+    await wait_done(q)
+    for _ in range(100):  # the driver lets go of the run right after `done`
+        if gid not in env.brain.runs:
+            break
+        await asyncio.sleep(0.01)
+    assert gid not in env.brain.runs
+    env.brain.goal(ana, gid)  # reading it does not bring it back
+    assert gid not in env.brain.runs
+    assert env.brain.goal(ana, gid).state == "done"
+    assert [g["id"] for g in env.brain.goals(ana)] == [gid]
+
+
+async def test_agents_wait_for_a_slot_across_goals(env):
+    _, ana = await setup_people(env)
+    inner, peak, running = env.brain.runner, [0], [0]
+
+    class Counting:
+        async def run(self, *args, **kw):
+            running[0] += 1
+            peak[0] = max(peak[0], running[0])
+            try:
+                await asyncio.sleep(0.05)
+                return await inner.run(*args, **kw)
+            finally:
+                running[0] -= 1
+
+    env.brain.runner = Counting()
+    env.brain._agent_slots = asyncio.Semaphore(1)
+    q = env.brain.bus.subscribe(ana.id)
+    first = await env.brain.submit(ana, "¿Cómo aprueba permisos MADI?", [], None, "es")
+    second = await env.brain.submit(ana, "¿Y si nadie responde?", [], None, "es")
+    await wait_done(q)
+    await wait_done(q)
+    assert env.brain.goal(ana, first).state == "done" and env.brain.goal(ana, second).state == "done"
+    assert peak[0] == 1

@@ -86,7 +86,7 @@ async def test_ops_changes_are_critical_even_when_autonomous(role_env):
             tool = next(t for t in tools if t.name == "mcp_call")
             assert "ci.create_ticket" in tool.description and "jira." not in tool.description
             for name, args in (("ci.search_tickets", {"query": "build"}), ("ci.create_ticket", {"title": "rerun"})):
-                self.outputs.append(await asyncio.to_thread(tool._run, name, args))
+                self.outputs.append(await tool.run(name, args))
             return AgentRun("ok", Usage(input_tokens=5), endpoint.model)
 
     runner = OpsRunner(env.brain.runner)

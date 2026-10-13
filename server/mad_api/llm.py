@@ -1,6 +1,6 @@
 """OpenAI-compatible client for the vLLM pool (planner, synthesis, verifier, guard, embeddings).
-Agents call models through CrewAI; MAD's own roles use this client so they can stream and
-account tokens precisely."""
+MAD's own roles and the specialists' tool loop (agents.py) use it, so every model call is
+sealed, streamed when useful and accounted precisely."""
 
 from __future__ import annotations
 

@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
+from . import tracing
 from .config import Endpoint
 from .llm import LlmError, OpenAICompat
 from .plan import extract_json
@@ -185,20 +186,28 @@ class SafetyGuard:
 
     async def check_input(self, text: str) -> Verdict:
         """User-side content: goal text, attachments, chat messages."""
-        pieces = [text[i : i + CHUNK_CHARS] for i in range(0, len(text), CHUNK_CHARS)] or [""]
-        for piece in pieces:
-            v = await self._ask(piece, None, "User Safety")
-            if not v.safe:
-                return v
-        return Verdict(True)
+        with tracing.span("mad.guard", side="input", chars=len(text)) as s:
+            pieces = [text[i : i + CHUNK_CHARS] for i in range(0, len(text), CHUNK_CHARS)] or [""]
+            verdict = Verdict(True)
+            for piece in pieces:
+                v = await self._ask(piece, None, "User Safety")
+                if not v.safe:
+                    verdict = v
+                    break
+            tracing.set(s, safe=verdict.safe, reason=verdict.reason)
+            return verdict
 
     async def check_output(self, prompt: str, response: str) -> Verdict:
         """A model answer in context; only "Response Safety" decides (an unsafe question must
         not block a safe refusal)."""
         prompt = prompt[-4_000:]
-        pieces = [response[i : i + CHUNK_CHARS] for i in range(0, len(response), CHUNK_CHARS)] or [""]
-        for piece in pieces:
-            v = await self._ask(prompt, piece, "Response Safety")
-            if not v.safe:
-                return v
-        return Verdict(True)
+        with tracing.span("mad.guard", side="output", chars=len(response)) as s:
+            pieces = [response[i : i + CHUNK_CHARS] for i in range(0, len(response), CHUNK_CHARS)] or [""]
+            verdict = Verdict(True)
+            for piece in pieces:
+                v = await self._ask(prompt, piece, "Response Safety")
+                if not v.safe:
+                    verdict = v
+                    break
+            tracing.set(s, safe=verdict.safe, reason=verdict.reason)
+            return verdict

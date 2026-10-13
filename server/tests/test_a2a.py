@@ -185,7 +185,6 @@ class RemoteRunner:
         self.inner, self.calls, self.outputs = inner, calls, []
 
     async def run(self, spec, prompt, endpoint, tools, max_rounds, timeout_s):
-        import asyncio
 
         from mad_api.agents import AgentRun
         from mad_api.models import Usage
@@ -195,7 +194,7 @@ class RemoteRunner:
         tool = next(t for t in tools if t.name == "remote_ask")
         assert "legal [" in tool.description
         for agent, text in self.calls:
-            self.outputs.append(await asyncio.to_thread(tool._run, agent, text))
+            self.outputs.append(await tool.run(agent, text))
         return AgentRun(" | ".join(o[:100] for o in self.outputs), Usage(input_tokens=5), endpoint.model)
 
 

@@ -2,9 +2,11 @@
 #
 #   .\mad.ps1 up                       # cloud mode: NVIDIA's hosted models (asks for the nvapi- key)
 #   .\mad.ps1 up -Gpu                  # GPU server: local vLLM pool (fill the model repos in .env)
-#   .\mad.ps1 up -Ollama -Observability  # optional profiles: Ollama, Prometheus (127.0.0.1:9090)
+#   .\mad.ps1 up -Ollama -Observability  # optional profiles: Ollama, Prometheus (127.0.0.1:9090) and
+#                                       # Jaeger traces (127.0.0.1:16686)
 #   .\mad.ps1 up -Gpu -Claude          # + mad-claude: code delegation to Claude Code (asks for the Anthropic key)
 #   .\mad.ps1 up -PcCode               # cloud mode + the code agent on this PC's GPU (Ollama, MADI repo)
+#   .\mad.ps1 up -Workers 2            # + 2 mad-worker runners next to mad-api (goals spread by lease)
 #   .\mad.ps1 employee "Tu nombre" [-Department General] [-Admin]   # prints the token once
 #   .\mad.ps1 admin list-employees | rotate-token <id> | revoke <id> | set-role <id> admin | verify-audit <goal>
 #   .\mad.ps1 status | logs | down
@@ -21,7 +23,8 @@ param(
     [switch]$Ollama,
     [switch]$Observability,
     [switch]$Claude,
-    [switch]$PcCode
+    [switch]$PcCode,
+    [ValidateRange(0, 32)][int]$Workers = 0
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -70,6 +73,8 @@ function Compose {
     if ($Ollama) { $files += @("--profile", "ollama") }
     if ($Observability) { $files += @("--profile", "observability") }
     if ($Claude) { $files += @("--profile", "claude") }
+    # `down` always includes the workers, so none is left running.
+    if ($Workers -gt 0 -or $Command -eq "down") { $files += @("--profile", "workers") }
     # Docker writes progress to stderr; PowerShell 5.1 must not treat that as an error.
     $previous = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
@@ -120,7 +125,14 @@ switch ($Command) {
         # Compose reads MAD_METRICS_TOKEN from the environment for Prometheus' secret.
         $metrics = Get-Content ".env" | Where-Object { $_ -like "MAD_METRICS_TOKEN=*" } | Select-Object -First 1
         if ($metrics) { $env:MAD_METRICS_TOKEN = $metrics.Substring("MAD_METRICS_TOKEN=".Length) }
-        Compose @("up", "-d", "--build")
+        $upArgs = @("up", "-d", "--build")
+        if ($Workers -gt 0) { $upArgs += @("--scale", "mad-worker=$Workers") }
+        if ($Observability) {
+            # Traces: the image gets the OpenTelemetry extra and sends spans to Jaeger.
+            $env:MAD_EXTRAS = "otel"
+            $env:MAD_OTEL_ENDPOINT = "http://jaeger:4318"
+        }
+        Compose $upArgs
         if ($PcCode -and -not $Gpu) {
             # The code model of litellm/cloud.yaml (mad-code), once: about 5.2 GB, kept in ollama-data.
             Compose @("exec", "-T", "ollama", "ollama", "pull", "qwen3:8b")

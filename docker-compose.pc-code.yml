@@ -40,10 +40,15 @@ services:
         madi: ${MADI_REPO_PATH:-../madi}
 
   mad-api:
-    environment:
+    environment: &pccode-env
       MAD_CODE_ENABLED: "true"
       # New projects from MAD's architecture templates (POST /v1/projects), in this folder of the PC.
       MAD_PROJECTS_ROOT: /projects
-    volumes:
+    volumes: &pccode-volumes
       - ${MADI_REPO_PATH:-../madi}:/repos/madi
       - ${MAD_PROJECTS_PATH:-../proyectos}:/projects
+
+  # Extra runners (`-Workers`) see the same repositories and projects.
+  mad-worker:
+    environment: *pccode-env
+    volumes: *pccode-volumes

@@ -1,0 +1,107 @@
+[
+ {
+  "name": "pc_info",
+  "args": [],
+  "required": [],
+  "read": true
+ },
+ {
+  "name": "pc_list",
+  "args": [
+   "path"
+  ],
+  "required": [
+   "path"
+  ],
+  "read": true
+ },
+ {
+  "name": "pc_read",
+  "args": [
+   "offset",
+   "path"
+  ],
+  "required": [
+   "path"
+  ],
+  "read": true
+ },
+ {
+  "name": "pc_search",
+  "args": [
+   "path",
+   "query"
+  ],
+  "required": [
+   "path",
+   "query"
+  ],
+  "read": true
+ },
+ {
+  "name": "pc_open",
+  "args": [
+   "target"
+  ],
+  "required": [
+   "target"
+  ],
+  "read": true
+ },
+ {
+  "name": "pc_write",
+  "args": [
+   "append",
+   "content",
+   "path"
+  ],
+  "required": [
+   "path",
+   "content"
+  ],
+  "read": false
+ },
+ {
+  "name": "pc_mkdir",
+  "args": [
+   "path"
+  ],
+  "required": [
+   "path"
+  ],
+  "read": false
+ },
+ {
+  "name": "pc_move",
+  "args": [
+   "destination",
+   "source"
+  ],
+  "required": [
+   "source",
+   "destination"
+  ],
+  "read": false
+ },
+ {
+  "name": "pc_delete",
+  "args": [
+   "path"
+  ],
+  "required": [
+   "path"
+  ],
+  "read": false
+ },
+ {
+  "name": "pc_run",
+  "args": [
+   "command",
+   "cwd"
+  ],
+  "required": [
+   "command"
+  ],
+  "read": false
+ }
+]

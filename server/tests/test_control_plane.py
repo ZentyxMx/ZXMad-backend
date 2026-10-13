@@ -8,8 +8,7 @@ from dataclasses import replace
 import httpx
 import pytest
 
-from mad_api import audit, registry
-from mad_api import brain as brain_mod
+from mad_api import approvals, audit, registry
 from mad_api.brain import Brain
 from mad_api.budget import Budget
 from mad_api.config import Endpoint, Price, Settings
@@ -149,7 +148,6 @@ def risky_agent(monkeypatch):
     )
     specs = [*registry.SPECS, agent]
     monkeypatch.setattr(registry, "SPECS", specs)
-    monkeypatch.setattr(brain_mod, "SPECS", specs)
     return agent
 
 
@@ -220,7 +218,7 @@ async def test_autonomous_level_runs_high_risk_only_with_granted_permissions(env
 
 
 async def test_approval_decided_by_another_process_is_seen(env, risky_agent, monkeypatch):
-    monkeypatch.setattr(brain_mod, "DECISION_POLL_S", 0.05)
+    monkeypatch.setattr(approvals, "DECISION_POLL_S", 0.05)
     _, ana = await setup_people(env)
     env.pool.plan = {"tasks": [{"id": "p1", "agent": "publisher", "title": "Publicar"}]}
     q = env.brain.bus.subscribe(ana.id)
@@ -284,10 +282,12 @@ async def test_goals_resume_after_a_restart(env, tmp_path):
         ],
     )
     env.store.save_goal(goal)
+    # The process that ran it died: its lease is still there, expired.
+    assert env.store.claim_goal(goal.id, "old-process", ttl_ms=-1) == (True, None)
     env.store.open_pending("ap-old", goal.id, ana.id, None, "approval", {"id": "ap-old"}, now_ms() + 60_000)
     bus = EventBus()
     fresh = Brain(
-        env.settings,
+        env.settings.model_copy(update={"instance_id": "fresh-process"}),
         env.store,
         env.kb,
         env.brain.llm,
@@ -347,15 +347,38 @@ async def test_network_seal_only_allows_configured_hosts():
 # ---- events -----------------------------------------------------------------------------------
 
 
+def drain(q):
+    return [q.get_nowait() for _ in range(q.qsize())]
+
+
 async def test_event_bus_replays_after_an_id():
     bus = EventBus(replay=3)
+    first = bus.subscribe("e-1")
     for i in range(5):
         bus.publish("e-1", {"type": "log", "n": i})
     bus.publish("e-2", {"type": "log", "n": 99})
-    q = bus.subscribe("e-1", after=3)
-    got = [q.get_nowait() for _ in range(q.qsize())]
-    assert [e["n"] for e in got] == [3, 4] and [e.seq for e in got] == [4, 5]
-    assert bus.subscribe("e-1", after=0).qsize() == 3  # only the last 3 are kept
+    ids = [e.seq for e in drain(first)]
+    assert ids == sorted(ids) and len(set(ids)) == 5
+    got = drain(bus.subscribe("e-1", after=ids[2]))
+    assert [e["n"] for e in got] == [3, 4] and [e.seq for e in got] == ids[3:]
+
+
+async def test_a_replay_that_may_have_a_gap_starts_with_resync():
+    bus = EventBus(replay=3)
+    first = bus.subscribe("e-1")
+    for i in range(5):
+        bus.publish("e-1", {"type": "log", "n": i})
+    ids = [e.seq for e in drain(first)]
+    # Only the last 3 are kept: resuming from the first one would miss the second.
+    gap = drain(bus.subscribe("e-1", after=ids[0]))
+    assert gap[0] == {"type": "resync"} and gap[0].seq == 0 and [e["n"] for e in gap[1:]] == [2, 3, 4]
+    # Resuming within the buffer, or with nothing missed, needs no reload.
+    assert drain(bus.subscribe("e-1", after=ids[1]))[0]["n"] == 2
+    assert drain(bus.subscribe("e-1", after=ids[-1])) == []
+    # After a restart the old ids are older than the new process: its events are gone.
+    restarted = EventBus(replay=3)
+    assert drain(restarted.subscribe("e-1", after=ids[-1])) == [{"type": "resync"}]
+    assert restarted.subscribe("e-1", after=ids[-1] * 2).get_nowait() == {"type": "resync"}  # an id from the future
 
 
 def test_domain_subjects_follow_the_plan():
@@ -371,3 +394,33 @@ def test_guard_and_router_are_unchanged_by_the_seal():
     settings = Settings()
     assert Router(settings, None).chain("work") == [settings.plan]  # type: ignore[arg-type]
     assert SafetyGuard(None, None, True).required  # type: ignore[arg-type]
+
+
+async def test_nats_replay_gap_is_conservative():
+    from types import SimpleNamespace
+
+    from mad_api.events import NatsEventBus
+
+    bus = NatsEventBus("nats://x", None, replay=1_000)
+
+    def stream(first: int, last: int, held: int):
+        state = SimpleNamespace(first_seq=first, last_seq=last, subjects={"mad.ui.e-1": held})
+
+        async def info(name, subjects_filter=None):
+            assert subjects_filter == "mad.ui.e-1"
+            return SimpleNamespace(state=state)
+
+        bus.js = SimpleNamespace(stream_info=info)
+
+    stream(100, 500, 40)
+    assert not await bus._gap("mad.ui.e-1", 300)  # inside the stream, subject below its limit
+    assert await bus._gap("mad.ui.e-1", 50)  # older than the stream: purged
+    assert await bus._gap("mad.ui.e-1", 900)  # newer than anything: another stream
+    stream(100, 500, 1_000)
+    assert await bus._gap("mad.ui.e-1", 300)  # at its per-subject limit: the oldest may be gone
+
+    async def down(name, subjects_filter=None):
+        raise ConnectionError
+
+    bus.js = SimpleNamespace(stream_info=down)
+    assert await bus._gap("mad.ui.e-1", 300)  # unsure counts as a gap

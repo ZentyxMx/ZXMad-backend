@@ -134,6 +134,17 @@ PC_TOOLS: dict[str, PcTool] = {
     )
 }
 
+
+def pc_tool_contract() -> list[dict[str, Any]]:
+    """The PC tools as clients check them (`tests/mad-pc-tools.json`; MADI keeps a copy and tests
+    its own catalog against it): names, arguments, and whether MAD counts each as a plain read.
+    Anything that is not a read must always be confirmed by the employee on the client."""
+    return [
+        {"name": t.name, "args": sorted(t.params), "required": list(t.required), "read": t.cls == ActionClass.READ}
+        for t in PC_TOOLS.values()
+    ]
+
+
 KB_TOOL: dict[str, Any] = {
     "type": "function",
     "function": {

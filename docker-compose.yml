@@ -150,7 +150,14 @@ services:
       retries: 20
 
   mad-api:
-    build: ./server
+    # A fixed hostname keeps its instance id (host:pid) across re-creations, so after
+    # `up --build` it takes back its goals at once instead of waiting for their leases.
+    hostname: mad-api
+    build: &mad-build
+      context: ./server
+      # MAD_EXTRAS=otel adds the OpenTelemetry exporter (`.\mad.ps1 up -Observability` sets it).
+      args:
+        MAD_EXTRAS: ${MAD_EXTRAS:-}
     restart: unless-stopped
     networks: [backend, edge]
     depends_on:
@@ -164,7 +171,7 @@ services:
         condition: service_started
     ports:
       - "${MAD_API_BIND:-127.0.0.1}:${MAD_API_PORT:-8080}:8080"
-    environment:
+    environment: &mad-env
       MAD_DATABASE_URL: postgresql+psycopg://mad:${POSTGRES_PASSWORD}@postgres:5432/mad
       MAD_QDRANT_URL: http://qdrant:6333
       MAD_QDRANT_API_KEY: ${QDRANT_API_KEY}
@@ -199,20 +206,40 @@ services:
       # A2A (phase 11.6): external agents for the `remote` agent; Agent Card links use this URL.
       MAD_A2A_AGENTS: /app/a2a.json
       MAD_PUBLIC_URL: ${MAD_PUBLIC_URL:-}
-    env_file:
+      # Traces (profile observability): Jaeger's OTLP/HTTP receiver, inside the backend network.
+      MAD_OTEL_ENDPOINT: ${MAD_OTEL_ENDPOINT:-}
+    env_file: &mad-env-files
       - path: ./mcp/secrets.env
         required: false
       - path: ./code/secrets.env
         required: false
       - path: ./a2a/secrets.env
         required: false
-    volumes:
+    volumes: &mad-volumes
       - mad-artifacts:/data/artifacts
       - mad-mcp:/data/mcp
       - mad-code:/work
       - ./mcp/servers.json:/app/mcp.json:ro
       - ./code/repos.json:/app/repos.json:ro
       - ./a2a/agents.json:/app/a2a.json:ro
+
+  mad-worker:
+    # Extra runners (profile workers; `.\mad.ps1 up -Workers 2`). Same image and configuration as
+    # mad-api, no published port. mad-api runs goals too (MAD_ROLE=all); each goal runs in the one
+    # process that holds its lease, and a runner that dies hands its goals over when the lease
+    # expires. Artifacts and worktrees live in the shared volumes, so any of them serves them.
+    profiles: [workers]
+    build: *mad-build
+    restart: unless-stopped
+    networks: [backend, edge]
+    depends_on:
+      mad-api:
+        condition: service_healthy
+    environment:
+      <<: *mad-env
+      MAD_ROLE: worker
+    env_file: *mad-env-files
+    volumes: *mad-volumes
 
   mad-runner:
     # Runs the code agent's named commands (tests, linters) in task worktrees: no network
@@ -286,6 +313,19 @@ services:
     volumes:
       - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
+
+  jaeger:
+    # Traces of goals, tasks, agents, model calls, gate decisions and guard verdicts (ids and
+    # decisions only, never content). UI on 127.0.0.1:16686; MAD sends OTLP/HTTP to jaeger:4318
+    # over the internal network. Spans are kept in memory: they go away with the container.
+    image: jaegertracing/all-in-one:${JAEGER_IMAGE_TAG:-1.62.0}
+    profiles: [observability]
+    restart: unless-stopped
+    networks: [backend, edge]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:${MAD_JAEGER_PORT:-16686}:16686"
 
 networks:
   backend:

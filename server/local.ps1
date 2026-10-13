@@ -20,6 +20,9 @@ New-Item -ItemType Directory -Force $data | Out-Null
 $env:MAD_DATABASE_URL = "sqlite:///" + ((Join-Path $data "mad.db") -replace "\\", "/")
 $env:MAD_QDRANT_PATH = Join-Path $data "qdrant"
 $env:MAD_ARTIFACTS_DIR = Join-Path $data "artifacts"
+# One process on this PC: a fixed id lets it take back its goals right after a restart
+# (with host:pid they would wait for their leases to expire).
+$env:MAD_INSTANCE_ID = "local-$env:COMPUTERNAME"
 
 $nv = "https://integrate.api.nvidia.com/v1"
 $env:MAD_PLAN__URL = $nv

@@ -291,7 +291,7 @@ def test_runner_service_requires_its_token(origin, tmp_path, monkeypatch):
 
 
 class CodeRunner:
-    """Stands in for CrewAI: the code agent edits through its tools. `fix_on` = the attempt that
+    """Stands in for the tool loop: the code agent edits through its tools. `fix_on` = the attempt that
     writes the right code (0 = never)."""
 
     def __init__(self, inner, fix_on: int):
@@ -310,14 +310,14 @@ class CodeRunner:
         self.prompts.append(prompt)
         by = {t.name: t for t in tools}
         assert {"repo_read", "repo_edit", "repo_run"} <= set(by)
-        await asyncio.to_thread(by["repo_read"]._run, "calc.py")
+        await by["repo_read"].run("calc.py")
         if self.attempts == self.fix_on:
-            out = await asyncio.to_thread(by["repo_write"]._run, "calc.py", FIXED)
+            out = await by["repo_write"].run("calc.py", FIXED)
         else:
             wrong = f"def add(a, b):\n    return a - b  # attempt {self.attempts}\n"
-            out = await asyncio.to_thread(by["repo_write"]._run, "calc.py", wrong)
+            out = await by["repo_write"].run("calc.py", wrong)
         assert not out.startswith("Error"), out
-        ran = await asyncio.to_thread(by["repo_run"]._run, "test")
+        ran = await by["repo_run"].run("test")
         assert ran.startswith("Tests ")
         return AgentRun(f"Intento {self.attempts}: corregí add.", Usage(input_tokens=10), endpoint.model)
 

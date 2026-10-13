@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
 
-from ..agents import BaseModel, BaseTool, ConfigDict, Field
+from pydantic import BaseModel, Field
+
+from ..agents import Tool
 
 MAX_LIST = 400
 MAX_READ_LINES = 400
@@ -171,80 +172,79 @@ class _RunArgs(BaseModel):
     command: str = Field(..., description="Name of one of the repository's commands.")
 
 
-class _WorktreeTool(BaseTool):
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-    worktree: Any = None
+class _WorktreeTool(Tool):
+    """Works on files of the task's worktree; plain `_call`, so it runs in a worker thread."""
+
+    def __init__(self, worktree: Worktree, description: str | None = None) -> None:
+        super().__init__(None, description)
+        self.worktree = worktree
 
 
 class RepoListTool(_WorktreeTool):
-    name: str = "repo_list"
-    description: str = "List files and folders of the repository (skips .git, caches and dependencies)."
-    args_schema: type[BaseModel] = _ListArgs
+    name = "repo_list"
+    args_schema = _ListArgs
+    default_description = "List files and folders of the repository (skips .git, caches and dependencies)."
 
-    def _run(self, path: str = ".", depth: int = 2) -> str:
+    def _call(self, path: str = ".", depth: int = 2) -> str:
         return _safe(lambda: self.worktree.list(path, depth))
 
 
 class RepoReadTool(_WorktreeTool):
-    name: str = "repo_read"
-    description: str = "Read a file of the repository with line numbers (up to 400 lines per call)."
-    args_schema: type[BaseModel] = _ReadArgs
+    name = "repo_read"
+    args_schema = _ReadArgs
+    default_description = "Read a file of the repository with line numbers (up to 400 lines per call)."
 
-    def _run(self, path: str = ".", start: int = 1, end: int | None = None) -> str:
+    def _call(self, path: str = ".", start: int = 1, end: int | None = None) -> str:
         return _safe(lambda: self.worktree.read(path, start, end))
 
 
 class RepoSearchTool(_WorktreeTool):
-    name: str = "repo_search"
-    description: str = "Search the repository's text files with a regular expression."
-    args_schema: type[BaseModel] = _SearchArgs
+    name = "repo_search"
+    args_schema = _SearchArgs
+    default_description = "Search the repository's text files with a regular expression."
 
-    def _run(self, pattern: str, path: str = ".") -> str:
+    def _call(self, pattern: str, path: str = ".") -> str:
         return _safe(lambda: self.worktree.search(pattern, path))
 
 
 class RepoEditTool(_WorktreeTool):
-    name: str = "repo_edit"
-    description: str = (
+    name = "repo_edit"
+    args_schema = _EditArgs
+    default_description = (
         "Exact edit: replace old_text (which must appear exactly once in the file) with new_text. Read the file "
         "first and copy old_text exactly, including indentation."
     )
-    args_schema: type[BaseModel] = _EditArgs
 
-    def _run(self, path: str, old_text: str, new_text: str) -> str:
+    def _call(self, path: str, old_text: str, new_text: str) -> str:
         return _safe(lambda: self.worktree.edit(path, old_text, new_text))
 
 
 class RepoWriteTool(_WorktreeTool):
-    name: str = "repo_write"
-    description: str = "Create a new file (or overwrite a small one completely) with the given content."
-    args_schema: type[BaseModel] = _WriteArgs
+    name = "repo_write"
+    args_schema = _WriteArgs
+    default_description = "Create a new file (or overwrite a small one completely) with the given content."
 
-    def _run(self, path: str, content: str) -> str:
+    def _call(self, path: str, content: str) -> str:
         return _safe(lambda: self.worktree.write(path, content))
 
 
-class RepoRunTool(BaseTool):
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-    name: str = "repo_run"
-    description: str = "Run one of the repository's commands (tests, linters) in an isolated sandbox."
-    args_schema: type[BaseModel] = _RunArgs
-    run_fn: Callable[[str], str] | None = None
+class RepoRunTool(Tool):
+    name = "repo_run"
+    args_schema = _RunArgs
+    default_description = "Run one of the repository's commands (tests, linters) in an isolated sandbox."
 
-    def _run(self, command: str) -> str:
-        if self.run_fn is None:
-            return "No commands are available."
-        return self.run_fn(command)
+    async def _call(self, command: str) -> str:
+        return await self._forward("No commands are available.", command)
 
 
-def worktree_tools(worktree: Worktree, run_fn: Callable[[str], str], commands: list[str]) -> list[BaseTool]:
-    run = RepoRunTool(run_fn=run_fn)
+def worktree_tools(worktree: Worktree, run_fn: Callable[[str], Awaitable[str]], commands: list[str]) -> list[Tool]:
+    run = RepoRunTool(run_fn)
     run.description += " Available: " + (", ".join(commands) or "none") + "."
     return [
-        RepoListTool(worktree=worktree),
-        RepoReadTool(worktree=worktree),
-        RepoSearchTool(worktree=worktree),
-        RepoEditTool(worktree=worktree),
-        RepoWriteTool(worktree=worktree),
+        RepoListTool(worktree),
+        RepoReadTool(worktree),
+        RepoSearchTool(worktree),
+        RepoEditTool(worktree),
+        RepoWriteTool(worktree),
         run,
     ]

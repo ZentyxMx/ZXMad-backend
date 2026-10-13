@@ -1,7 +1,6 @@
 """Phase 11.4: documents (PDF, DOCX), image attachments, image and video generation on NVIDIA's
 hosted API (scripted here with its real request/response shapes) and the vision agent."""
 
-import asyncio
 import base64
 import io
 import json
@@ -151,7 +150,7 @@ class Nvidia:
 
 
 class MediaRunner:
-    """Stands in for CrewAI: media agents call their tools; the rest is the usual fake."""
+    """Stands in for the tool loop: media agents call their tools; the rest is the usual fake."""
 
     def __init__(self, inner, script):
         self.inner = inner
@@ -164,7 +163,7 @@ class MediaRunner:
         by = {t.name: t for t in tools}
         outs = self.outputs.setdefault(spec.id, [])
         for name, args in self.script[spec.id]:
-            outs.append(await asyncio.to_thread(by[name]._run, *args))
+            outs.append(await by[name].run(*args))
         return AgentRun(" | ".join(outs), Usage(input_tokens=5), endpoint.model)
 
 

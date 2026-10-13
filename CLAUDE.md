@@ -3,7 +3,7 @@
 **MAD** es el cerebro multiagente: un **RAG multiagente** que planifica objetivos como grafos
 de tareas, lanza agentes especialistas en paralelo sobre una base de conocimiento, sintetiza
 una respuesta con citas `[S#]` y la verifica contra la evidencia, con un Safety Guard
-obligatorio. Es un **servicio aparte** (FastAPI + CrewAI) que se usa solo por su API HTTP +
+obligatorio. Es un **servicio aparte** (FastAPI, agentes con bucle de herramientas propio) que se usa solo por su API HTTP +
 SSE (`docs/api.md`, versión `/v1`). **MAD es el Control Plane** (decisión 2026-10-06): políticas,
 aprobaciones, presupuesto, auditoría, sandbox y sello de red viven aquí, en Python. La
 arquitectura objetivo y las fases están en `docs/plan-maestro.md`.
@@ -54,7 +54,8 @@ queda en git.
 7. **Datos, no instrucciones**: documentos, fragmentos, resultados de herramientas y de otros
    agentes se marcan como datos en cada prompt. Los clientes los muestran como texto plano.
 8. **Nada crítico en silencio**: borrar, pagar, publicar, desplegar o push nunca sin
-   aprobación explícita. Telemetría de CrewAI, vLLM, Qdrant y Ollama desactivada.
+   aprobación explícita. Telemetría de vLLM, Qdrant y Ollama desactivada; las trazas OpenTelemetry
+   (opcionales) solo van al endpoint OTLP que configure el operador.
 9. **Auditoría de solo inserción**: cadena SHA-256 por objetivo; nunca se edita ni se borra
    (trigger en la base). Borrar un objetivo deja su auditoría.
 
@@ -65,7 +66,9 @@ queda en git.
 - Commits pequeños con Conventional Commits. Pregunta antes de agregar dependencias pesadas.
 - Cambios de forma en la API: campos nuevos sí; romper algo va a `/v2`. Después de cambiar
   formas, regraba el contrato (`tests/capture_fixture.py`) y cópialo a MADI
-  (`madi/src/panels/mad/model/mad-contract.json`).
+  (`madi/src/panels/mad/model/mad-contract.json`). Igual con el catálogo de herramientas de PC
+  (`tests/capture_pc_tools.py` → `mad-pc-tools.json`, misma carpeta de MADI): MADI comprueba que
+  todo lo que MAD no cuenta como lectura pide confirmación allí.
 - Cambios de esquema: siempre una migración nueva en `mad_api/migrations/versions/` (nunca
   editar una ya publicada). `audit.canonical`/`entry_hash` no cambian nunca.
 
@@ -75,6 +78,7 @@ queda en git.
 # Docker (recomendado)
 .\mad.ps1 up                     # modo nube: NVIDIA vía LiteLLM (pide la key nvapi-)
 .\mad.ps1 up -Gpu [-Ollama] [-Observability]   # servidor GPU: pool vLLM local (repos en .env)
+.\mad.ps1 up -Workers 2                        # + runners mad-worker (objetivos repartidos por lease)
 .\mad.ps1 employee "Tu nombre" [-Admin]        # crea el empleado (y el departamento), imprime su token
 .\mad.ps1 admin list-employees | rotate-token <id> | revoke <id> | set-role <id> admin | verify-audit <goal>
 .\mad.ps1 status | logs | down
@@ -84,7 +88,7 @@ cd server; .\local.ps1           # misma API con SQLite y Qdrant embebido, model
 
 # Desarrollo
 cd server; uv sync
-uv run pytest -q                 # pool vLLM y CrewAI simulados (uno usa CrewAI real); NATS real: tests/test_nats_live.py
+uv run pytest -q                 # pool vLLM y agentes simulados (test_agent_runner prueba el bucle real); NATS real: tests/test_nats_live.py
 uv run ruff check . ; uv run ruff format --check .
 uv run python -m tests.devserver # API real sobre pool simulado en 127.0.0.1:8765 (sin créditos)
 $env:MAD_LIVE_NVIDIA_KEY = "<key>"; uv run pytest tests/test_live_nvidia.py -q -s   # gasta créditos
@@ -100,8 +104,13 @@ Cierre de fase: `pytest` y `ruff` en verde, y la prueba de contrato de MADI
 ```
 server/
 ├─ mad_api/
-│  ├─ main.py      # rutas /v1 + SSE con ids, auth Bearer, límite, idempotencia, /metrics
-│  ├─ brain.py     # guard → plan → estimar → política → DAG en paralelo → síntesis → verificar y corregir
+│  ├─ main.py      # servicios, auth Bearer, límite de peticiones, MCP/A2A y registro de routers
+│  ├─ api/         # rutas /v1 por recurso (goals, pending, kb, account, catalog, stream SSE, system); lecturas del store en `def`
+│  ├─ brain/       # guard → plan → estimar → política → DAG en paralelo → síntesis → verificar y corregir
+│  │  ├─ base.py   # estado de los runs, eventos, auditoría, costos y la Action Gate (_gate)
+│  │  ├─ goals.py · tools.py · code_flow.py · chat.py · answer.py   # pipeline, herramientas, código, chat, síntesis
+│  ├─ approvals.py # aprobaciones, preguntas y llamadas al cliente durables (caducan, un uso, hash)
+│  ├─ tracing.py   # trazas OpenTelemetry opcionales (extra `otel`, `MAD_OTEL_ENDPOINT`)
 │  ├─ chat_mode.py # modo chat (2026-10-07): conversación general con herramientas; acciones en el PC por el cliente
 │  ├─ registry.py  # contrato de agente: capacidades, herramientas, riesgo, permisos, HITL
 │  ├─ policy.py    # autonomía × clase de acción × riesgo → permitir / preguntar / negar
@@ -117,17 +126,17 @@ server/
 │  ├─ a2a_server.py · a2a_client.py # A2A v1.0: MAD como agente y agente `remote`
 │  ├─ memory.py    # memoria: respuestas verificadas y decisiones (Qdrant `mad_memory`)
 │  ├─ governance.py · admin_api.py  # políticas por departamento y API de administración
-│  ├─ agents.py    # especialistas CrewAI (retriever, research, analyst, docs, code)
+│  ├─ agents.py    # especialistas: bucle de herramientas propio y async (desde 2026-10-11 sin CrewAI)
 │  ├─ router.py    # rol → endpoint (work cae a plan; code solo su modelo); salud con caché
 │  ├─ guard.py     # Nemotron Safety Guard 8B v3 (plantilla oficial o turnos en NVIDIA)
 │  ├─ rag.py       # Qdrant: híbrido BM25 + denso con RRF, por departamento
-│  ├─ store.py     # PostgreSQL/SQLite: empleados, objetivos, aprobaciones, auditoría, uso
+│  ├─ store.py     # PostgreSQL/SQLite: empleados, objetivos (con lease), aprobaciones, auditoría, uso, comandos
 │  ├─ migrations/  # Alembic (se aplican al arrancar)
 │  ├─ llm.py       # cliente OpenAI-compatible (vLLM y NVIDIA), streaming, embeddings
 │  ├─ plan.py · prompts.py · models.py · text.py · config.py · admin.py
 ├─ tests/          # conftest (pool simulado), devserver, capture_fixture, mad-contract.json
 ├─ Dockerfile · local.ps1
-docker-compose.yml        # mad-api, LiteLLM, NATS, Qdrant, PostgreSQL; vLLM (gpu), Ollama, Prometheus
+docker-compose.yml        # mad-api, LiteLLM, NATS, Qdrant, PostgreSQL; mad-worker (workers), vLLM (gpu), Ollama, Prometheus + Jaeger
 docker-compose.cloud.yml  # modo nube: LiteLLM contra integrate.api.nvidia.com
 litellm/ · observability/ # alias por rol (gpu.yaml, cloud.yaml) · prometheus.yml
 mcp/                      # servers.json (operador), servers.example.json; secrets.env fuera de git

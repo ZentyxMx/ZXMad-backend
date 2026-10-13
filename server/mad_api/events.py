@@ -6,6 +6,10 @@ can reconnect with `Last-Event-ID` and receive what it missed.
   `mad.ui.<employee>` (the stream sequence is the event id); domain events go to the subjects of
   the plan (`mad.objective.created`, `mad.task.completed`, `mad.audit.recorded`…) for other
   consumers. Publishing keeps order through a single publisher task.
+
+When a client resumes but the bus cannot promise it every event it missed (MAD restarted, or
+the replay buffer dropped some), the stream starts with `{"type": "resync"}` (no id): the client
+reloads its state instead of trusting the replay. Ids only grow, also across restarts.
 """
 
 from __future__ import annotations
@@ -14,10 +18,14 @@ import asyncio
 import contextlib
 import json
 import logging
+import time
 from collections import deque
 from typing import Any
 
 log = logging.getLogger("mad")
+
+# First event of a resumed stream that may have a gap: the client reloads its state.
+RESYNC: dict[str, Any] = {"type": "resync"}
 
 
 class Ev(dict):
@@ -61,7 +69,12 @@ class EventBus:
         self._subs: dict[str, set[asyncio.Queue[Ev]]] = {}
         self._recent: dict[str, deque[Ev]] = {}
         self._replay = replay
-        self._seq = 0
+        # Ids start at this process's start time (µs), so they keep growing across restarts and an
+        # id from before the restart is recognised (its events are gone with the old process).
+        self._base = time.time_ns() // 1_000
+        self._seq = self._base
+        # Per employee: the newest id the replay buffer had to drop.
+        self._evicted: dict[str, int] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
 
     async def start(self) -> None:
@@ -73,6 +86,8 @@ class EventBus:
     def subscribe(self, employee_id: str, after: int | None = None) -> asyncio.Queue[Ev]:
         q: asyncio.Queue[Ev] = asyncio.Queue(maxsize=2_000)
         if after is not None:
+            if after < self._base or after > self._seq or after < self._evicted.get(employee_id, 0):
+                self._put(q, Ev.of(0, RESYNC))
             for ev in self._recent.get(employee_id, ()):
                 if ev.seq > after:
                     self._put(q, ev)
@@ -99,7 +114,10 @@ class EventBus:
         self._seq += 1
         item = Ev.of(self._seq, ev)
         if self._replay:
-            self._recent.setdefault(employee_id, deque(maxlen=self._replay)).append(item)
+            recent = self._recent.setdefault(employee_id, deque(maxlen=self._replay))
+            if len(recent) == recent.maxlen:
+                self._evicted[employee_id] = recent[0].seq
+            recent.append(item)
         for q in list(self._subs.get(employee_id, ())):
             self._put(q, item)
 
@@ -183,6 +201,9 @@ class NatsEventBus(EventBus):
         from nats.js.api import ConsumerConfig, DeliverPolicy
 
         q: asyncio.Queue[Ev] = asyncio.Queue(maxsize=2_000)
+        subject = f"mad.ui.{employee_id}"
+        if after is not None and await self._gap(subject, after):
+            self._put(q, Ev.of(0, RESYNC))
 
         async def on_msg(msg: Any) -> None:
             try:
@@ -195,11 +216,20 @@ class NatsEventBus(EventBus):
             config = ConsumerConfig(deliver_policy=DeliverPolicy.NEW)
         else:
             config = ConsumerConfig(deliver_policy=DeliverPolicy.BY_START_SEQUENCE, opt_start_seq=after + 1)
-        sub = await self.js.subscribe(
-            f"mad.ui.{employee_id}", stream=self.stream, cb=on_msg, ordered_consumer=True, config=config
-        )
+        sub = await self.js.subscribe(subject, stream=self.stream, cb=on_msg, ordered_consumer=True, config=config)
         self._subs_nats[id(q)] = sub
         return q
+
+    async def _gap(self, subject: str, after: int) -> bool:
+        """Whether JetStream may have dropped some of this subject's events after `after`: older
+        than the stream, newer than anything in it, or the subject is at its per-subject limit
+        (the oldest go first). Unsure counts as a gap: a needless reload is harmless."""
+        try:
+            state = (await self.js.stream_info(self.stream, subjects_filter=subject)).state
+        except Exception:
+            return True
+        held = (state.subjects or {}).get(subject, 0)
+        return after + 1 < state.first_seq or after > state.last_seq or held >= self.max_msgs_per_subject
 
     async def close(self, employee_id: str, q: asyncio.Queue[Ev]) -> None:
         sub = self._subs_nats.pop(id(q), None)

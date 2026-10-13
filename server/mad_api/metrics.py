@@ -24,6 +24,9 @@ TASK_SECONDS = Histogram(
     registry=REGISTRY,
 )
 TASKS_RUNNING = Gauge("mad_tasks_running", "Tasks running now (queue depth)", registry=REGISTRY)
+AGENTS_WAITING = Gauge(
+    "mad_agents_waiting", "Agent runs waiting for a free slot (MAD_AGENT_CONCURRENCY)", registry=REGISTRY
+)
 MODEL_SECONDS = Histogram(
     "mad_model_seconds",
     "Latency of MAD's own model calls",

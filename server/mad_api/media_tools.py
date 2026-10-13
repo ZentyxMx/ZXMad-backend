@@ -1,11 +1,11 @@
-"""CrewAI tools of the media agents (phase 11.4). Each tool only forwards to a function the
-brain gives it; the brain applies the Safety Guard, limits, budget and audit."""
+"""Tools of the media agents (phase 11.4). Each tool only forwards to a function the brain gives
+it; the brain applies the Safety Guard, limits, budget and audit."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from pydantic import BaseModel, Field
 
-from .agents import BaseModel, BaseTool, ConfigDict, Field
+from .agents import Tool
 
 
 class _ImageArgs(BaseModel):
@@ -23,33 +23,28 @@ class _LookArgs(BaseModel):
     question: str = Field(..., description="What you want to know about the image.")
 
 
-class _FnTool(BaseTool):
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-    fn: Callable[..., str] | None = None
+class ImageGenerateTool(Tool):
+    name = "image_generate"
+    args_schema = _ImageArgs
+    default_description = "Generate one image from a detailed prompt; it is saved as an artifact of the goal."
+
+    async def _call(self, prompt: str, width: int = 1024, height: int = 1024) -> str:
+        return await self._forward("Image generation is not available.", prompt, width, height)
 
 
-class ImageGenerateTool(_FnTool):
-    name: str = "image_generate"
-    description: str = "Generate one image from a detailed prompt; it is saved as an artifact of the goal."
-    args_schema: type[BaseModel] = _ImageArgs
+class VideoGenerateTool(Tool):
+    name = "video_generate"
+    args_schema = _VideoArgs
+    default_description = "Animate one image into a short video clip (a few seconds); it is saved as an artifact."
 
-    def _run(self, prompt: str, width: int = 1024, height: int = 1024) -> str:
-        return self.fn(prompt, width, height) if self.fn else "Image generation is not available."
-
-
-class VideoGenerateTool(_FnTool):
-    name: str = "video_generate"
-    description: str = "Animate one image into a short video clip (a few seconds); it is saved as an artifact."
-    args_schema: type[BaseModel] = _VideoArgs
-
-    def _run(self, source: str) -> str:
-        return self.fn(source) if self.fn else "Video generation is not available."
+    async def _call(self, source: str) -> str:
+        return await self._forward("Video generation is not available.", source)
 
 
-class LookTool(_FnTool):
-    name: str = "look"
-    description: str = "Ask the vision model a question about one image (attached by the user or generated)."
-    args_schema: type[BaseModel] = _LookArgs
+class LookTool(Tool):
+    name = "look"
+    args_schema = _LookArgs
+    default_description = "Ask the vision model a question about one image (attached by the user or generated)."
 
-    def _run(self, source: str, question: str) -> str:
-        return self.fn(source, question) if self.fn else "Vision is not available."
+    async def _call(self, source: str, question: str) -> str:
+        return await self._forward("Vision is not available.", source, question)

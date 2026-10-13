@@ -276,3 +276,16 @@ async def test_services_need_required_arguments_and_only_exist_in_the_chat(env):
     # A documents goal never keeps them.
     gid = await env.brain.submit(ana, "Pregunta", [], None, "es", client_tools=SERVICES)
     assert env.brain.goal(ana, gid).client_tools == []
+
+
+def test_pc_tool_catalog_is_the_recorded_contract():
+    """The same catalog MADI tests itself against (its copy of tests/mad-pc-tools.json):
+    regenerate with `uv run python -m tests.capture_pc_tools` and copy it to MADI."""
+    import json
+    from pathlib import Path
+
+    from mad_api.chat_mode import pc_tool_contract
+
+    recorded = json.loads((Path(__file__).parent / "mad-pc-tools.json").read_text(encoding="utf-8"))
+    assert pc_tool_contract() == recorded
+    assert {t["name"] for t in recorded if t["read"]} == {"pc_info", "pc_list", "pc_read", "pc_search", "pc_open"}

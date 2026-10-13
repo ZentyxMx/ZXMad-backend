@@ -32,6 +32,32 @@ Clientes ──https + Bearer──► mad-api :8080 (Control Plane)
                                     └─► NATS          eventos (mad.ui.*), dominio (mad.objective.*, …)
 ```
 
+### Varias réplicas y workers (desde 2026-10-11)
+
+- **Un objetivo corre en un solo proceso**: el que tiene su *lease* (`goals.lease_owner`,
+  `lease_until`). Se toma con un `UPDATE` atómico y se renueva cada `MAD_SWEEP_S` (2 s); dura
+  `MAD_LEASE_S` (30 s).
+- **Roles** (`MAD_ROLE`): `all` sirve la API y ejecuta objetivos (por defecto, un solo proceso
+  como antes); `api` solo sirve la API y deja los objetivos a los runners; `worker` solo los
+  ejecuta. `api` y `worker` necesitan NATS para que los eventos lleguen al SSE.
+- **Recuperación**: cada runner recoge los objetivos activos sin dueño: los nuevos que deja un
+  proceso `api` y los de un runner que murió (su lease caducó). Esos se reanudan como tras un
+  reinicio: tareas terminadas se conservan, aprobaciones abiertas caducan y se vuelven a pedir.
+  `MAD_INSTANCE_ID` (por defecto `host:pid`) identifica al proceso; en Docker es estable entre
+  reinicios del contenedor, así que vuelve a tomar sus objetivos sin esperar.
+- **Comandos entre procesos**: cancelar un objetivo o una tarea que corre en otro proceso deja un
+  comando (`goal_commands`) que su runner aplica en el siguiente latido. Las aprobaciones ya se
+  decidían a través de la base desde cualquier proceso.
+- **Límite de peticiones compartido**: `MAD_RATE_LIMIT_SHARED=true` cuenta en la base (ventanas
+  de un minuto) en vez de en memoria, para que el límite valga con varias réplicas de la API.
+- **Uso y presupuesto**: los contadores del día suben con incrementos SQL, así que dos procesos
+  que gastan a la vez no pierden uso (el límite de departamento es duro).
+- `.\mad.ps1 up -Workers 2` añade dos `mad-worker` (misma imagen y configuración, sin puerto
+  publicado) junto a `mad-api`. Comparten los volúmenes de artefactos y worktrees: sirven para un
+  solo servidor. Para varios hosts haría falta un almacén de objetos (MinIO), descartado por ahora
+  (decisión del usuario, 2026-10-11).
+- `MAD_MAX_GOALS` (64) limita los objetivos por proceso; `MAD_AGENT_CONCURRENCY` (16), los agentes.
+
 ### Redes de Docker
 
 | Red | Para qué | Quién está |
@@ -76,6 +102,10 @@ Además, `mad-api` solo conecta por HTTP con los hosts de sus endpoints (sello d
   - `.\mad.ps1 admin verify-audit <id>`.
 - **Reanudación**: si `mad-api` se reinicia, los objetivos activos siguen desde su último estado.
   Las tareas terminadas se conservan y las aprobaciones abiertas caducan y se vuelven a pedir.
+- **Agentes a la vez**: `MAD_AGENT_CONCURRENCY` (16) limita los agentes que corren a la vez en
+  todo el proceso; cada uno ocupa un hilo, también mientras espera una aprobación. Los que esperan
+  turno se ven en la métrica `mad_agents_waiting`, y el tiempo límite de la tarea empieza cuando el
+  agente consigue su turno. `MAD_CONCURRENCY` (4) sigue siendo el límite por objetivo.
 - **Aislamiento**: tokens solo como hash; cada empleado ve solo lo suyo; Qdrant filtra por
   `tenant_id`.
 - **Base de conocimiento**: cada documento guarda quién lo subió, su SHA-256 y su nivel de
@@ -86,7 +116,7 @@ Además, `mad-api` solo conecta por HTTP con los hosts de sus endpoints (sello d
   Solo quien lo subió o un admin lo borra. `MAD_KB_WRITE_ROLE=admin` limita las subidas a los
   admins.
 - **Telemetría desactivada**:
-  - CrewAI: `harden_crewai_env()`.
+  - Agentes: el bucle propio (`agents.py`) solo habla con los modelos por el cliente sellado de MAD.
   - vLLM: `VLLM_NO_USAGE_STATS`, `DO_NOT_TRACK`.
   - Qdrant: `QDRANT__TELEMETRY_DISABLED`.
   - Ollama: `OLLAMA_NO_CLOUD`.
@@ -241,7 +271,7 @@ más el agente `code` con modelo propio, sin servidor GPU. Lo arma `docker-compo
   herramientas nativas (3/3), 4–10 s por paso porque razona antes de responder. `mad.ps1` lo
   descarga la primera vez (5.2 GB).
 - Se probó antes `qwen2.5-coder:7b`: escribe sus llamadas como JSON sin las etiquetas
-  `<tool_call>` (Ollama no las reconoce) y, con el prompt largo de CrewAI, describe lo que haría
+  `<tool_call>` (Ollama no las reconoce) y, con el prompt largo de CrewAI (entonces), describe lo que haría
   en vez de hacerlo. Descartado el 2026-10-08.
 - `mad-runner` usa `server/Dockerfile.runner-node`: Node 22 y las dependencias Linux de MADI,
   instaladas al construir la imagen desde su `package-lock.json` (el runner no tiene red).
@@ -338,8 +368,13 @@ Los agentes `scrum` y `ops` aparecen cuando el departamento tiene servidores MCP
 - Logs JSON en `.\mad.ps1 logs`.
 - `.\mad.ps1 up -Observability` levanta Prometheus en `http://127.0.0.1:9090`. Recoge:
   - `mad-api/metrics`: objetivos, tareas, latencia por modelo, tokens, USD, guard, aprobaciones,
-    herramientas y políticas;
+    herramientas, políticas y agentes esperando turno (`mad_agents_waiting`);
   - las métricas de vLLM (en el servidor GPU).
+- El mismo perfil levanta **Jaeger** (`http://127.0.0.1:16686`) y construye la imagen con el
+  extra `otel` (`MAD_EXTRAS=otel`, `MAD_OTEL_ENDPOINT=http://jaeger:4318`). Cada objetivo deja un
+  árbol de spans: objetivo → tareas → agentes, llamadas a modelos, herramientas, decisiones de la
+  Action Gate y veredictos del guard. Solo llevan ids, modelos, tokens y decisiones: nunca
+  prompts, respuestas, documentos ni argumentos. Jaeger guarda los spans en memoria.
 
 ## Correr MAD en tu PC con la nube de NVIDIA (sin GPU ni Docker)
 
@@ -426,8 +461,9 @@ concurrentes.
   indique su ficha. LiteLLM con `hosted_vllm/` no reenvía `input_type`.
 - **Prueba de carga** del Safety Guard. Cada objetivo le hace al menos dos llamadas, más una por
   cada salida de `code` y por cada documento subido.
-- **MCP 2.x**: CrewAI 1.15.23 fija `mcp~=1.28.1`, así que MAD usa el SDK 1.28.1 (protocolo
-  2025-11-25). La especificación ya va en 2026-07-28. Para subir hay que actualizar CrewAI.
+- **MCP 2.x**: MAD usa el SDK 1.28.1 (protocolo 2025-11-25); la especificación ya va en
+  2026-07-28. Lo fijaba CrewAI, que ya no está (2026-10-11): subir el SDK es posible, con su
+  propia prueba de los servidores MCP.
 - **Descarga de imágenes desde ghcr.io**: desde esta red falla (el `Dockerfile` copia `uv` de
   `ghcr.io/astral-sh/uv`; hoy funciona por la caché local).
 - **Varias réplicas de `mad-api`**: hoy cada objetivo corre en el proceso que lo creó.

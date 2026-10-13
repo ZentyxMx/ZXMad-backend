@@ -8,6 +8,7 @@ Secrets (`MAD_VLLM_API_KEY`, `MAD_QDRANT_API_KEY`, the database password inside
 from __future__ import annotations
 
 import os
+import socket
 from functools import lru_cache
 from typing import Literal
 
@@ -67,6 +68,9 @@ class Settings(BaseSettings):
 
     # Limits of the task graph.
     concurrency: int = Field(default=4, ge=1, le=16)
+    # Agents running at once across all the goals of this process, so a burst of goals does not
+    # flood the model pool (a slot is held while one of its tools waits for an approval).
+    agent_concurrency: int = Field(default=16, ge=1, le=64)
     max_tasks: int = Field(default=12, ge=1, le=30)
     max_depth: int = Field(default=6, ge=1, le=30)
     max_rounds: int = Field(default=8, ge=1, le=20)
@@ -76,6 +80,18 @@ class Settings(BaseSettings):
     verify_rounds: int = Field(default=1, ge=0, le=3)
     # Active goals continue after a restart (finished tasks are kept).
     resume_on_restart: bool = True
+
+    # Scale-out. `all` serves the API and runs goals (one process, the default); `api` only serves
+    # it and leaves goals to `worker` processes, which only run them (both need NATS for events).
+    role: Literal["all", "api", "worker"] = "all"
+    # This process in goal leases; default host:pid (a container keeps it across restarts).
+    instance_id: str = Field(default_factory=lambda: f"{socket.gethostname()}:{os.getpid()}")
+    # A goal's lease lasts this long and is renewed every third of it; a dead runner's goals
+    # move to another process after it expires. Free goals are looked for every `sweep_s`.
+    lease_s: int = Field(default=30, ge=5, le=600)
+    sweep_s: float = Field(default=2.0, gt=0, le=60)
+    # Goals one process runs at once (the rest wait for a free runner).
+    max_goals: int = Field(default=64, ge=1, le=1_000)
 
     # Budgets. Token budgets always apply; USD budgets only when > 0. Department budgets are
     # hard limits (an employee cannot approve going over them); 0 = no department limit.
@@ -98,6 +114,8 @@ class Settings(BaseSettings):
     # Employee tokens: lifetime in days (0 = no expiry) and requests per minute.
     token_ttl_days: int = Field(default=90, ge=0)
     rate_limit_per_min: int = Field(default=240, ge=0)  # 0 = unlimited
+    # Count requests in the database, so the limit holds across several API processes.
+    rate_limit_shared: bool = False
 
     # Knowledge base: who may upload ("member" or "admin"); uploads pass the Safety Guard.
     kb_write_role: Literal["member", "admin"] = "member"
@@ -178,6 +196,8 @@ class Settings(BaseSettings):
     # Observability: `/metrics` needs this bearer token (unset = route disabled); JSON logs.
     metrics_token: SecretStr | None = None
     log_json: bool = False
+    # OpenTelemetry traces (extra `otel`): OTLP/HTTP collector, e.g. http://jaeger:4318. Unset = no traces.
+    otel_endpoint: str | None = None
 
     cors_origins: list[str] = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420"]
 
@@ -193,18 +213,6 @@ class Settings(BaseSettings):
     def media_key(self) -> str:
         key = self.media_api_key or self.vllm_api_key
         return key.get_secret_value() if key else ""
-
-
-def harden_crewai_env() -> None:
-    """CrewAI sends anonymous telemetry by default and falls back to OpenAI models; MAD
-    disables both. Called before CrewAI is imported."""
-    os.environ["CREWAI_DISABLE_TELEMETRY"] = "true"
-    os.environ["CREWAI_DISABLE_TRACKING"] = "true"
-    os.environ["CREWAI_TRACING_ENABLED"] = "false"
-    os.environ["CREWAI_DISABLE_VERSION_CHECK"] = "true"
-    os.environ["OTEL_SDK_DISABLED"] = "true"
-    # No accidental OpenAI fallback: an empty key makes any such call fail loudly.
-    os.environ.setdefault("OPENAI_API_KEY", "")
 
 
 @lru_cache

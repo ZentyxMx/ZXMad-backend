@@ -3,7 +3,7 @@
     uv run python -m tests.devserver [--port 8765]
 
 Everything is throwaway: SQLite and artifacts in a temp folder, Qdrant in memory, the vLLM
-pool and CrewAI replaced by the test fakes. It listens on 127.0.0.1 only and prints a demo
+pool and agents replaced by the test fakes. It listens on 127.0.0.1 only and prints a demo
 employee token for MADI > Settings > MAD server (URL http://127.0.0.1:<port>).
 """
 

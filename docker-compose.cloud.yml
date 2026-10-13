@@ -15,7 +15,7 @@ services:
       - ./litellm/cloud.yaml:/app/config.yaml:ro
 
   mad-api:
-    environment:
+    environment: &cloud-env
       MAD_PLAN__API: nvidia
       MAD_PLAN__THINKING_SWITCH: "true"
       MAD_WORK__URL: http://litellm:4000/v1
@@ -34,3 +34,6 @@ services:
       MAD_VISION__API: nvidia
       MAD_MEDIA_ENABLED: "true"
       MAD_MEDIA_API_KEY: ${NVIDIA_API_KEY:?set NVIDIA_API_KEY (.\mad.ps1 up asks for it)}
+
+  mad-worker:
+    environment: *cloud-env
