@@ -90,6 +90,9 @@ class RepoConfig(BaseModel):
     # The employee may delegate this repository's code tasks to Claude Code (approved per task;
     # the code leaves the organization).
     claude_code: bool = Field(default=False, alias="claudeCode")
+    # The code agent may work on this repository with the cloud model (MAD_CODE_CLOUD_ENABLED; approved
+    # per task, the code leaves the organization).
+    cloud_code: bool = Field(default=False, alias="cloudCode")
 
     model_config = {"populate_by_name": True, "extra": "forbid"}
 

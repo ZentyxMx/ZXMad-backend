@@ -810,10 +810,10 @@ class Goals(BrainBase):
         try:
             on_repo = agent_spec.repo and bool(g.repo) and self.code is not None
             if on_repo and not self.router.chain(agent_spec.model_role):
-                endpoint = None  # only Claude Code can do this task
+                endpoint = None  # only Claude Code or the cloud code model can do this task
             else:
                 endpoint = await self.router.pick(agent_spec.model_role)
-            self._log(run, task, "info", f"start: {task.agent} · {endpoint.model if endpoint else 'claude-code'}")
+            self._log(run, task, "info", f"start: {task.agent} · {endpoint.model if endpoint else 'delegated'}")
             tools = self._tools(run, task, agent_spec, lambda: cancelled_flag["value"] or run.cancelled.is_set())
             if on_repo:
                 text, model = await self._code_flow(run, task, agent_spec, endpoint, prompt, tools, timeout)

@@ -156,6 +156,9 @@ def build_services(
                 ),
                 projects_root=Path(settings.projects_root) if settings.projects_root else None,
             )
+            # The cloud code model (rule 3 exception, 2026-10-14): where the operator allows it.
+            code.cloud = settings.code_cloud_enabled
+            code.cloud_projects = settings.code_cloud_projects
     memory = Memory(client, store, settings.memory_collection, embed=embed) if settings.memory_enabled else None
     if remote is None:
         agents = load_agents(settings.a2a_agents)

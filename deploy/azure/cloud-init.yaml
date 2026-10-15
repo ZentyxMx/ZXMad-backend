@@ -1,0 +1,22 @@
+#cloud-config
+# MAD on a small Azure VM (cloud mode: models on NVIDIA's API, no GPU). Installs Docker, the
+# Compose plugin and PowerShell 7 (mad.ps1), adds a swap file (8 GB of RAM is tight for the
+# whole stack) and leaves /opt/mad for the code. Nothing here holds a secret.
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+  - git
+  - jq
+swap:
+  filename: /swapfile
+  size: 4G
+  maxsize: 4G
+runcmd:
+  - curl -fsSL https://get.docker.com | sh
+  - usermod -aG docker madadmin
+  - systemctl enable --now docker
+  - snap install powershell --classic
+  - mkdir -p /opt/mad
+  - chown madadmin:madadmin /opt/mad
+  - touch /var/lib/cloud/instance/mad-ready

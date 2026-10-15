@@ -3,7 +3,7 @@
 # environment; MAD itself never sees it. Verified against LiteLLM v1.104.0: `nvidia_nim/`
 # forwards `chat_template_kwargs` (chat) and `input_type`/`truncate` (embeddings);
 # `stream_options` must be allowed explicitly so NVIDIA reports real token usage.
-# The code agent stays off in this mode (owner's decision: only the organization's own model).
+# The code agent: off by default; on the PC's GPU with -PcCode, or on NVIDIA with -NvidiaCode (see below).
 
 model_list:
   - model_name: mad-plan
@@ -29,6 +29,15 @@ model_list:
     litellm_params:
       model: nvidia_nim/nvidia/nemotron-3-embed-1b
       api_key: os.environ/NVIDIA_API_KEY
+  # The code agent on NVIDIA's cloud (owner's decision 2026-10-14, `.mad.ps1 up -NvidiaCode`):
+  # only on repositories the operator marks `cloudCode` (or MAD's new projects), and only after
+  # the employee approves each task, since the code leaves the organization. It needs native tool
+  # calling; another NVIDIA model can be put here if the catalog has a better coder.
+  - model_name: mad-code-cloud
+    litellm_params:
+      model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
+      api_key: os.environ/NVIDIA_API_KEY
+      allowed_openai_params: ["stream_options"]
   # The code agent on this PC (`.\mad.ps1 up -PcCode`, owner's decision 2026-10-08): the
   # organization's own model on the local GPU, never NVIDIA's. Without -PcCode Ollama is not
   # running, this alias does not answer and the code agent stays off.

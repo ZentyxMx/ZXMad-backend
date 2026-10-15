@@ -57,6 +57,14 @@ class Settings(BaseSettings):
     # `MAD_CODE_ENABLED=false` turns the agent off, e.g. on NVIDIA's hosted API.
     code: Endpoint = Endpoint(url="http://vllm-code:8000/v1", model="mad-code")
     code_enabled: bool = True
+    # The code agent on a cloud model (owner's decision, 2026-10-14; exception to rule 3): only on the
+    # repositories the operator marks `cloudCode` (or MAD's new projects with MAD_CODE_CLOUD_PROJECTS),
+    # only when there is no own code model, and only after the employee approves each task (the code
+    # leaves the organization: critical approval `cloudCode`). Reached through LiteLLM like the rest.
+    code_cloud: Endpoint = Endpoint(url="http://litellm:4000/v1", model="mad-code-cloud", api="nvidia")
+    code_cloud_enabled: bool = False
+    code_cloud_projects: bool = False
+    code_cloud_provider: str = "NVIDIA"
     vision: Endpoint | None = None
     guard: Endpoint = Endpoint(url="http://vllm-guard:8000/v1", model="mad-guard", max_tokens=100)
     embed: Endpoint | None = None  # dense vectors for Qdrant; sparse BM25 works without it
@@ -208,7 +216,10 @@ class Settings(BaseSettings):
         return self.vllm_api_key.get_secret_value() if self.vllm_api_key else "unused"
 
     def endpoints(self) -> list[Endpoint]:
-        return [e for e in (self.plan, self.work, self.code, self.vision, self.guard, self.embed) if e is not None]
+        cloud = self.code_cloud if self.code_cloud_enabled else None
+        return [
+            e for e in (self.plan, self.work, self.code, cloud, self.vision, self.guard, self.embed) if e is not None
+        ]
 
     def media_key(self) -> str:
         key = self.media_api_key or self.vllm_api_key

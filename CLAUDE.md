@@ -29,7 +29,13 @@ queda en git.
 3. **Agente `code`**: solo corre en el modelo propio de la organización (`MAD_CODE_REPO`,
    decisión 2026-10-06, "siempre" el que elija el operador). En modo nube está apagado, salvo con
    `.\mad.ps1 up -PcCode` (decisión del usuario, 2026-10-08): modelo propio en la GPU de este PC (Ollama,
-   `qwen3:8b`) y el repo MADI montado; nunca un modelo de NVIDIA.
+   `qwen3:8b`) y el repo MADI montado.
+   **Excepción NVIDIA** (decisión del usuario, 2026-10-14, para una VM sin GPU): `.\mad.ps1 up -NvidiaCode`
+   pone el agente en un modelo de la nube de NVIDIA (alias `mad-code-cloud` de LiteLLM) solo cuando no
+   hay modelo propio, solo en los repos que el operador marca `"cloudCode": true` (y los proyectos nuevos
+   con `MAD_CODE_CLOUD_PROJECTS`), y solo si el empleado aprueba cada tarea (aprobación crítica
+   `cloudCode`: el código sale de la organización hacia NVIDIA). Lo demás no cambia: Safety Guard,
+   `mad-runner` sin red, `apply` del diff y `push` crítico.
    **Excepción** (decisión del usuario, 2026-10-06): puede delegar en Claude Code cuando el
    operador lo habilita para ese repositorio y el empleado lo aprueba en cada tarea (el código
    sale de la organización). Claude Code solo tiene herramientas de archivos. Sus

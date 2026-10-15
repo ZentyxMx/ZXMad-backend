@@ -512,3 +512,84 @@ async def test_without_own_model_only_an_approved_delegation_can_work(claude_env
     await drive(env, ana, "¿Cómo aprueba permisos MADI?", {}, repo=None)
     planner = [c for c in env.pool.calls if "planner of MAD" in c["messages"][0]["content"]][-1]
     assert '"code"' not in planner["messages"][0]["content"] and "- code:" not in planner["messages"][0]["content"]
+
+
+# ---- the code agent on a cloud model (exception to rule 3, 2026-10-14) ----------------------------
+
+
+@pytest.fixture
+async def cloud_env(env, origin, tmp_path):
+    from mad_api.config import Endpoint
+
+    from .conftest import POOL
+
+    cfg = repo_config(origin, cloudCode=True)
+    work = tmp_path / "work"
+    repos = ReposConfig(repos={"calc": cfg})
+    service = CodeService(repos, Git(work), LocalRunner(repos, work, Limits(timeout_s=120)))
+    service.cloud = True
+    env.brain.code = service
+    env.settings.code_enabled = False  # no own code model: the cloud model is the only way
+    env.settings.code_cloud_enabled = True
+    env.settings.code_cloud = Endpoint(url=POOL, model="mad-code-cloud")
+    runner = CodeRunner(env.brain.runner, fix_on=1)
+    env.brain.runner = runner
+    env.pool.plan = {"tasks": [{"id": "c1", "agent": "code", "title": "Arreglar add", "instructions": "Arregla add"}]}
+    return env, origin, runner
+
+
+async def test_approved_cloud_model_does_the_code_task(cloud_env):
+    env, origin, runner = cloud_env
+    _, ana = await setup_people(env)
+    assert next(a for a in env.brain.agents(ana) if a["id"] == "code")["available"]
+    gid, approvals = await drive(env, ana, "Arregla add", {"cloudCode": True, "apply": True})
+    g = env.brain.goal(ana, gid)
+    task = g.task("c1")
+    assert task.state == "done", task.error
+    assert [a["kind"] for a in approvals] == ["cloudCode", "apply"]
+    assert approvals[0]["risk"] == "critical" and approvals[0]["provider"] == "NVIDIA"
+    assert runner.attempts == 1 and task.provider == "nvidia"
+    assert git(origin, "branch", "-a") == "* main"  # committed on the task branch, not pushed
+    assert task.diff["commit"] and task.tests[-1]["passed"]
+    assert any(e["kind"] == "approval" and "cloudCode" in e["detail"] for e in env.store.audit_of(gid))
+
+
+async def test_denied_cloud_model_sends_nothing_and_fails_the_task(cloud_env):
+    env, _, runner = cloud_env
+    _, ana = await setup_people(env)
+    gid, approvals = await drive(env, ana, "Arregla add", {"cloudCode": False})
+    task = env.brain.goal(ana, gid).task("c1")
+    assert [a["kind"] for a in approvals] == ["cloudCode"]
+    assert task.state == "failed" and "not approved" in task.error
+    assert runner.attempts == 0  # the model never saw the code
+
+
+async def test_cloud_model_only_where_the_operator_allows_it(cloud_env, origin):
+    env, _, _ = cloud_env
+    _, ana = await setup_people(env)
+    assert [r["cloudCode"] for r in env.brain.code.listing(ana.department_id)] == [True]
+    env.brain.code.repos = ReposConfig(repos={"calc": repo_config(origin)})
+    assert not env.brain.code.can_use_cloud(ana.department_id, "calc")
+    assert not next(a for a in env.brain.agents(ana) if a["id"] == "code")["available"]
+    env.brain.code.repos = ReposConfig(repos={"calc": repo_config(origin, cloudCode=True)})
+    env.brain.code.cloud = False  # MAD_CODE_CLOUD_ENABLED off: the flag alone does nothing
+    assert not env.brain.code.can_use_cloud(ana.department_id, "calc")
+
+
+async def test_the_own_model_never_asks_for_the_cloud(cloud_env):
+    env, _, _ = cloud_env
+    _, ana = await setup_people(env)
+    env.settings.code_enabled = True
+    gid, approvals = await drive(env, ana, "Arregla add", {"apply": True})
+    task = env.brain.goal(ana, gid).task("c1")
+    assert task.state == "done" and [a["kind"] for a in approvals] == ["apply"]
+    assert task.provider != "nvidia"
+
+
+def test_the_cloud_code_endpoint_is_sealed_only_when_enabled():
+    from mad_api.config import Settings
+
+    off = Settings(code_cloud_enabled=False)
+    on = Settings(code_cloud_enabled=True)
+    assert off.code_cloud not in off.endpoints()
+    assert on.code_cloud in on.endpoints()

@@ -435,10 +435,10 @@ class BrainBase:
         if self.router.chain(s.model_role):
             return True
         # Without its own model, the code agent can still work on a repository by delegating to
-        # Claude Code (when the operator allows it for that repository).
+        # Claude Code or on the cloud model (when the operator allows it for that repository).
         if not s.repo or department_id is None or self.code is None or (for_goal and not repo):
             return False
-        return self.code.can_delegate(department_id, repo)
+        return self.code.can_delegate(department_id, repo) or self.code.can_use_cloud(department_id, repo)
 
     @staticmethod
     def _call_tags(agent_id: str) -> frozenset[str]:

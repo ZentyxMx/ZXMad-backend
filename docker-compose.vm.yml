@@ -1,0 +1,24 @@
+# MAD on a VM reachable from the internet (`.\mad.ps1 up -Vm`, with MAD_DOMAIN in .env): Caddy
+# terminates HTTPS with a Let's Encrypt certificate and is the only thing that listens outside.
+# mad-api stays on 127.0.0.1 (MAD_API_BIND) and on the internal `edge` network. Open only 80
+# (certificate challenge) and 443 in the VM's firewall; SSH only from the operator's address.
+
+services:
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    depends_on: [mad-api]
+    networks: [edge]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      MAD_DOMAIN: ${MAD_DOMAIN:?set MAD_DOMAIN in .env (the VM's DNS name)}
+    volumes:
+      - ./deploy/azure/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

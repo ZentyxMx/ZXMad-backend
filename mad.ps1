@@ -6,6 +6,10 @@
 #                                       # Jaeger traces (127.0.0.1:16686)
 #   .\mad.ps1 up -Gpu -Claude          # + mad-claude: code delegation to Claude Code (asks for the Anthropic key)
 #   .\mad.ps1 up -PcCode               # cloud mode + the code agent on this PC's GPU (Ollama, MADI repo)
+#   .\mad.ps1 up -NvidiaCode           # cloud mode + the code agent on NVIDIA's cloud (cloudCode repos and new
+#                                       # projects only; each task approved: the code leaves the organization)
+#   .\mad.ps1 up -NvidiaCode -Vm       # the same on a VM: Caddy serves HTTPS for MAD_DOMAIN (.env) on 80/443
+#                                       # (on Linux: pwsh ./mad.ps1 …; see docs/despliegue-azure.md)
 #   .\mad.ps1 up -Workers 2            # + 2 mad-worker runners next to mad-api (goals spread by lease)
 #   .\mad.ps1 employee "Tu nombre" [-Department General] [-Admin]   # prints the token once
 #   .\mad.ps1 admin list-employees | rotate-token <id> | revoke <id> | set-role <id> admin | verify-audit <goal>
@@ -24,6 +28,8 @@ param(
     [switch]$Observability,
     [switch]$Claude,
     [switch]$PcCode,
+    [switch]$NvidiaCode,
+    [switch]$Vm,
     [ValidateRange(0, 32)][int]$Workers = 0
 )
 $ErrorActionPreference = "Stop"
@@ -70,6 +76,8 @@ function Compose {
     $files = @("-f", "docker-compose.yml")
     if ($Gpu) { $files += @("--profile", "gpu") } else { $files += @("-f", "docker-compose.cloud.yml") }
     if ($PcCode -and -not $Gpu) { $files += @("-f", "docker-compose.pc-code.yml", "--profile", "pccode") }
+    if ($NvidiaCode -and -not $Gpu -and -not $PcCode) { $files += @("-f", "docker-compose.nvidia-code.yml", "--profile", "nvidiacode") }
+    if ($Vm) { $files += @("-f", "docker-compose.vm.yml") }
     if ($Ollama) { $files += @("--profile", "ollama") }
     if ($Observability) { $files += @("--profile", "observability") }
     if ($Claude) { $files += @("--profile", "claude") }
@@ -111,6 +119,9 @@ if ($Command -ne "up" -and -not $env:NVIDIA_API_KEY) { $env:NVIDIA_API_KEY = "no
 switch ($Command) {
     "up" {
         Ensure-Env
+        if ($NvidiaCode -and ($Gpu -or $PcCode)) { throw "-NvidiaCode is for cloud mode, without -Gpu or -PcCode (it stands in for the own code model)" }
+        if ($Vm -and -not (Get-Content ".env" | Where-Object { $_ -match "^MAD_DOMAIN=." })) { throw "-Vm needs MAD_DOMAIN=<the VM's DNS name> in .env" }
+        if ($NvidiaCode) { New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot "proyectos") | Out-Null }
         if (-not $Gpu -and -not $env:NVIDIA_API_KEY) {
             $secure = Read-Host "NVIDIA API key (nvapi-...)" -AsSecureString
             $env:NVIDIA_API_KEY = [Net.NetworkCredential]::new("", $secure).Password

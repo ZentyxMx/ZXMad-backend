@@ -1,0 +1,41 @@
+# The code agent on NVIDIA's cloud (owner's decision, 2026-10-14; exception to rule 3 of CLAUDE.md).
+# Used on top of cloud mode by `.\mad.ps1 up -NvidiaCode`, e.g. on a small VM without a GPU.
+#
+# - There is no own code model: the agent works only where the operator allows the cloud model
+#   (`"cloudCode": true` per repository in code/repos.nvidia.json, and MAD's new projects with
+#   MAD_CODE_CLOUD_PROJECTS) and only after the employee approves each task (critical approval
+#   `cloudCode`: the repository's code goes to NVIDIA). Safety Guard, the `apply` approval of the
+#   diff and the critical `push` approval stay as always.
+# - The model is the `mad-code-cloud` alias of litellm/cloud.yaml; the NVIDIA key stays in LiteLLM.
+# - mad-runner runs the named commands with no network; this image has Node 22 and the
+#   toolchains of MAD's project templates (built in, since the runner cannot install anything).
+# - New projects (MADI: MAD tab, "Nuevo proyecto") go to MAD_PROJECTS_PATH (default ./proyectos).
+
+services:
+  mad-runner:
+    profiles: [nvidiacode]
+    build:
+      context: ./server
+      dockerfile: Dockerfile.runner-projects
+    volumes:
+      - mad-code:/work
+      - ${MAD_REPOS_FILE:-./code/repos.nvidia.json}:/app/repos.json:ro
+
+  mad-api:
+    environment: &nvidiacode-env
+      MAD_CODE_ENABLED: "false"
+      MAD_CODE_CLOUD_ENABLED: "true"
+      MAD_CODE_CLOUD_PROJECTS: ${MAD_CODE_CLOUD_PROJECTS:-true}
+      MAD_CODE_CLOUD__URL: http://litellm:4000/v1
+      MAD_CODE_CLOUD__MODEL: mad-code-cloud
+      MAD_CODE_CLOUD__API: nvidia
+      MAD_CODE_CLOUD__THINKING_SWITCH: "true"
+      MAD_CODE_CLOUD__MAX_TOKENS: "16384"
+      MAD_PROJECTS_ROOT: /projects
+    volumes: &nvidiacode-volumes
+      - ${MAD_REPOS_FILE:-./code/repos.nvidia.json}:/app/repos.json:ro
+      - ${MAD_PROJECTS_PATH:-./proyectos}:/projects
+
+  mad-worker:
+    environment: *nvidiacode-env
+    volumes: *nvidiacode-volumes

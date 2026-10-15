@@ -1,0 +1,13 @@
+# HTTPS in front of MAD on a VM: a Let's Encrypt certificate for MAD_DOMAIN (port 80 only answers
+# the ACME challenge and redirects). MADI requires https:// for anything that is not loopback.
+{$MAD_DOMAIN} {
+	encode zstd gzip
+	# Server-sent events (/v1/events, /mcp): pass every byte at once, never buffer.
+	reverse_proxy mad-api:8080 {
+		flush_interval -1
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

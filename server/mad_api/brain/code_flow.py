@@ -50,6 +50,30 @@ class CodeFlow(BrainBase):
         # The "exfiltration" tag makes it critical: the gate always asks.
         return (await self._gate(run, task, action, card, scope="delegate")).ok
 
+    async def _approve_cloud(self, run: Run, task: Task, branch: str) -> bool:
+        """The code agent on the cloud model (MAD_CODE_CLOUD_ENABLED): the repository's code and this
+        task go to the cloud provider. Same rule as Claude Code: critical, asked in every task."""
+        g = run.goal
+        provider = self.s.code_cloud_provider
+        action = Action(
+            kind="cloudCode",
+            cls=ActionClass.EXTERNAL_SIDE_EFFECT,
+            actor=task.agent,
+            target=f"{g.repo}:{branch}",
+            summary=f"send the code of {g.repo} ({branch}) and this task to the {provider} cloud model",
+            tags=frozenset({"exfiltration"}),
+            detail={"task": task.title, "instructions": task.instructions[:1_000], "model": self.s.code_cloud.model},
+        )
+        card = {
+            "kind": "cloudCode",
+            "repo": g.repo,
+            "branch": branch,
+            "provider": provider,
+            "taskTitle": task.title,
+        }
+        # The "exfiltration" tag makes it critical: the gate always asks.
+        return (await self._gate(run, task, action, card, scope="cloudCode")).ok
+
     async def _run_named(self, run: Run, task: Task, command: str, phase: str) -> tuple[testparse.TestReport, str]:
         """Runs one of the repository's commands in the task's worktree (in mad-runner) and
         reports it as a `testResult` event, a task log line and an audit entry."""
@@ -108,10 +132,18 @@ class CodeFlow(BrainBase):
 
         tools = [*base_tools, *worktree_tools(worktree, run_named, commands)]
         use_claude = False
+        provider = "local"
         if repo.claude_code and self.code.delegate is not None:
             use_claude = await self._approve_delegation(run, task, repo.branch)
+        # Without its own model, the cloud model where the operator allows it (approved per task).
+        if not use_claude and endpoint is None and self.code.can_use_cloud(g.department_id, g.repo):
+            if await self._approve_cloud(run, task, repo.branch):
+                endpoint, provider = self.s.code_cloud, self.s.code_cloud_provider.lower()
         if not use_claude and endpoint is None:
-            raise Blocked("this task needs Claude Code (no own code model) and the delegation was not approved")
+            raise Blocked(
+                "this task needs Claude Code or the cloud code model (no own code model) "
+                "and the delegation was not approved"
+            )
         feedback = ""
         passed = repo.test_command is None
         model = "claude-code" if use_claude else endpoint.model  # type: ignore[union-attr]
@@ -182,7 +214,7 @@ class CodeFlow(BrainBase):
                     f"(unless a test is clearly wrong).\n{feedback}"
                 )
             result = await self._run_agent(agent_spec, task_text, endpoint, tools, timeout)
-            await self._account(run, task, result.usage, result.model)
+            await self._account(run, task, result.usage, result.model, provider=provider)
             last, model = result.result.strip() or last, result.model
             if repo.test_command is None:
                 break

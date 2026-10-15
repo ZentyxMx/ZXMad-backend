@@ -94,7 +94,7 @@ que el cliente solo recarga su estado entonces. Sin ese campo, recarga en cada r
 | `GET` · `POST /v1/admin/employees` | `{name, email?, role?}` | empleados del departamento; al crear devuelve el token una vez |
 | `POST /v1/admin/employees/{id}/rotate` · `/revoke` · `/activate` · `PUT …/role` | | gestión de empleados del propio departamento (nunca a uno mismo, salvo rotar) |
 | `GET /v1/admin/usage` · `GET /v1/admin/audit?scope=admin\|kb` | — | uso del día y cadenas de auditoría del departamento |
-| `GET /v1/repos` | — | repositorios del departamento para el agente `code`: `[{name, branch, commands, testCommand, verify, push}]` |
+| `GET /v1/repos` | — | repositorios del departamento para el agente `code`: `[{name, branch, commands, testCommand, verify, push, claudeCode, cloudCode}]` (`cloudCode`: el operador permite el modelo de código en la nube en ese repo) |
 | `POST /v1/repos/import` | `{name, branch, commit?: SHA, files:[{path, content}]}` | `{repo, branch, commit, files}`: copia inmutable de texto elegida desde MADI, registrada para el departamento. Requiere código y `MAD_PROJECTS_ROOT`; máximo 3000 archivos, 1 millón de caracteres por archivo, 8 MB totales. Rechaza rutas privadas, Git interno y recorridos fuera del proyecto. Sin comandos ejecutables ni push. No cambia la carpeta local. |
 | `GET /v1/architectures` | — | plantillas para proyectos nuevos `[{id, name, description, stack, custom, commands}]` (`custom`: la arquitectura la escribe el empleado); `[]` sin `MAD_PROJECTS_ROOT` |
 | `POST /v1/projects` | `{name, architecture, customArchitecture?}` | `{repo, branch, architecture, commands}`: crea la carpeta en `MAD_PROJECTS_ROOT` con la plantilla, `ARCHITECTURE.md` y git en `main`, y la registra como repositorio del departamento; 409 sin `MAD_PROJECTS_ROOT`, 422 nombre inválido o repetido o bloqueado por el Safety Guard |
@@ -172,6 +172,9 @@ Según `kind` traen además:
   `message`. Vale solo para ese mensaje exacto.
 - **`delegate`** (enviar una tarea de código a Claude Code): `repo`, `branch`, `provider`,
   `taskTitle`. Crítica.
+- **`cloudCode`** (2026-10-14: el agente `code` trabaja la tarea con el modelo en la nube, p. ej. NVIDIA,
+  porque no hay modelo propio; el código sale de la organización): `repo`, `branch`, `provider`,
+  `taskTitle`. Crítica, en cada tarea. Denegarla o dejarla caducar falla la tarea sin enviar nada.
 - **`apply`** (aplicar el diff del agente `code` a su rama): `repo`, `branch`, `files`, `insertions`,
   `deletions`, `diffArtifactId`, `tests`. Riesgo alto.
 - **`push`** (subir esa rama al remoto; solo si el operador lo habilitó): `repo`, `branch`,
