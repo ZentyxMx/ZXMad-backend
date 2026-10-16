@@ -16,12 +16,6 @@ const TOOLCHAINS = {
     test: vitest,
     check: (deps) => [[`${deps}/svelte-check/bin/svelte-check`, '--tsconfig', './tsconfig.json', '--threshold', 'error']],
   },
-  's4b-frontend': {
-    test: vitest,
-    check: (deps) => [[`${deps}/astro/bin/astro.mjs`, 'check']],
-    build: (deps) => [[`${deps}/astro/bin/astro.mjs`, 'check'], [`${deps}/astro/bin/astro.mjs`, 'build']],
-    lint: (deps) => [[`${deps}/eslint/bin/eslint.js`, 'src/**/*.{ts,tsx}', 'vitest.config.ts']],
-  },
   sveltekit: {
     test: vitest,
     check: (deps) => [

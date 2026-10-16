@@ -1,6 +1,6 @@
 # mad-runner with Node 22 and the toolchains of MAD's project templates only
-# (`.\mad.ps1 up -NvidiaCode`, e.g. on a VM: no MADI or S4B checkout needed). Same as
-# Dockerfile.runner-node without those two repositories. The runner has no network, so the
+# (`.\mad.ps1 up -NvidiaCode`, e.g. on a VM: no MADI checkout needed). Same as
+# Dockerfile.runner-node without the MADI repository. The runner has no network, so the
 # dependencies are installed here, at build time; /opt/toolchains/run.mjs links them into each
 # task's worktree and runs the command.
 FROM node:22-slim AS node

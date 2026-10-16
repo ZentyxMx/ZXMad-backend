@@ -9,9 +9,6 @@
 # - mad-api: sees the MADI repository at /repos/madi. MAD clones it, works on its own branch
 #   `mad/<goal>/<task>` and only writes back to it after the critical `push` approval (never to
 #   its main branch).
-# - S4BSilentPage-frontend is available as `s4b-frontend`, from branch main. Its source is mounted
-#   read-only; analysis and proposed changes run in MAD's worktrees, with push disabled.
-#   Override S4B_FRONTEND_REPO_PATH to use the same project in another location.
 # - New projects (MADI: MAD tab, "Nuevo proyecto") go to MAD_PROJECTS_PATH (default ../proyectos,
 #   next to this repo): one git repository each, registered for the code agent of its department.
 
@@ -41,7 +38,6 @@ services:
       dockerfile: Dockerfile.runner-node
       additional_contexts:
         madi: ${MADI_REPO_PATH:-../madi}
-        s4b: ${S4B_FRONTEND_REPO_PATH:-C:/laragon/www/S4BSilentPage-frontend}
 
   mad-api:
     environment: &pccode-env
@@ -50,13 +46,6 @@ services:
       MAD_PROJECTS_ROOT: /projects
     volumes: &pccode-volumes
       - ${MADI_REPO_PATH:-../madi}:/repos/madi
-      # Review the local project in isolated worktrees; the original is read-only.
-      - type: bind
-        source: ${S4B_FRONTEND_REPO_PATH:-C:/laragon/www/S4BSilentPage-frontend}
-        target: /repos/s4b-frontend
-        read_only: true
-        bind:
-          create_host_path: false
       - ${MAD_PROJECTS_PATH:-../proyectos}:/projects
 
   # Extra runners (`-Workers`) see the same repositories and projects.

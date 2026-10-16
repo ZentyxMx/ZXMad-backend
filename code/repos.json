@@ -12,21 +12,6 @@
       },
       "testCommand": "test",
       "verify": ["check", "test"]
-    },
-    "s4b-frontend": {
-      "url": "/repos/s4b-frontend",
-      "branch": "main",
-      "departments": ["*"],
-      "push": false,
-      "claudeCode": false,
-      "commands": {
-        "test": { "argv": ["node", "/opt/toolchains/run.mjs", "s4b-frontend", "test"], "timeoutS": 900, "memoryMb": 65536 },
-        "check": { "argv": ["node", "/opt/toolchains/run.mjs", "s4b-frontend", "check"], "timeoutS": 900, "memoryMb": 65536 },
-        "build": { "argv": ["node", "/opt/toolchains/run.mjs", "s4b-frontend", "build"], "timeoutS": 900, "memoryMb": 65536 },
-        "lint": { "argv": ["node", "/opt/toolchains/run.mjs", "s4b-frontend", "lint"], "timeoutS": 600, "memoryMb": 65536 }
-      },
-      "testCommand": "test",
-      "verify": ["check", "test"]
     }
   }
 }

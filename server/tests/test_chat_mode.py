@@ -174,7 +174,7 @@ async def test_a_denied_action_is_not_retried_by_confirmation_repair(env):
     "draft",
     [
         "¿En qué carpeta guardo el archivo?",
-        "Selecciona s4b-frontend en Repositorio para editarlo.",
+        "Selecciona madi en Repositorio para editarlo.",
         "Ejemplo de una pregunta:\n```text\nDime sí y creo el archivo.\n```",
         "> Dime sí y creo el archivo.\nEse texto es una cita.",
         "¿Quieres que explique la diferencia?",
