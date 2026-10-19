@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol
 
@@ -181,6 +181,13 @@ class AgentRun:
     result: str
     usage: Usage
     model: str
+    accounted: bool = False
+
+
+@dataclass
+class AgentControl:
+    before_call: Callable[[], Awaitable[None]]
+    record: Callable[[Usage, str], Awaitable[None]]
 
 
 class AgentRunner(Protocol):
@@ -203,7 +210,14 @@ class ToolLoopRunner:
         self.llm = llm
 
     async def run(
-        self, spec: AgentSpec, prompt: str, endpoint: Endpoint, tools: list[Tool], max_rounds: int, timeout_s: int
+        self,
+        spec: AgentSpec,
+        prompt: str,
+        endpoint: Endpoint,
+        tools: list[Tool],
+        max_rounds: int,
+        timeout_s: int,
+        control: AgentControl | None = None,
     ) -> AgentRun:
         by_name = {t.name: t for t in tools}
         schemas = [t.schema() for t in tools]
@@ -217,6 +231,8 @@ class ToolLoopRunner:
         # agents (analyst, docs) keep it.
         thinking = spec.model_role != "work"
         for round_ in range(max_rounds + 1):
+            if control is not None:
+                await control.before_call()
             last = round_ == max_rounds or not schemas
             out = await self.llm.chat(
                 endpoint,
@@ -228,10 +244,14 @@ class ToolLoopRunner:
             )
             usage.add(out.usage)
             model = out.model or model
+            if control is not None:
+                await control.record(out.usage, model)
             if not out.tool_calls or last:
-                return AgentRun(out.text, usage, model)
+                return AgentRun(out.text, usage, model, accounted=control is not None)
             messages.append({"role": "assistant", "content": out.text or "", "tool_calls": out.tool_calls})
             for call in out.tool_calls:
+                if control is not None:
+                    await control.before_call()
                 messages.append(
                     {
                         "role": "tool",

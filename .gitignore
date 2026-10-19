@@ -16,6 +16,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
+.test-runs/
 !.env.example
 
 # MCP secrets referenced as "env:NAME" in mcp/servers.json

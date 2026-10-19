@@ -5,11 +5,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 from fastapi import HTTPException
 
 from ..brain import GoalError
+from ..readiness import ReadinessMonitor
 from ..store import Employee
 
 
@@ -19,6 +21,10 @@ class Api:
     svc: Callable[[], Any]
     # FastAPI dependency: the authenticated, rate-limited employee (401/429 otherwise).
     employee: Callable[..., Employee]
+
+    @cached_property
+    def readiness(self) -> ReadinessMonitor:
+        return ReadinessMonitor(self.svc)
 
     def kb_audit(self, emp: Employee, kind: str, detail: str) -> None:
         """Appends to the department's knowledge-base chain (`kb-<department>`)."""

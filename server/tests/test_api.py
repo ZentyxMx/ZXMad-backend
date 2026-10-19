@@ -50,6 +50,39 @@ def test_auth_is_required(client):
     assert c.get("/v1/goals", headers=auth("mad_nope")).status_code == 401
 
 
+def test_capabilities_and_templates_are_authenticated_and_do_not_claim_health(client):
+    c, tokens = client
+    for route in ("/v1/capabilities", "/v1/agent-templates"):
+        assert c.get(route).status_code == 401
+    data = c.get("/v1/capabilities", headers=auth(tokens["ana"])).json()
+    assert data["schemaVersion"] == 1
+    caps = {a["id"]: a for a in data["capabilities"]}
+    assert caps["code"]["configured"] and caps["code"]["authorized"]
+    assert not caps["agentFactory"]["available"]
+    assert all(a["health"] == "unknown" and a["checkedAt"] is None for a in caps.values())
+    assert "http://" not in json.dumps(data)
+    templates = c.get("/v1/agent-templates", headers=auth(tokens["ana"])).json()
+    assert {"architect", "backend", "qa"} <= {t["id"] for t in templates}
+    assert not any(t["available"] for t in templates)
+    assert (
+        c.post(
+            "/v1/goals",
+            headers=auth(tokens["ana"]),
+            json={"text": "Plan", "team": [{"id": "a", "templateId": "architect", "title": "Plan"}]},
+        ).status_code
+        == 422
+    )
+
+
+def test_agent_instances_are_private_to_goal_owner(client):
+    c, tokens = client
+    gid = c.post("/v1/goals", headers=auth(tokens["ana"]), json={"text": "Plan", "autonomy": "advisor"}).json()["id"]
+    route = f"/v1/goals/{gid}/agent-instances"
+    assert c.get(route, headers=auth(tokens["ana"])).json() == []
+    assert c.get(route, headers=auth(tokens["luis"])).status_code == 404
+    assert c.get(route, headers=auth(tokens["eva"])).status_code == 404
+
+
 def test_documents_search_and_department_isolation(client):
     c, t = client
     r = c.post(

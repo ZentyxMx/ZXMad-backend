@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 from .. import metrics
 from .deps import Api
@@ -18,6 +18,15 @@ def build_router(api: Api) -> APIRouter:
     @router.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    @router.get("/readyz")
+    async def readyz() -> JSONResponse:
+        report = await api.readiness.get()
+        return JSONResponse(
+            {"status": report.status},
+            status_code=503 if report.status == "notReady" else 200,
+            headers={"Cache-Control": "no-store"},
+        )
 
     @router.get("/metrics")
     async def metrics_route(authorization: str = Header(default="")) -> Response:
@@ -36,6 +45,7 @@ def build_router(api: Api) -> APIRouter:
             "name": "mad-api",
             "version": request.app.version,
             "api": 1,
+            "contracts": {"capabilities": 1, "agentTeams": 1, "executionEvidence": 1, "readiness": 1},
             "guard": s.settings.guard_required,
             "semantic": s.kb.semantic,
             "roles": [r for r in ("plan", "work", "code", "vision") if s.router.chain(r)],

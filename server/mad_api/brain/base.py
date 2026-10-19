@@ -14,7 +14,8 @@ from typing import Any
 
 from .. import metrics, tracing
 from ..a2a_client import RemoteAgents
-from ..agents import AgentRun, AgentRunner, Tool
+from ..agent_factory import TEMPLATES, resolve_task
+from ..agents import AgentControl, AgentRun, AgentRunner, Tool, ToolLoopRunner
 from ..approvals import Approvals, Outcome
 from ..budget import Budget, Over
 from ..code.service import CodeService
@@ -199,6 +200,31 @@ class BrainBase:
         )
         if entry is not None:
             self.bus.domain("mad.audit.recorded", entry)
+        if task is not None and task.template_id:
+            self._save(run)
+            self._check_instance(task)
+
+    def _pin_instance(self, goal: Goal, task: Task) -> None:
+        if not task.template_id:
+            return
+        # Tightening operator limits takes effect on existing tasks; relaxing never refills them.
+        if task.instance_created_at is None:
+            task.instance_created_at = goal.created_at
+        deadline = task.instance_created_at + self.s.team_task_ttl_s * 1_000
+        task.expires_at = min(task.expires_at or deadline, deadline)
+        task.token_budget = min(task.token_budget or self.s.team_task_token_budget, self.s.team_task_token_budget)
+        caps = [v for v in (task.budget_usd, self.s.team_task_usd_budget) if v is not None and v > 0]
+        task.budget_usd = min(caps) if caps else 0.0
+
+    def _check_instance(self, task: Task) -> None:
+        if not task.template_id:
+            return
+        if task.expires_at is not None and now_ms() >= task.expires_at:
+            raise Blocked("INSTANCE_EXPIRED: the agent instance reached its lifetime limit")
+        if task.token_budget is not None and task.usage.total >= task.token_budget:
+            raise Blocked("INSTANCE_TOKEN_BUDGET: the agent instance reached its token budget")
+        if task.budget_usd and task.cost_usd >= task.budget_usd:
+            raise Blocked("INSTANCE_USD_BUDGET: the agent instance reached its cost budget")
 
     def _persist_usage(
         self, g: Goal, usage: Usage, cost: float, task_id: str | None, actor: str, model: str, detail: str | None
@@ -296,6 +322,11 @@ class BrainBase:
         owner's answer, the goal's cancellation or the expiry (which counts as "no"). An open
         approval pauses the goal."""
         g = run.goal
+        if task is not None and task.template_id:
+            self._pin_instance(g, task)
+            self._check_instance(task)
+            remaining_s = max(1, ((task.expires_at or now_ms()) - now_ms()) // 1_000)
+            ttl_s = min(ttl_s or self.s.approval_ttl_s, remaining_s)
         view = self.approvals.open(g, task.id if task else None, kind, payload, action, ttl_s)
         previous = g.state
         approval_kind = str(payload.get("kind", kind))
@@ -307,7 +338,15 @@ class BrainBase:
         else:
             self._emit(g, event("question", question=view))
         timer = metrics.Timer()
-        result, outcome = await self.approvals.wait(view, kind, run.cancelled)
+        try:
+            result, outcome = await self.approvals.wait(view, kind, run.cancelled)
+        except asyncio.CancelledError:
+            self.store.close_pending(view["id"], "cancelled")
+            closed = {"approval": "approvalClosed", "client": "clientCallClosed"}.get(kind, "questionClosed")
+            self._emit(g, event(closed, id=view["id"]))
+            if kind == "approval" and not run.cancelled.is_set():
+                self._set_state(run, previous if previous != "paused" else "running")
+            raise
         if kind == "approval":
             label = "approved" if result is True else "denied" if outcome == "decided" else outcome
             metrics.APPROVALS.labels(approval_kind, label).inc()
@@ -319,7 +358,16 @@ class BrainBase:
         return result
 
     async def _run_agent(
-        self, agent_spec: AgentSpec, prompt: str, endpoint: Endpoint, tools: list[Tool], timeout: float
+        self,
+        agent_spec: AgentSpec,
+        prompt: str,
+        endpoint: Endpoint,
+        tools: list[Tool],
+        timeout: float,
+        *,
+        run: Run | None = None,
+        task: Task | None = None,
+        provider: str = "local",
     ) -> AgentRun:
         """One specialist (agents.py). A process-wide limit keeps a burst of goals from flooding
         the model pool; the task's time limit starts once the agent has a slot, and cancelling
@@ -334,9 +382,29 @@ class BrainBase:
             await self._agent_slots.acquire()
         try:
             with tracing.span("mad.agent", agent=agent_spec.id, model=endpoint.model, tools=len(tools)) as s:
-                out = await asyncio.wait_for(
-                    self.runner.run(agent_spec, prompt, endpoint, tools, self.s.max_rounds, timeout), timeout=timeout
+                control = None
+                if run is not None and task is not None and task.template_id:
+
+                    async def before_call() -> None:
+                        self._pin_instance(run.goal, task)
+                        self._check_instance(task)
+                        if not self._template_permitted(run.goal, task):
+                            raise Blocked("agent template is unavailable in this scope")
+                        if not await self._ask_budget(run):
+                            raise Blocked("budget reached before the next agent operation")
+                        self._check_instance(task)
+
+                    async def record(usage: Usage, model: str) -> None:
+                        await self._account(run, task, usage, model, provider=provider)
+
+                    await before_call()
+                    control = AgentControl(before_call, record)
+                invocation = (
+                    self.runner.run(agent_spec, prompt, endpoint, tools, self.s.max_rounds, timeout, control=control)
+                    if isinstance(self.runner, ToolLoopRunner)
+                    else self.runner.run(agent_spec, prompt, endpoint, tools, self.s.max_rounds, timeout)
                 )
+                out = await asyncio.wait_for(invocation, timeout=timeout)
                 tracing.set(s, input_tokens=out.usage.input_tokens, output_tokens=out.usage.output_tokens)
                 return out
         finally:
@@ -362,6 +430,11 @@ class BrainBase:
     async def _gate_decide(
         self, run: Run, task: Task, action: Action, card: dict[str, Any], scope: str, resume: bool
     ) -> Outcome:
+        self._pin_instance(run.goal, task)
+        self._check_instance(task)
+        if not self._template_permitted(run.goal, task):
+            await self._audit_async(run, "approval", task.id, "template revoked or unavailable")
+            return Outcome.DENIED
         decision = decide(action, run.goal.autonomy)
         metrics.POLICY.labels(scope, decision.value).inc()
         if decision == Decision.ALLOW:
@@ -375,6 +448,10 @@ class BrainBase:
         task.state = "waitingApproval"
         self._emit_task(run, task)
         allowed = await self._wait(run, task, "approval", {"risk": action.effective_risk.label, **card}, action=action)
+        self._pin_instance(run.goal, task)
+        self._check_instance(task)
+        if not self._template_permitted(run.goal, task):
+            allowed = False
         if resume:
             task.state = previous
             self._emit_task(run, task)
@@ -387,6 +464,20 @@ class BrainBase:
             f"(hash {action.hash(run.goal.id)[:16]})",
         )
         return outcome
+
+    def _template_permitted(self, goal: Goal, task: Task) -> bool:
+        if task.template_id is None:
+            return True
+        template = TEMPLATES.get(task.template_id)
+        return bool(
+            self.s.agent_factory_enabled
+            and (self.s.team_writer_handoff_enabled or not any(t.repository_parent_task_id for t in goal.tasks))
+            and template is not None
+            and resolve_task(task) is not None
+            and template.id not in self.policy(goal.department_id).disabled_agents
+            and self._has_model(template.agent, goal.department_id, goal.repo, for_goal=True)
+            and (not goal.repo or (self.code is not None and self.code.repo(goal.repo, goal.department_id)))
+        )
 
     def _guard_message(self, where: str, v: Verdict) -> str:
         if v.reason in ("unavailable", "unparsable", "disabled"):

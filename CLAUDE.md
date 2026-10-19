@@ -75,6 +75,17 @@ queda en git.
 
 ## Convenciones
 
+Incremento 2026-10-19: `teamMode: auto` reutiliza el planificador y valida el equipo antes de
+crear tareas. `/v1/goals/{id}/execution-evidence` deriva instantáneas de registros existentes;
+su hash no sustituye la cadena de auditoría. MADI negocia contratos mediante `/v1/info`.
+Por instrucción del usuario, pruebas, demos y recaptura de fixtures se dejan para el último
+bloque; el detalle y las limitaciones están en `docs/roadmap-mad-madi-2.md`.
+
+También se añadieron `/readyz` y `/v1/readiness` (caché compartida, sondas sin inferencia),
+y límites persistentes de instancia `MAD_TEAM_TASK_TTL_S`, `MAD_TEAM_TASK_TOKEN_BUDGET`,
+`MAD_TEAM_TASK_USD_BUDGET`. El ejecutor principal contabiliza cada ronda; el límite detiene
+nuevas operaciones sobre consumo reportado, sin garantizar reserva exacta de gasto externo.
+
 - Código e identificadores en inglés; documentación y textos para el usuario en español.
 - Python 3.13 con uv; ruff (`line-length` 120); pytest con `asyncio_mode=auto`.
 - Commits pequeños con Conventional Commits. Pregunta antes de agregar dependencias pesadas.
@@ -199,3 +210,14 @@ respaldadas, guard en entrada y salida). En el servidor GPU los repos se eligen 
 - [ ] 11.8 Integración (parte de MAD): agentes `scrum` y `ops` sobre servidores MCP con
       `roles`, gobierno por departamento (`/v1/admin/policy`, solo restringe) y API de
       administración. Hecho y probado; falta la prueba manual. La parte de MADI va en su plan.
+
+## Incremento MAD/MADI 2.0 — 2026-10-18
+
+Implementación inicial en `docs/roadmap-mad-madi-2.md`: capacidades autenticadas, plantillas
+aprobadas y equipos explícitos sobre el DAG existente (`MAD_AGENT_FACTORY_ENABLED=false`).
+Los equipos conservan aprobaciones; antes de apply se revisa el diff con una llamada independiente
+al modelo de código autorizado, sin herramientas. Commit ligado al árbol revisado y su base.
+Se retiene answerDelta de documentos hasta el guard/verificación y la memoria automática excluye
+afirmaciones unsupported. Sin migración SQL: metadatos en el JSON de objetivos/tareas existente.
+Contrato HTTP/SSE recapturado y copiado a MADI. Fases completas y validación manual pendientes;
+no marcar los checkboxes anteriores como terminados por este incremento.
