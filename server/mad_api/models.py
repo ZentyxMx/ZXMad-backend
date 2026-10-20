@@ -55,11 +55,20 @@ class LogLine(Camel):
     text: str
 
 
+class SkillRef(Camel):
+    model_config = ConfigDict(**Camel.model_config, extra="forbid", strict=True, frozen=True)
+
+    id: str = Field(pattern=r"^[a-z][a-z0-9-]{0,63}$")
+    version: int = Field(ge=1)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class Task(Camel):
     id: str
     agent: str
     template_id: str | None = None
     template_version: int | None = None
+    skills: list[SkillRef] = Field(default_factory=list, max_length=3)
     repository_parent_task_id: str | None = None
     repository_base_commit: str | None = None
     repository_result_commit: str | None = None

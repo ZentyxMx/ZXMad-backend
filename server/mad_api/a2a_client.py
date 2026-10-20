@@ -118,33 +118,60 @@ class RemoteAgents:
     async def refresh(self) -> None:
         """Reads every agent card (failures are kept as errors, the agent is just unavailable)."""
         for name, cfg in self.config.agents.items():
-            host = urlsplit(cfg.card).hostname or ""
             try:
-                async with self._client(cfg, {host}) as http:
-                    r = await http.get(cfg.card)
-                    r.raise_for_status()
-                    card = r.json()
-                iface = next(
-                    (
-                        i
-                        for i in card.get("supportedInterfaces") or []
-                        if i.get("protocolBinding") == "JSONRPC" and str(i.get("protocolVersion", "")).startswith("1.")
-                    ),
-                    None,
-                )
-                if iface is None:
-                    raise RemoteError("no A2A 1.0 JSON-RPC interface in the agent card")
-                self.cards[name] = RemoteAgent(
-                    name=name,
-                    description=str(card.get("description", ""))[:500],
-                    skills=[str(s.get("name") or s.get("id")) for s in card.get("skills") or []][:20],
-                    rpc_url=str(iface["url"]),
-                    cls=cfg.cls,
-                )
+                self.cards[name] = await self._read_card(name, cfg)
                 self.errors.pop(name, None)
             except Exception as e:
                 self.cards.pop(name, None)
                 self.errors[name] = redact(f"{type(e).__name__}: {e}")[:300]
+
+    async def _read_card(self, name: str, cfg: RemoteConfig) -> RemoteAgent:
+        host = urlsplit(cfg.card).hostname or ""
+        async with self._client(cfg, {host}) as http:
+            async with http.stream("GET", cfg.card) as response:
+                response.raise_for_status()
+                content = bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=65_536):
+                    content.extend(chunk)
+                    if len(content) > 1_048_576:
+                        raise RemoteError("the agent card exceeds the size limit")
+                card = json.loads(content)
+        iface = next(
+            (
+                i
+                for i in card.get("supportedInterfaces") or []
+                if i.get("protocolBinding") == "JSONRPC" and str(i.get("protocolVersion", "")).startswith("1.")
+            ),
+            None,
+        )
+        if iface is None:
+            raise RemoteError("no A2A 1.0 JSON-RPC interface in the agent card")
+        rpc = urlsplit(str(iface["url"]))
+        if rpc.scheme not in ("http", "https") or not rpc.hostname:
+            raise RemoteError("invalid JSON-RPC URL in the agent card")
+        return RemoteAgent(
+            name=name,
+            description=str(card.get("description", ""))[:500],
+            skills=[str(s.get("name") or s.get("id")) for s in card.get("skills") or []][:20],
+            rpc_url=str(iface["url"]),
+            cls=cfg.cls,
+        )
+
+    async def health(self) -> bool:
+        """Read configured cards only; do not send tasks, refresh routing, or expose card content."""
+        slots = asyncio.Semaphore(8)
+
+        async def check(name: str, cfg: RemoteConfig) -> bool:
+            async with slots:
+                try:
+                    async with asyncio.timeout(4):
+                        await self._read_card(name, cfg)
+                    return True
+                except Exception:
+                    return False
+
+        results = await asyncio.gather(*(check(name, cfg) for name, cfg in self.config.agents.items()))
+        return bool(results) and all(results)
 
     def available(self, department_id: str) -> list[RemoteAgent]:
         return [a for n, a in self.cards.items() if self.config.agents[n].allowed_for(department_id)]

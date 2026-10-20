@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from pathlib import Path
 
 from pydantic import ValidationError
 
@@ -13,7 +14,7 @@ from .. import metrics
 from ..agent_factory import TEMPLATES, CodeReview
 from ..approvals import Outcome
 from ..code import testparse
-from ..code.repos import GitError
+from ..code.repos import GitError, RepoConfig
 from ..code.runner_client import HttpRunner, LocalRunner, RunnerError
 from ..code.tools import Worktree, worktree_tools
 from ..config import Endpoint
@@ -31,6 +32,34 @@ from .base import Blocked, BrainBase, Run
 
 
 class CodeFlow(BrainBase):
+    async def _push_repository_commit(self, run: Run, task: Task, path: Path, repo: RepoConfig, commit: str) -> str:
+        """A retry requests fresh approval and pushes only the recorded commit for teams."""
+        assert self.code is not None and task.diff is not None
+        if not repo.push or task.diff.get("pushed"):
+            return ""
+        g = run.goal
+        branch = self.code.git.branch(g.id, task.id)
+        push = Action(
+            kind="push",
+            cls=ActionClass.EXTERNAL_SIDE_EFFECT,
+            actor=task.agent,
+            target=f"{g.repo}:{branch}",
+            summary=f"push {branch} ({commit[:12]}) to the remote of {g.repo}",
+            tags=frozenset({"push"}),
+            detail={"commit": commit},
+        )
+        card = {"kind": "push", "repo": g.repo, "branch": branch, "commit": commit}
+        if not (await self._gate(run, task, push, card, scope="push")).ok:
+            return ""
+        try:
+            await self.code.git.push(path, repo, g.id, task.id, expected_commit=commit if task.template_id else None)
+        except GitError as e:
+            raise Blocked(f"the commit is saved but the push failed: {e}") from e
+        task.diff["pushed"] = True
+        self._save(run)
+        await self._audit_async(run, "push", task.id, f"{g.repo} {branch} {commit}", actor=task.agent)
+        return f" Pushed to {branch}."
+
     async def _review_team_diff(
         self, run: Run, task: Task, diff_text: str, endpoint: Endpoint | None, timeout: float, provider: str
     ) -> None:
@@ -151,6 +180,8 @@ class CodeFlow(BrainBase):
         g = run.goal
         self._pin_instance(g, task)
         self._check_instance(task)
+        if not self._template_permitted(g, task):
+            raise Blocked("agent template or skills are unavailable before running the command")
         task.execution_environment = (
             "mad-runner"
             if isinstance(self.code.runner, HttpRunner)
@@ -217,7 +248,10 @@ class CodeFlow(BrainBase):
                 raise Blocked("the preceding writer's result changed; this worktree requires a new plan")
         try:
             if task.template_id:
-                expected_heads = {c for c in (task.repository_base_commit, task.repository_result_commit) if c}
+                # Once a result was committed, accepting the original base would silently
+                # discard approved changes after an external reset of the worktree.
+                expected_head = task.repository_result_commit or task.repository_base_commit
+                expected_heads = {expected_head} if expected_head else None
                 path = await self.code.git.worktree(
                     g.repo or "",
                     repo,
@@ -225,7 +259,7 @@ class CodeFlow(BrainBase):
                     task.id,
                     start_commit=inherited,
                     strict=True,
-                    expected_heads=expected_heads or None,
+                    expected_heads=expected_heads,
                 )
                 initial_head = await self.code.git.head(path)
                 if task.repository_base_commit is None:
@@ -243,6 +277,17 @@ class CodeFlow(BrainBase):
         except GitError as e:
             raise Blocked(f"could not prepare the repository: {e}") from e
         worktree = Worktree(path, self.code.max_file_bytes)
+        task_branch = self.code.git.branch(g.id, task.id)
+        approval_branch = task_branch if task.template_id else repo.branch
+        base_description = f"commit {initial_head}" if initial_head else f"branch {repo.branch}"
+        repository_context = (
+            f"You work in an isolated worktree on branch {task_branch}, starting from {base_description}. "
+        )
+        if inherited:
+            repository_context += (
+                f"The starting tree includes the completed preceding writer's commit {inherited}. "
+                "Preserve that work while implementing this task. "
+            )
         commands = sorted(repo.commands)
 
         async def run_named(command: str) -> str:
@@ -255,10 +300,10 @@ class CodeFlow(BrainBase):
         use_claude = False
         provider = "local"
         if repo.claude_code and self.code.delegate is not None:
-            use_claude = await self._approve_delegation(run, task, repo.branch)
+            use_claude = await self._approve_delegation(run, task, approval_branch)
         # Without its own model, the cloud model where the operator allows it (approved per task).
         if not use_claude and endpoint is None and self.code.can_use_cloud(g.department_id, g.repo):
-            if await self._approve_cloud(run, task, repo.branch):
+            if await self._approve_cloud(run, task, approval_branch):
                 endpoint, provider = self.s.code_cloud, self.s.code_cloud_provider.lower()
         if not use_claude and endpoint is None:
             raise Blocked(
@@ -275,7 +320,7 @@ class CodeFlow(BrainBase):
             self._check_instance(task)
             if use_claude:
                 claude_prompt = (
-                    f"{prompt}\n\n# Repository {g.repo}\nYou work in an isolated copy of branch {repo.branch}. "
+                    f"{prompt}\n\n# Repository {g.repo}\n{repository_context}"
                     "Read the code and edit files directly. Do not try to run commands: MAD runs "
                     + (f"`{repo.test_command}` " if repo.test_command else "the checks ")
                     + "after you finish and tells you the results. Nothing reaches the repository until the user "
@@ -324,8 +369,8 @@ class CodeFlow(BrainBase):
                 continue
             assert endpoint is not None
             task_text = (
-                f"{prompt}\n\n# Repository {g.repo}\nYou work in an isolated copy of branch {repo.branch} "
-                "(your own branch). Use repo_list, repo_read and repo_search to understand the code, then "
+                f"{prompt}\n\n# Repository {g.repo}\n{repository_context}"
+                "Use repo_list, repo_read and repo_search to understand the code, then "
                 "repo_edit (exact edits) or repo_write (new files). "
                 + (f"Run `{repo.test_command}` with repo_run to check your work. " if repo.test_command else "")
                 + "Nothing reaches the repository until the user approves your diff. When you finish, explain "
@@ -376,6 +421,7 @@ class CodeFlow(BrainBase):
             self._emit(g, event("artifact", goal_id=g.id, artifact=art.dump()))
             await self._audit_async(run, "artifact", task.id, f"diff {rel} sha256={diff.sha256}", actor=task.agent)
         branch = self.code.git.branch(g.id, task.id)
+        previous_diff = task.diff
         task.diff = {
             "artifactId": art_id,
             "branch": branch,
@@ -389,6 +435,13 @@ class CodeFlow(BrainBase):
             "inheritedFromTaskId": task.repository_parent_task_id,
             "inheritedCommit": inherited,
         }
+        retained_diff = (
+            previous_diff
+            if task.template_id and diff.empty and previous_diff and previous_diff.get("commit") == diff.base_commit
+            else None
+        )
+        if retained_diff is not None:
+            task.diff = retained_diff
         if not passed:
             raise Blocked(
                 f"FAILED_AUTOFIX_LIMIT: the tests still fail after {attempts} attempts; the diff is kept for review "
@@ -405,6 +458,12 @@ class CodeFlow(BrainBase):
         if diff.empty:
             if task.template_id:
                 task.repository_result_commit = diff.base_commit
+                if retained_diff is not None:
+                    # This is still the approved tree. Keep its review/artifact and retry
+                    # an interrupted push with a fresh approval instead of losing evidence.
+                    self._save(run)
+                    note = await self._push_repository_commit(run, task, path, repo, diff.base_commit)
+                    return (last + f"\n\nRetained commit {diff.base_commit}." + note).strip(), model
                 self._save(run)
             return (last + "\n\n(No changes in the repository.)").strip(), model
 
@@ -481,26 +540,5 @@ class CodeFlow(BrainBase):
         self._save(run)
         await self._audit_async(run, "commit", task.id, f"{g.repo} {branch} {commit}", actor=task.agent)
         note = f"Committed {stat} to {branch} ({commit[:12]})."
-        if repo.push:
-            push = Action(
-                kind="push",
-                cls=ActionClass.EXTERNAL_SIDE_EFFECT,
-                actor=task.agent,
-                target=f"{g.repo}:{branch}",
-                summary=f"push {branch} ({commit[:12]}) to the remote of {g.repo}",
-                tags=frozenset({"push"}),
-                detail={"commit": commit},
-            )
-            # Critical ("push" tag): the gate always asks, whatever the autonomy level.
-            card = {"kind": "push", "repo": g.repo, "branch": branch, "commit": commit}
-            if (await self._gate(run, task, push, card, scope="push")).ok:
-                try:
-                    await self.code.git.push(
-                        path, repo, g.id, task.id, expected_commit=commit if task.template_id else None
-                    )
-                except GitError as e:
-                    raise Blocked(f"the commit is saved but the push failed: {e}") from e
-                task.diff["pushed"] = True
-                await self._audit_async(run, "push", task.id, f"{g.repo} {branch} {commit}", actor=task.agent)
-                note += f" Pushed to {branch}."
+        note += await self._push_repository_commit(run, task, path, repo, commit)
         return f"{last}\n\n{note}", model

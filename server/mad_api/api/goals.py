@@ -98,6 +98,7 @@ def build_router(api: Api) -> APIRouter:
                 "taskId": t.id,
                 "templateId": t.template_id,
                 "templateVersion": t.template_version,
+                "skills": [s.dump() for s in t.skills],
                 "repositoryParentTaskId": t.repository_parent_task_id,
                 "repositoryBaseCommit": t.repository_base_commit,
                 "repositoryResultCommit": t.repository_result_commit,

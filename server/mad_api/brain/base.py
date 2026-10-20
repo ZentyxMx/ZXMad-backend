@@ -20,6 +20,7 @@ from ..approvals import Approvals, Outcome
 from ..budget import Budget, Over
 from ..code.service import CodeService
 from ..config import Endpoint, Settings
+from ..ecc_adapter import reviewed_catalog
 from ..events import EventBus
 from ..governance import DepartmentPolicy
 from ..guard import SafetyGuard, Verdict
@@ -41,6 +42,7 @@ from ..rag import KnowledgeBase
 from ..registry import AgentSpec, spec
 from ..router import Router
 from ..sandbox import Workspace
+from ..skills import SkillError, resolve_skills
 from ..store import Store
 
 log = logging.getLogger("mad")
@@ -389,7 +391,7 @@ class BrainBase:
                         self._pin_instance(run.goal, task)
                         self._check_instance(task)
                         if not self._template_permitted(run.goal, task):
-                            raise Blocked("agent template is unavailable in this scope")
+                            raise Blocked("agent template or skills are unavailable in this scope")
                         if not await self._ask_budget(run):
                             raise Blocked("budget reached before the next agent operation")
                         self._check_instance(task)
@@ -433,7 +435,7 @@ class BrainBase:
         self._pin_instance(run.goal, task)
         self._check_instance(task)
         if not self._template_permitted(run.goal, task):
-            await self._audit_async(run, "approval", task.id, "template revoked or unavailable")
+            await self._audit_async(run, "approval", task.id, "template or skills revoked or unavailable")
             return Outcome.DENIED
         decision = decide(action, run.goal.autonomy)
         metrics.POLICY.labels(scope, decision.value).inc()
@@ -466,6 +468,19 @@ class BrainBase:
         return outcome
 
     def _template_permitted(self, goal: Goal, task: Task) -> bool:
+        try:
+            catalog, allowed = reviewed_catalog(self.s) if task.skills else ({}, [])
+            resolve_skills(
+                task.skills,
+                task.template_id,
+                resolve_task(task),
+                enabled=self.s.team_skills_enabled,
+                allowed=allowed,
+                has_repository=bool(goal.repo),
+                catalog=catalog,
+            )
+        except SkillError:
+            return False
         if task.template_id is None:
             return True
         template = TEMPLATES.get(task.template_id)

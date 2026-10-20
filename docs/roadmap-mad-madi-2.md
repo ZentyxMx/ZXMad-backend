@@ -26,8 +26,8 @@ implementación y validación; no convierte la especificación completa en funci
   anterior. Al desactivar la fábrica, se rechazan nuevos equipos y se detienen equipos al
   reanudarlos; las acciones pendientes se vuelven a validar antes y después de aprobar.
   No se promete que este flag interrumpa instantáneamente un comando ya iniciado.
-- Solo un agente que edita repositorios por equipo: los worktrees actuales son por tarea y
-  no propagan cambios entre tareas. Se rechazan equipos con varios escritores hasta resolverlo.
+- Inicialmente solo un agente que edita repositorios por equipo. El cuarto incremento añade
+  continuidad secuencial opcional, apagada por defecto y pendiente de validación funcional.
 - Antes de apply, `code-reviewer` revisa el diff completo y las pruebas en una llamada separada,
   sin herramientas y usando el endpoint de código ya autorizado. Un rechazo, respuesta inválida,
   falta de presupuesto/modelo o bloqueo del guard impide aplicar. El resultado queda en
@@ -49,10 +49,10 @@ implementación y validación; no convierte la especificación completa en funci
 |---|---|---|
 | Registro y especialistas | `registry.py`, `agents.py` | Plantillas declarativas añadidas; skills externas pendientes |
 | DAG y límites | `plan.py`, `brain/goals.py` | Equipos explícitos y selección por modelo; validación del segundo incremento pendiente |
-| Persistencia y recuperación | `models.py`, `store.py`, leases del Brain | Se reutiliza JSON de objetivos; TTL por instancia pendiente |
-| Programación | `brain/code_flow.py`, `code/`, pruebas Git | Revisión previa a apply añadida; propagación entre worktrees pendiente |
-| Contratos y eventos | `api/`, `tests/capture_fixture.py` | Nuevas rutas aditivas; negociación integral de capacidades pendiente |
-| Salud | `/healthz`, router de modelos | Readiness de infraestructura y proveedores pendiente |
+| Persistencia y recuperación | `models.py`, `store.py`, leases del Brain | TTL y límites persistentes implementados; validación pendiente |
+| Programación | `brain/code_flow.py`, `code/`, pruebas Git | Revisión y continuidad secuencial implementadas; validar recuperación; integración paralela pendiente |
+| Contratos y eventos | `api/`, `tests/capture_fixture.py` | Negociación implementada; recaptura y validación pendientes |
+| Salud | `/healthz`, `/readyz`, `/v1/readiness` | Sondas de infraestructura/MCP/A2A y observación multimedia implementadas; validación pendiente |
 | Evidencias | `execution_evidence.py`, tests, diffs, commits y aprobaciones | Instantáneas de tareas implementadas; faltan recibos específicos de PC/proveedores/despliegues |
 | MADI | Tauri 2, Rust, Svelte 5, TypeScript; Windows prioritario | Catálogo, selección automática y evidencias implementados; validación funcional pendiente |
 | MADI local | `pc_tools.rs`, `project_tools.rs`, `local_projects.rs` | No se acredita operador GUI completo |
@@ -96,20 +96,20 @@ siendo necesaria según `CLAUDE.md`.
 |---|---|---|
 | P0-01 | Inventario y contrato de capacidades | IMPLEMENTED |
 | P0-02 | Contratos MADI y negociación | PARTIAL: contratos versionados y consumo MADI; falta recaptura/validación |
-| P0-03 | Readiness granular | PARTIAL: sondas de dependencias y UI; integración/multimedia sin sonda y validación pendientes |
+| P0-03 | Readiness granular | PARTIAL: sondas de dependencias/MCP/A2A, observación multimedia y UI; validación pendiente |
 | P0-04 | ExecutionEvidence transversal | PARTIAL: tareas, checks, diffs, aprobaciones y costo; validación pendiente |
-| P0-05 | Feature flags | PARTIAL: fábrica |
+| P0-05 | Feature flags | PARTIAL: fábrica y continuidad secuencial |
 | P0-06 | Migraciones y compatibilidad | PARTIAL: JSON existente, sin tablas nuevas |
-| P0-07 | Streaming y verificación visible | PARTIAL: retención de texto; UI pendiente |
+| P0-07 | Streaming y verificación visible | PARTIAL: retención y UI de calidad implementadas; validación pendiente |
 | P1-01 | Plantillas declarativas | IMPLEMENTED |
 | P1-02 | Validación de agentes | PARTIAL: TTL y presupuesto persistentes implementados; validación funcional pendiente |
 | P1-03 | Planificador y demo de proyecto | PARTIAL: selección automática implementada; demos al final |
-| P1-04 | Ciclo de vida y recuperación | PARTIAL: tareas y leases existentes |
+| P1-04 | Ciclo de vida y recuperación | PARTIAL: límites persistentes y recuperación conservadora de worktrees; validación pendiente |
 | P1-05 | Supervisión independiente antes de apply | IMPLEMENTED: equipos explícitos con endpoint de código |
 | P1-06 | API/UI de instancias | PARTIAL: catálogo, evidencia, cancelación/reintento MADI; validación pendiente |
-| P1-07 | Skills versionadas | PENDING |
+| P1-07 | Skills versionadas | PARTIAL: catálogo interno, referencias, selección y auditoría; externas y validación pendientes |
 | P2-01 | Project Architect | PENDING |
-| P2-02 | Equipos y coordinación de archivos | PENDING |
+| P2-02 | Equipos y coordinación de archivos | PARTIAL: escritores secuenciales por commit; integración paralela pendiente |
 | P2-03 | Contexto AST/LSP | PENDING |
 | P2-04 | Integración Git y PR | PARTIAL: worktrees y aprobaciones existentes |
 | P2-05 | QA unitarias/integración/e2e | PARTIAL: runner existente |
@@ -147,7 +147,7 @@ siendo necesaria según `CLAUDE.md`.
 | P5-08 | OCR y formatos adicionales | PENDING |
 | P5-09 | Agente documental ampliado | PENDING |
 | P5-10 | Eliminación de derivados | PENDING |
-| P6-01 | Salud multimedia | PENDING |
+| P6-01 | Salud multimedia | PARTIAL: observación de invocaciones con caducidad; sin sonda activa de generación ni validación funcional |
 | P6-02 | ComfyUI | PENDING |
 | P6-03 | Generación y edición | PARTIAL: adaptadores existentes |
 | P6-04 | Galería e historial | PARTIAL: componentes existentes |
@@ -236,8 +236,8 @@ El código de este incremento no se declara DONE ni hereda las pruebas del incre
 
 Pendientes de implementación, en orden:
 
-1. Completar estados de calidad visibles y sondas específicas de integraciones/multimedia.
-2. Coordinación segura entre varios escritores de repositorio.
+1. Completar salud de proveedores adicionales cuando dispongan de consultas seguras.
+2. Ampliar coordinación de escritores: integración paralela y resolución de conflictos.
 3. Contrato de skills aprobado y análisis/adaptación de ECC a ese contrato.
 4. Evidencias específicas de acciones PC/proveedores y trabajo posterior de P2–P6.
 
@@ -283,3 +283,116 @@ doble contabilidad; cierre de pendientes y actualización de UI. No se ejecutaro
 Comprobaciones estáticas del tercer incremento: Ruff correcto, Svelte/TypeScript sin errores
 ni advertencias, `cargo check -p madi --offline` correcto (misma advertencia de canonicalización
 del directorio de usuario). Demos, suites funcionales y recaptura de contratos siguen al final.
+
+## Cuarto incremento: calidad visible y continuidad de repositorio
+
+Código implementado, pendiente de validación funcional:
+
+- MADI separa finalización, respaldo documental, tareas fallidas/canceladas y cambios
+  propuestos sin aplicar. Rechaza conteos de verificación incompletos o inválidos.
+- `MAD_TEAM_WRITER_HANDOFF_ENABLED=false`: opción para varios escritores en una cadena
+  de dependencias directas o transitivas. Escritores paralelos siguen rechazados.
+- Cada worktree hereda un commit de la etapa anterior terminada. Cada nuevo diff pasa
+  sus comprobaciones, guard, revisión independiente y aprobación; no hay merge automático.
+- Base, escritor anterior y resultado conservado persisten en tareas y se exponen en
+  instancias/evidencias y MADI. Resultado conservado no implica tarea terminada.
+- Reintentos comprueban repositorio, rama y HEAD. Después de un commit conservado no se
+  acepta volver a la base original. Un worktree perdido bloquea sin resetear ramas.
+- Un reintento sin nuevos cambios conserva diff/revisión del commit previo y permite
+  solicitar de nuevo aprobación para un push interrumpido. El push usa el SHA aprobado.
+- Las solicitudes a modelos y tarjetas de delegación identifican la rama de tarea y
+  su contexto heredado. Deshabilitar el flag revoca la cadena en los controles de permisos.
+
+No hay tablas SQL nuevas ni dependencias nuevas. No se habilitó la opción en configuración
+operativa ni se publicaron cambios. Los límites de coordinación siguen siendo por objetivo;
+no se implementaron integración paralela, PR, lock global ni worktrees entre varios hosts.
+
+Checklist de implementación restante:
+
+- [ ] Salud de proveedores adicionales y observaciones compartidas entre API/workers.
+- [ ] Revisión/importación de skills externas, licencias y aprobación; después, adaptación de ECC.
+- [ ] Project Architect y entregables completos de P2.
+- [ ] Integración de escritores paralelos y resolución de conflictos.
+- [ ] Contexto AST/LSP y scanners de seguridad.
+- [ ] Recibos de ejecución específicos de PC/proveedores/despliegues.
+- [ ] Bloques restantes P3–P6 de la tabla de seguimiento.
+
+Último bloque, además de las validaciones ya registradas:
+
+- [ ] Cadenas directas/transitivas, ciclos, escritores paralelos y revocación del flag.
+- [ ] Herencia tras apply aprobado y etapa sin cambios; rechazo y fallo impiden continuidad.
+- [ ] Cambio de HEAD/rama/repositorio, commits creados por comandos y worktree perdido.
+- [ ] Reinicio y reintento tras commit/push fallido; preservación de diff/revisión y push por SHA.
+- [ ] UI de calidad, verificación inválida, commits conservados y compatibilidad con campos ausentes.
+- [ ] Suites funcionales, recaptura HTTP/SSE, demos y revisión manual del flujo completo.
+
+Comprobaciones estáticas del cuarto incremento: Ruff sin errores; Svelte/TypeScript con
+cero errores y cero advertencias; `git diff --check` correcto en ambos repositorios.
+No se ejecutaron pruebas funcionales ni demos, ni se recapturaron contratos.
+
+## Quinto incremento: consultas de integraciones y observación multimedia
+
+Implementación añadida, pendiente de validación funcional:
+
+- Ping MCP de sesiones existentes, sin ejecutar herramientas ni iniciar/reconectar procesos.
+- Lectura de tarjetas A2A mediante transporte sellado, con interfaz compatible, límite de
+  tamaño, concurrencia y tiempo; sin enviar tareas ni modificar el catálogo de ejecución.
+- Observaciones separadas de imagen/video tras invocaciones reales. Guardan únicamente
+  estado y tiempos durante cinco minutos; reiniciar las borra. No generan contenido de prueba.
+- Ausencia de configuración diferenciada de falta de observación, respuesta fallida y caducidad.
+- Campos aditivos de método y vigencia; caché limitada por la primera observación que caduca.
+- MADI muestra método, fecha y caducidad por dependencia con etiquetas traducidas y admite
+  respuestas anteriores sin campos nuevos. Rechaza fechas o métodos inválidos.
+
+Límites: ping no demuestra ejecución de herramientas; leer una tarjeta no verifica el RPC;
+una respuesta multimedia observada no certifica calidad ni revisión del guard. Los resultados
+multimedia no se comparten entre procesos. Sin invocaciones recientes permanecen sin verificar.
+El contrato de skills versionadas de P1-07 se desarrolla en el sexto incremento.
+
+Añadir al bloque final de pruebas/demos:
+
+- [ ] MCP: ping correcto, timeout, sesión reemplazada/cerrada, catálogo vacío y concurrencia.
+- [ ] A2A: tarjeta válida/inválida/grande, timeout, transporte sellado y ausencia de tareas remotas.
+- [ ] Multimedia: éxito, rechazo, error, base64 inválido/vacío, cancelación y caducidad independiente.
+- [ ] Caché: concurrencia y expiración del informe antes de una observación próxima a caducar.
+- [ ] MADI: contratos antiguos, fechas/métodos inválidos y caducidad del informe y de cada fila.
+
+Comprobaciones estáticas del quinto incremento: Ruff correcto en `mad_api`, archivos Python
+modificados con formato correcto; Svelte/TypeScript con cero errores y cero advertencias;
+`git diff --check` correcto en ambos repositorios. No se llamaron proveedores reales ni se
+ejecutaron suites funcionales, demos o recaptura de contratos.
+
+## Sexto incremento: contrato de skills versionadas
+
+Implementación añadida, pendiente de validación funcional:
+
+- Catálogo cerrado de tres guías originales de arquitectura, implementación y revisión de
+  evidencia. Manifiestos inmutables con versión, procedencia declarada, requisitos y SHA-256.
+- Feature flag apagado y allowlist vacía por defecto; no se habilitó configuración operativa.
+- Endpoint autenticado `/v1/skills` y negociación `contracts.agentSkills: 1`.
+- Selección manual por API y opcional por el planificador automático. Máximo tres referencias
+  exactas por tarea; validación de integridad, plantilla, herramientas, permisos y repositorio.
+- Persistencia en el JSON de tarea, inclusión en hash del plan, auditoría al empezar y
+  evidencia por tarea. Revocación y cambios de contenido bloquean en controles existentes.
+- Guías como contexto de referencia; no ejecutan archivos ni amplían herramientas o permisos.
+- Catálogo visible en MADI y referencias fijadas en evidencias, mediante operación Rust
+  cerrada. Se mantienen contratos anteriores y se descartan respuestas de conexiones pasadas.
+
+Límites: `sourceRevision` es etiqueta de catálogo, no commit; el hash no es una firma ni prueba
+de seguimiento de instrucciones. No hay importador externo, hooks ni ECC instalado; falta
+revisión de origen/licencias y mecanismo de aprobación de contenido externo. MADI todavía
+no dispone de editor para asignar skills manualmente por miembro; sí consume el equipo automático.
+El siguiente paso es revisar la procedencia y el contrato de adaptación de skills externas/ECC.
+
+Reservado para el último bloque de validación:
+
+- [ ] Referencias alteradas, duplicadas, desconocidas, incompatibles y requisitos ausentes.
+- [ ] Flags/allowlist, revocación durante aprobaciones y recuperación tras cambios de manifiesto.
+- [ ] Hashes del plan con/sin skills, persistencia, auditoría y aislamiento por propietario.
+- [ ] Selección automática y reparación de referencias inválidas sin ampliar privilegios.
+- [ ] MADI: catálogo malformado, conexión cambiada, campos ausentes y referencias en evidencias.
+- [ ] Recaptura de contratos, suites funcionales y demo completa al final.
+
+Comprobaciones estáticas: Ruff correcto en `mad_api`; Svelte/TypeScript sin errores ni
+advertencias; `cargo check -p madi --offline` correcto (aviso previo de canonicalización del
+directorio de usuario). No se ejecutaron suites funcionales ni demos ni se llamaron proveedores.

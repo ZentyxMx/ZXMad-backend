@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import metrics
 from ..agent_factory import AgentTemplateView
@@ -37,6 +37,10 @@ def build_router(api: Api) -> APIRouter:
     @router.get("/v1/agent-templates", response_model=list[AgentTemplateView])
     async def agent_templates(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
         return svc().brain.agent_templates(emp)
+
+    @router.get("/v1/skills")
+    async def skills(emp: Employee = Depends(employee), include_ecc: bool = Query(False, alias="includeEcc")) -> dict:
+        return svc().brain.skill_catalog(emp, include_ecc=include_ecc)
 
     @router.get("/v1/router")
     async def router_status(_: Employee = Depends(employee)) -> dict[str, Any]:

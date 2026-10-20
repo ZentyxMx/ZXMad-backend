@@ -54,7 +54,15 @@ def inventory(brain, employee: Employee) -> Capabilities:
         Capability(id="agentFactory", configured=enabled, authorized=permitted, available=enabled and permitted)
     )
     handoff = enabled and brain.s.team_writer_handoff_enabled
+    writers_permitted = any(
+        t.resolve().repo and t.id not in disabled and t.agent not in disabled for t in TEMPLATES.values()
+    )
     items.append(
-        Capability(id="writerHandoff", configured=handoff, authorized=permitted, available=handoff and permitted)
+        Capability(
+            id="writerHandoff",
+            configured=handoff,
+            authorized=writers_permitted,
+            available=handoff and writers_permitted,
+        )
     )
     return Capabilities(generated_at=now_ms(), capabilities=items)

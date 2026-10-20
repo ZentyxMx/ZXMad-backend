@@ -10,7 +10,7 @@ import hashlib
 import json
 from typing import Any, Literal
 
-from .models import Camel, Goal, Task, TaskState, Usage
+from .models import Camel, Goal, SkillRef, Task, TaskState, Usage
 from .store import PendingRow
 
 
@@ -39,6 +39,7 @@ class ExecutionEvidence(Camel):
     agent_id: str
     template_id: str | None
     template_version: int | None
+    skills: list[SkillRef]
     repository_parent_task_id: str | None
     repository_base_commit: str | None
     repository_result_commit: str | None
@@ -99,6 +100,7 @@ def task_evidence(goal: Goal, task: Task, approvals: list[PendingRow]) -> Execut
         agent_id=task.agent,
         template_id=task.template_id,
         template_version=task.template_version,
+        skills=task.skills,
         repository_parent_task_id=task.repository_parent_task_id,
         repository_base_commit=task.repository_base_commit,
         repository_result_commit=task.repository_result_commit,

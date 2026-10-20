@@ -86,6 +86,22 @@ y límites persistentes de instancia `MAD_TEAM_TASK_TTL_S`, `MAD_TEAM_TASK_TOKEN
 `MAD_TEAM_TASK_USD_BUDGET`. El ejecutor principal contabiliza cada ronda; el límite detiene
 nuevas operaciones sobre consumo reportado, sin garantizar reserva exacta de gasto externo.
 
+`MAD_TEAM_WRITER_HANDOFF_ENABLED=false` mantiene un escritor por equipo por defecto.
+Al habilitarlo, los escritores forman una cadena y heredan commits de etapas terminadas;
+no se comparten cambios sin commit ni se integran escritores paralelos. La recuperación
+comprueba repositorio, rama y último commit conservado; un worktree perdido requiere un
+nuevo plan. Detalles y validaciones pospuestas en `docs/roadmap-mad-madi-2.md`.
+
+Readiness también consulta ping de sesiones MCP abiertas y tarjetas A2A, sin ejecutar
+herramientas ni enviar tareas. Imagen/video exponen observaciones de invocaciones reales,
+con vigencia de cinco minutos y solo en memoria del proceso; nunca se generan para sondear.
+`method` y `validUntil` por dependencia distinguen consulta, observación y caducidad.
+
+Skills de equipo: catálogo interno en `skills.py`, referencias exactas ID/versión/SHA-256,
+`MAD_TEAM_SKILLS_ENABLED=false` y `MAD_TEAM_ALLOWED_SKILLS=[]` por defecto. No hay carga de
+archivos externos ni hooks. Se fijan al plan/tarea, se auditan y revalidan en controles de
+ejecución; no conceden permisos. API, límites y validación diferida en el roadmap y `docs/api.md`.
+
 - Código e identificadores en inglés; documentación y textos para el usuario en español.
 - Python 3.13 con uv; ruff (`line-length` 120); pytest con `asyncio_mode=auto`.
 - Commits pequeños con Conventional Commits. Pregunta antes de agregar dependencias pesadas.

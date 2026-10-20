@@ -13,6 +13,8 @@ import json
 import re
 from dataclasses import dataclass, field
 
+from .models import SkillRef
+
 MAX_TITLE = 120
 MAX_INSTRUCTIONS = 4_000
 MAX_SUMMARY = 600
@@ -27,6 +29,7 @@ class PlannedTask:
     instructions: str
     depends_on: list[str] = field(default_factory=list)
     timeout_s: int | None = None
+    skills: list[SkillRef] = field(default_factory=list)
 
 
 @dataclass
@@ -46,6 +49,7 @@ class Plan:
                         "instructions": t.instructions,
                         "dependsOn": t.depends_on,
                         "timeoutS": t.timeout_s,
+                        **({"skills": [s.dump() for s in t.skills]} if t.skills else {}),
                     }
                     for t in self.tasks
                 ],

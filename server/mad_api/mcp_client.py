@@ -240,6 +240,18 @@ class Connection:
         result = await self.session.call_tool(tool, arguments, read_timeout_seconds=timedelta(seconds=timeout_s))
         return render(result)
 
+    async def ping(self) -> bool:
+        """Probe an existing session only: never start a process or invoke a tool."""
+        session = self.session
+        if self.status != "ready" or session is None:
+            return False
+        try:
+            async with asyncio.timeout(3):
+                await session.send_ping()
+            return self.session is session and self.status == "ready"
+        except Exception:
+            return False
+
 
 def _message(e: BaseException) -> str:
     if isinstance(e, BaseExceptionGroup) and e.exceptions:
@@ -251,6 +263,17 @@ class McpManager:
     def __init__(self, config: McpConfig, workdir: Path):
         self.config = config
         self.connections = {name: Connection(name, cfg, workdir) for name, cfg in config.servers.items()}
+
+    async def health(self) -> bool:
+        """All configured sessions must answer; no names or errors escape the probe."""
+        slots = asyncio.Semaphore(8)
+
+        async def ping(conn: Connection) -> bool:
+            async with slots:
+                return await conn.ping()
+
+        results = await asyncio.gather(*(ping(conn) for conn in self.connections.values()))
+        return bool(results) and all(results)
 
     async def start(self) -> None:
         """Starts every connection in the background; MAD does not wait for slow servers."""

@@ -6,16 +6,17 @@ Requests may choose roles and dependencies, but cannot supply tools, models or p
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Literal
 
 from pydantic import ConfigDict, Field
 
-from .models import Camel, Task, now_ms
+from .models import Camel, SkillRef, Task, now_ms
 from .plan import Plan, PlanError, validate
 from .registry import AgentSpec, spec
+from .skills import SkillError, SkillManifest, resolve_skills
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,7 @@ class TeamTask(Camel):
     instructions: str = Field(default="", max_length=4_000)
     depends_on: list[str] = Field(default_factory=list, max_length=30)
     timeout_s: int | None = Field(default=None, ge=30, le=3_600)
+    skills: list[SkillRef] = Field(default_factory=list, max_length=3)
 
 
 class AgentTemplateView(Camel):
@@ -116,6 +118,10 @@ def compile_team(
     max_depth: int,
     timeout_s: int,
     allow_writer_chain: bool = False,
+    allow_skills: bool = False,
+    allowed_skills: list[str] | None = None,
+    has_repository: bool = False,
+    skill_catalog: Mapping[str, SkillManifest] | None = None,
 ) -> Plan:
     """Validate the entire team before creating tasks or running any specialist."""
     drafts = []
@@ -124,12 +130,24 @@ def compile_team(
         template = TEMPLATES.get(request.template_id)
         if template is None or not available(template):
             raise PlanError([f"template {request.template_id!r} is unavailable in this scope"])
+        try:
+            resolve_skills(
+                request.skills,
+                template.id,
+                template.resolve(),
+                enabled=allow_skills,
+                allowed=allowed_skills or [],
+                has_repository=has_repository,
+                catalog=skill_catalog,
+            )
+        except SkillError as e:
+            raise PlanError([str(e)]) from e
         if request.timeout_s is not None and request.timeout_s > timeout_s:
             raise PlanError([f"task {request.id!r} exceeds the operator's timeout"])
         writers += int(template.resolve().repo)
         drafts.append({**request.dump(), "agent": template.id})
     if writers > 1 and not allow_writer_chain:
-        raise PlanError(["this version supports one repository writer per team; worktrees do not share changes"])
+        raise PlanError(["writer handoff is disabled; at most one repository writer is allowed per team"])
     # Hash the roles as well as the DAG; two templates of the same base agent are distinct plans.
     versions = ", ".join(f"{name}@{TEMPLATES[name].version}" for name in sorted({r.template_id for r in requests}))
     plan = validate(
@@ -140,6 +158,9 @@ def compile_team(
         timeout_s,
     )
     writer_parents(plan)  # Every writer must transitively depend on the preceding writer.
+    by_id = {request.id: request for request in requests}
+    for task in plan.tasks:
+        task.skills = list(by_id[task.id].skills)
     return plan
 
 
@@ -169,6 +190,7 @@ def instantiate(plan: Plan) -> list[Task]:
             agent=TEMPLATES[t.agent].agent,
             template_id=t.agent,
             template_version=TEMPLATES[t.agent].version,
+            skills=list(t.skills),
             repository_parent_task_id=parents.get(t.id),
             instance_created_at=now_ms(),
             title=t.title,

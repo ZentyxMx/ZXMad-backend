@@ -1,0 +1,2 @@
+# Provenance hashes cover the exact upstream bytes, including line endings.
+server/skill-packs/ecc/*.source.txt -text

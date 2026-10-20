@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from .code.runner_client import HttpRunner
 from .events import NatsEventBus
+from .media import NvidiaMedia
 from .models import Camel, now_ms
 
 
@@ -19,6 +20,8 @@ class DependencyHealth(Camel):
     required: bool
     status: Literal["ready", "unavailable", "notConfigured", "unknown"]
     checked_at: int | None = None
+    method: Literal["probe", "observation", "none"] = "none"
+    valid_until: int | None = None
 
 
 class Readiness(Camel):
@@ -53,7 +56,36 @@ class ReadinessMonitor:
             status = "ready" if ok else "unavailable"
         except Exception:
             status = "unavailable"
-        return DependencyHealth(id=name, required=required, status=status, checked_at=now_ms())
+        checked = now_ms()
+        return DependencyHealth(
+            id=name, required=required, status=status, checked_at=checked, method="probe", valid_until=checked + 30_000
+        )
+
+    def _media(self, media) -> list[DependencyHealth]:
+        checks = []
+        for capability in ("image", "video"):
+            observation = media.health(capability) if isinstance(media, NvidiaMedia) else None
+            checks.append(
+                DependencyHealth(
+                    id=f"media.{capability}",
+                    required=False,
+                    status=observation.status if observation else "unknown" if media is not None else "notConfigured",
+                    checked_at=observation.checked_at if observation else None,
+                    valid_until=observation.valid_until if observation else None,
+                    method="observation" if observation else "none",
+                )
+            )
+        status = (
+            "notConfigured"
+            if media is None
+            else "unavailable"
+            if any(c.status == "unavailable" for c in checks)
+            else "ready"
+            if all(c.status == "ready" for c in checks)
+            else "unknown"
+        )
+        checks.append(DependencyHealth(id="media", required=False, status=status))
+        return checks
 
     async def _db(self) -> bool:
         def query() -> bool:
@@ -74,6 +106,14 @@ class ReadinessMonitor:
             self._check("knowledge", True, svc.kb.client.collection_exists(svc.kb.collection)),
         ]
         checks = []
+        if svc.mcp is not None and svc.mcp.connections:
+            jobs.append(self._check("integrations", False, svc.mcp.health()))
+        else:
+            checks.append(DependencyHealth(id="integrations", required=False, status="notConfigured"))
+        if svc.remote is not None and svc.remote.config.agents:
+            jobs.append(self._check("remote", False, svc.remote.health()))
+        else:
+            checks.append(DependencyHealth(id="remote", required=False, status="notConfigured"))
         endpoint_checks: dict[tuple[str, str], asyncio.Task] = {}
 
         async def models(endpoints) -> bool:
@@ -122,24 +162,23 @@ class ReadinessMonitor:
             checks.append(
                 DependencyHealth(id="runner", required=False, status="unknown" if runner else "notConfigured")
             )
-        # Optional providers with no safe health endpoint are explicitly unverified.
-        checks.append(
-            DependencyHealth(
-                id="media", required=False, status="unknown" if svc.brain.media is not None else "notConfigured"
-            )
-        )
-        checks.append(
-            DependencyHealth(
-                id="integrations", required=False, status="unknown" if svc.mcp is not None else "notConfigured"
-            )
-        )
+        checks.extend(self._media(svc.brain.media))
         status = "ready"
         if any(c.required and c.status != "ready" for c in checks):
             status = "notReady"
         elif any(not c.required and c.status in ("unavailable", "unknown") for c in checks):
             status = "degraded"
-        self._cached = Readiness(
-            status=status, checked_at=started, valid_until=now_ms() + 30_000, checks=sorted(checks, key=lambda c: c.id)
+        completed = now_ms()
+        # A cached report must never outlive a successful probe or passive observation.
+        valid_until = min(
+            [completed + 30_000]
+            + [c.valid_until for c in checks if c.valid_until is not None and c.status in ("ready", "unavailable")]
         )
-        self._until = time.monotonic() + 30
+        self._cached = Readiness(
+            status=status,
+            checked_at=started,
+            valid_until=max(started, valid_until),
+            checks=sorted(checks, key=lambda c: c.id),
+        )
+        self._until = time.monotonic() + max(0, (valid_until - completed) / 1_000)
         return self._cached
