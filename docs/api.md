@@ -429,6 +429,46 @@ nuevas: se utiliza el JSON existente. Antes de volver a una versión que ignore 
 finalizar/cancelar equipos activos. Importación, revisión de licencias, aprobaciones de
 contenidos externos y adaptación de ECC quedan pendientes; no se instalaron skills externas.
 
+### Adaptaciones ECC revisadas (séptimo incremento)
+
+El catálogo se amplía de forma optativa: `contracts.eccSkills: 1` anuncia
+`GET /v1/skills?includeEcc=true`. Sin ese parámetro se conserva el catálogo interno anterior.
+El catálogo ampliado incorpora `ecc-verification-review` y `ecc-security-review`; no es un
+importador general. Los manifiestos adaptados viven en `ecc_adapter.py`, con `origin: ecc`,
+`sourceRepository`, `sourcePath`, commit completo en `sourceRevision`, `sourceSha256`,
+`license: MIT`, `licenseSha256` y `approvalKey`. La clave de aprobación tiene la forma
+`id@version:sha256` y no es un token de acceso. Se entrega para que el operador revise
+exactamente qué contenido autoriza; publicar esa clave no concede permisos.
+
+Además de los controles generales de skills, estas adaptaciones requieren:
+
+| Variable | Predeterminado | Función |
+|---|---|---|
+| `MAD_ECC_ENABLED` | false | Permite considerar adaptaciones ECC |
+| `MAD_ECC_SKILLS_DIR` | vacío | Directorio local de la instantánea revisada |
+| `MAD_ECC_ALLOWED_SKILLS` | [] | Lista JSON de claves exactas de aprobación |
+
+El ID también debe estar en `MAD_TEAM_ALLOWED_SKILLS`. El operador configura estos valores
+en API y workers; el cliente no puede activarlos. La imagen Docker incluye la instantánea
+en `/app/skill-packs/ecc`, pero ninguna opción se habilita automáticamente.
+
+En planificación y controles de ejecución se verifican bytes de licencia y guía original,
+contra SHA-256 fijados en código. Solo se leen archivos de nombres conocidos, con máximo
+128 KiB y sin resolver archivos fuera del directorio configurado. No se recorre el directorio,
+interpreta JSON/Markdown externo, ejecutan scripts ni se descargan versiones al iniciar.
+La modificación o ausencia de fuente/licencia, una clave distinta o la desactivación del
+flag impiden ejecutar esa adaptación. Los fallos no afectan al catálogo interno de MAD.
+
+La revisión se limita a dos guías adaptadas a roles de análisis. No incorpora hooks,
+configuración Codex, instaladores, AgentShield ni sus permisos. Los archivos descargados
+son evidencia de procedencia; los agentes solo reciben el texto adaptado revisado en código.
+MADI muestra origen, commit, licencia y hash de la fuente, como texto, sin ejecutar contenido.
+La aceptación de `includeEcc` usa un booleano cerrado en el cliente Rust.
+
+Revisión, fuentes y claves exactas: [ECC 2026-10-19](ecc-review-2026-10-19.md).
+Pruebas funcionales y demos permanecen pendientes. Cambiar la adaptación cambia su hash y
+requiere una nueva aprobación exacta del operador; no se aceptan comodines de versión/hash.
+
 ## Salud y límites de instancia (2026-10-19, pendiente de validación funcional)
 
 - `GET /healthz` mantiene la señal de proceso vivo, sin consultas a dependencias.

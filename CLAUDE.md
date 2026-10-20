@@ -102,6 +102,12 @@ Skills de equipo: catálogo interno en `skills.py`, referencias exactas ID/versi
 archivos externos ni hooks. Se fijan al plan/tarea, se auditan y revalidan en controles de
 ejecución; no conceden permisos. API, límites y validación diferida en el roadmap y `docs/api.md`.
 
+ECC: solo adaptaciones revisadas en `ecc_adapter.py`; fuentes y licencia fijadas bajo
+`server/skill-packs/ecc`. `MAD_ECC_ENABLED=false`, ruta y allowlist de claves exactas sin
+configurar por defecto. Los archivos externos se verifican como bytes; nunca se ejecutan
+ni se agregan directamente a prompts. `/v1/skills?includeEcc=true` requiere negociación
+`contracts.eccSkills: 1` en MADI. Revisión acotada en `docs/ecc-review-2026-10-19.md`.
+
 - Código e identificadores en inglés; documentación y textos para el usuario en español.
 - Python 3.13 con uv; ruff (`line-length` 120); pytest con `asyncio_mode=auto`.
 - Commits pequeños con Conventional Commits. Pregunta antes de agregar dependencias pesadas.

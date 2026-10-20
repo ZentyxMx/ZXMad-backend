@@ -153,9 +153,9 @@ siendo necesaria según `CLAUDE.md`.
 | P6-04 | Galería e historial | PARTIAL: componentes existentes |
 | P6-05 | Validación de archivos multimedia | PARTIAL: validaciones existentes |
 | P6-06 | Assets en proyectos | PENDING |
-| ECC-01 | Verificar origen, licencia y commit | PENDING |
-| ECC-02 | Adaptar skills aprobadas después de P1-07 | PENDING |
-| ECC-03 | Validar hooks y auditar versiones | PENDING |
+| ECC-01 | Verificar origen, licencia y commit | PARTIAL: fuentes fijadas y revisión de dos guías; no auditoría completa |
+| ECC-02 | Adaptar skills aprobadas después de P1-07 | PARTIAL: dos adaptaciones, hashes y aprobación exacta; validación pendiente |
+| ECC-03 | Validar hooks y auditar versiones | PARTIAL: hooks excluidos, referencias auditadas; conversión/evaluación pendientes |
 
 ## Validación y límites de la evidencia
 
@@ -310,7 +310,7 @@ no se implementaron integración paralela, PR, lock global ni worktrees entre va
 Checklist de implementación restante:
 
 - [ ] Salud de proveedores adicionales y observaciones compartidas entre API/workers.
-- [ ] Revisión/importación de skills externas, licencias y aprobación; después, adaptación de ECC.
+- [ ] Ampliar adaptaciones externas revisadas y workflow verificable; evaluar hooks/AgentShield sin instalación automática.
 - [ ] Project Architect y entregables completos de P2.
 - [ ] Integración de escritores paralelos y resolución de conflictos.
 - [ ] Contexto AST/LSP y scanners de seguridad.
@@ -384,6 +384,8 @@ revisión de origen/licencias y mecanismo de aprobación de contenido externo. M
 no dispone de editor para asignar skills manualmente por miembro; sí consume el equipo automático.
 El siguiente paso es revisar la procedencia y el contrato de adaptación de skills externas/ECC.
 
+Ese paso se desarrolla en el séptimo incremento; el catálogo general de terceros sigue pendiente.
+
 Reservado para el último bloque de validación:
 
 - [ ] Referencias alteradas, duplicadas, desconocidas, incompatibles y requisitos ausentes.
@@ -396,3 +398,39 @@ Reservado para el último bloque de validación:
 Comprobaciones estáticas: Ruff correcto en `mad_api`; Svelte/TypeScript sin errores ni
 advertencias; `cargo check -p madi --offline` correcto (aviso previo de canonicalización del
 directorio de usuario). No se ejecutaron suites funcionales ni demos ni se llamaron proveedores.
+
+## Séptimo incremento: adaptaciones ECC con procedencia fijada
+
+- Revisión de [fuentes y límites](ecc-review-2026-10-19.md) al commit
+  `5af4395e5c52643b7f5ecc716079cd253504b354`, licencia MIT conservada y hashes de archivos.
+- Dos guías adaptadas en código para `qa`, `reviewer` y `security`. No importan comandos
+  de shell, instaladores, configuración Codex, hooks ni AgentShield.
+- `MAD_ECC_ENABLED=false`, ruta sin configurar y lista de aprobación vacía. Cada activación
+  requiere ID permitido y clave exacta de versión/hash de adaptación, además de snapshot íntegro.
+- Verificación acotada de licencia/fuente en planificación y controles existentes; fallos
+  bloquean solo las skills afectadas. No hay ejecución ni interpretación de archivos externos.
+- Catálogo ampliado optativo mediante `includeEcc=true` y `contracts.eccSkills: 1`; los clientes
+  anteriores conservan el catálogo interno. MADI muestra procedencia y huellas como texto.
+- Instantánea incluida en Docker y protegida de normalización de saltos de línea por Git.
+
+Sigue pendiente implementar el workflow verificable y aprendizaje con evidencias, evaluar
+AgentShield y ampliar guías revisadas. No se declara ECC completo ni activado en operación.
+
+Durante este incremento los repositorios se trasladaron dentro del workspace a `mad/mad`
+y `mad/MADI`. Se continuó en esas rutas conservando los cambios existentes. La caché Rust
+retenía rutas antiguas: se inició comprobación con salida nueva `target/relocated`.
+
+Último bloque de validación, según lo pedido por el usuario:
+
+- [ ] Hashes alterados, licencia ausente, archivo grande y enlaces fuera del directorio.
+- [ ] Flag/listas vacías, claves de otro hash/versión, revocación y reinicios.
+- [ ] API y catálogo con/sin inclusión ECC; compatibilidad MADI y datos de procedencia inválidos.
+- [ ] Pruebas de inyección y ausencia de ejecución de hooks/instaladores externos.
+- [ ] Recaptura de contratos y demo de objetivo con evidencia, revisión y aprobación.
+
+Comprobaciones del séptimo incremento: Ruff correcto y 78 módulos con formato correcto;
+Svelte/TypeScript sin errores ni advertencias. `cargo check -p madi --offline --target-dir
+target/relocated` finalizó correctamente tras reconstruir la caché con rutas actuales.
+`git diff --check` correcto en ambos repositorios. Se verificaron hashes de los archivos
+de procedencia y se generaron las claves de manifiesto para revisión, sin activar ECC.
+No se ejecutaron pruebas funcionales, demos, hooks, instaladores ni generación de proveedores.

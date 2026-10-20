@@ -40,11 +40,12 @@ ECC_SKILLS = MappingProxyType(
                 templates=("qa", "reviewer"),
                 source_path="skills/verification-loop/SKILL.md",
                 source_sha256="5b06be54d4852f60e6cf1b04c6e9a4748554334eb3e41af6c0959b544e6464ae",
-                instructions="Organize the supplied execution evidence into build, types, lint, tests, security and diff review. "
+                instructions="Organize supplied evidence into build, types, lint, tests, security and diff review. "
                 "For each applicable area report recorded success, recorded failure, or missing evidence. "
                 "Distinguish checks that ran from proposed commands and state any unmeasured coverage. "
                 "Identify unexpected file changes and unresolved errors using evidence identifiers. "
-                "Recommend only the repository's configured checks; never run upstream command examples, install tools, "
+                "Recommend only the repository's configured checks; "
+                "never run upstream command examples, install tools, "
                 "print secret matches, or assign an arbitrary coverage threshold. This review cannot approve a release "
                 "or replace MAD's independent code reviewer and action approvals.",
             ),
@@ -55,12 +56,14 @@ ECC_SKILLS = MappingProxyType(
                 templates=("security", "reviewer"),
                 source_path="skills/security-review/SKILL.md",
                 source_sha256="b9eb6416eebc8dda046674f0a2dbb3be88aff526d182b60a0f55998d3d6d0d8d",
-                instructions="Review supplied changes and evidence for access checks, tenant boundaries, input validation, "
+                instructions="Review supplied changes for access checks, tenant boundaries, input validation, "
                 "parameterized queries, browser injection defenses where applicable, sensitive data exposure, "
                 "dependency findings and limits on expensive operations. Explain concrete risks with file or evidence "
-                "references and distinguish findings from untested suspicions. Do not reproduce secret values in reports. "
+                "references and distinguish findings from untested suspicions. "
+                "Do not reproduce secret values in reports. "
                 "Do not presume a browser authentication pattern applies to a desktop client. Propose checks using "
-                "registered tools only; do not install scanners, update dependencies automatically or make external calls. "
+                "registered tools only; do not install scanners, update dependencies automatically "
+                "or make external calls. "
                 "A clean narrative is not a security certification or permission to deploy.",
             ),
         )
