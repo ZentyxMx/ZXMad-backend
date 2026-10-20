@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..learning import answer_digest, learning_report
 from ..llm import LlmError
 from ..models import (
     Task,
@@ -32,6 +33,7 @@ from .base import MAX_RESULT_CHARS, BrainBase, GoalError, Run, log
 class Answer(BrainBase):
     async def _finish(self, run: Run) -> None:
         g = run.goal
+        g.verification, g.verification_answer_sha256 = None, None
         done = [t for t in g.tasks if t.kind == "planned" and t.state == "done"]
         if not done:
             reasons = "; ".join(f"{t.id}: {t.error}" for t in g.tasks if t.error)
@@ -124,23 +126,28 @@ class Answer(BrainBase):
     async def _auto_remember(self, run: Run) -> None:
         """Verified answers without contradictions are remembered for their employee."""
         g = run.goal
-        v = g.verification
-        if not (
-            self.memory
-            and self.s.memory_auto
-            and g.answer
-            and v
-            and v.supported
-            and not v.contradicted
-            and not v.unsupported
-        ):
+        if not self.memory or not self.s.memory_auto:
+            return
+        report = learning_report(g)
+        if not report.eligible:
+            await self._audit_async(
+                run,
+                "learning",
+                None,
+                f"not remembered: {','.join(report.reasons)} receipt={report.snapshot_sha256}",
+            )
             return
         try:
-            row = await self.memory.remember(g, "me")
+            row = await self.memory.remember(g, "me", verified=True)
         except Exception as e:  # memory is a convenience: never fail the goal for it
             log.warning("could not remember goal %s: %s", g.id, type(e).__name__)
             return
-        await self._audit_async(run, "memory", None, f"remembered for the employee ({row.chunks} excerpts)")
+        await self._audit_async(
+            run,
+            "memory",
+            None,
+            f"remembered for the employee ({row.chunks} excerpts) receipt={report.snapshot_sha256}",
+        )
 
     async def remember(self, employee: Employee, goal_id: str, scope: str) -> dict[str, Any]:
         """Remember a finished goal for the employee (`me`) or share it as a department decision
@@ -177,7 +184,7 @@ class Answer(BrainBase):
             )
         ):
             raise GoalError("memory not found")
-        await self.memory.forget(row)
+        await self.memory.forget(row, actor=employee.id)
         self.store.audit(
             row.goal_id,
             employee.id,
@@ -234,6 +241,7 @@ class Answer(BrainBase):
         task.state, task.ended_at, task.result = "done", now_ms(), fixed[:MAX_RESULT_CHARS]
         self._emit_task(run, task)
         g.answer = fixed
+        g.verification, g.verification_answer_sha256 = None, None
         self._save_answer(run, fixed, corrected=True)
         detail = f"answer corrected ({v.unsupported} unsupported, {v.contradicted} contradicted)"
         await self._audit_async(run, "goal", task.id, detail)
@@ -241,6 +249,7 @@ class Answer(BrainBase):
 
     async def _verify(self, run: Run, answer: str, cited: list[str]) -> Verification | None:
         g = run.goal
+        g.verification, g.verification_answer_sha256 = None, None
         self._set_state(run, "verifying")
         task = Task(
             id="verification",
@@ -269,6 +278,7 @@ class Answer(BrainBase):
             task.state, task.ended_at, task.error = "failed", now_ms(), "the verifier's answer was not valid JSON"
         else:
             g.verification = v
+            g.verification_answer_sha256 = answer_digest(answer)
             task.state, task.ended_at, task.result = "done", now_ms(), v.summary
             self._log(
                 run, task, "info", f"supported={v.supported} unsupported={v.unsupported} contradicted={v.contradicted}"

@@ -10,7 +10,8 @@ import hashlib
 import json
 from typing import Any, Literal
 
-from .models import Camel, Goal, SkillRef, Task, TaskState, Usage
+from .learning import LearningReport, controller_checks
+from .models import Camel, Goal, SkillRef, Task, TaskState, Usage, WorkflowStep
 from .store import PendingRow
 
 
@@ -40,6 +41,7 @@ class ExecutionEvidence(Camel):
     template_id: str | None
     template_version: int | None
     skills: list[SkillRef]
+    workflow_steps: list[WorkflowStep]
     repository_parent_task_id: str | None
     repository_base_commit: str | None
     repository_result_commit: str | None
@@ -72,18 +74,15 @@ class EvidencePage(Camel):
     offset: int
     next_offset: int | None
     approvals_truncated: bool
+    learning: LearningReport | None = None
+    workflow: str | None = None
     items: list[ExecutionEvidence]
 
 
 def task_evidence(goal: Goal, task: Task, approvals: list[PendingRow]) -> ExecutionEvidence:
     # Agent-invoked commands remain visible, but only controller checks count as verification.
     # Use the latest controller record per command in the current execution attempt.
-    current = [r for r in task.tests if task.started_at is not None and r.get("at", 0) >= task.started_at]
-    latest = {
-        r["command"]: r
-        for r in current
-        if (r.get("phase") == "regression" or str(r.get("phase", "")).startswith("attempt ")) and r.get("command")
-    }
+    latest = controller_checks(task)
     passed = sum(r.get("passed") is True for r in latest.values())
     failed = sum(r.get("passed") is False for r in latest.values())
     verification = "unverified"
@@ -101,6 +100,7 @@ def task_evidence(goal: Goal, task: Task, approvals: list[PendingRow]) -> Execut
         template_id=task.template_id,
         template_version=task.template_version,
         skills=task.skills,
+        workflow_steps=task.workflow_steps,
         repository_parent_task_id=task.repository_parent_task_id,
         repository_base_commit=task.repository_base_commit,
         repository_result_commit=task.repository_result_commit,

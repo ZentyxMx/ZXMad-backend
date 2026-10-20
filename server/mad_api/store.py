@@ -188,6 +188,7 @@ class MemoryRow(Base):
     scope: Mapped[str] = mapped_column(String(16))
     title: Mapped[str] = mapped_column(String(200))
     chunks: Mapped[int] = mapped_column(Integer)
+    provenance: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
     created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
 
 
@@ -789,7 +790,15 @@ class Store:
         return data
 
     def add_memory(
-        self, goal_id: str, employee_id: str, department_id: str, scope: str, title: str, chunks: int
+        self,
+        goal_id: str,
+        employee_id: str,
+        department_id: str,
+        scope: str,
+        title: str,
+        chunks: int,
+        *,
+        provenance: dict[str, Any] | None = None,
     ) -> MemoryRow:
         row = MemoryRow(
             id=f"m-{uuid.uuid4().hex[:12]}",
@@ -799,6 +808,7 @@ class Store:
             scope=scope,
             title=title[:200],
             chunks=chunks,
+            provenance=provenance or {},
             created_at=now_ms(),
         )
         with self.session.begin() as s:
@@ -832,6 +842,13 @@ class Store:
             row = s.get(MemoryRow, memory_id)
             if row is not None:
                 s.delete(row)
+
+    def revoke_memory(self, memory_id: str) -> None:
+        """Make residual Qdrant chunks unreadable before attempting external deletion."""
+        with self.session.begin() as s:
+            row = s.get(MemoryRow, memory_id)
+            if row is not None:
+                row.provenance = {**row.provenance, "revoked": True}
 
     # ---- documents and usage ------------------------------------------------------------------
 

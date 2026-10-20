@@ -18,6 +18,7 @@ from ..approvals import Outcome
 from ..chat_mode import (
     client_tools as chat_client_tools,
 )
+from ..coding_workflow import REQUIRED_TEMPLATES, WORKFLOW, coding_team
 from ..documents import IMAGE_TYPES, MAX_IMAGE_BYTES, DocumentError
 from ..documents import decode as decode_file
 from ..ecc_adapter import approval_key, reviewed_catalog
@@ -144,6 +145,7 @@ class Goals(BrainBase):
         for t in g.tasks:
             if t.state in ("running", "waitingApproval", "waitingUser"):
                 t.state, t.started_at = "queued", None
+                t.workflow_steps = []
         g.pause_reason = None
         if interrupted:
             self._audit(run, "goal", None, f"resumed after a restart (state {g.state}; runner {self.s.instance_id})")
@@ -225,6 +227,18 @@ class Goals(BrainBase):
             skill_catalog=catalog,
         )
 
+    def coding_workflow_available(self, department: str, repo: str | None) -> bool:
+        config = self.code.repo(repo, department) if self.code is not None and repo else None
+        return bool(
+            self.s.coding_workflow_enabled
+            and config
+            and config.test_command
+            and (self.router.chain("code") or self.code.can_use_cloud(department, repo))
+            and all(self._template_available(TEMPLATES[t], department, repo) for t in REQUIRED_TEMPLATES)
+            and self.s.max_tasks >= 3
+            and self.s.max_depth >= 3
+        )
+
     def _skill_catalog(self, department: str, repo: str | None = None, *, scoped: bool = False) -> list[dict]:
         entries = []
         catalog, allowed = reviewed_catalog(self.s)
@@ -302,6 +316,7 @@ class Goals(BrainBase):
         client_tools: list[dict[str, Any]] | None = None,
         team: list[TeamTask] | None = None,
         team_mode: str = "manual",
+        workflow: str | None = None,
     ) -> str:
         if idempotency_key:
             existing = self.store.goal_by_idempotency(employee.id, idempotency_key)
@@ -319,6 +334,14 @@ class Goals(BrainBase):
             raise GoalError(f"unknown repository {repo!r} for your department")
         if team_mode not in ("manual", "auto") or (team_mode == "auto" and team):
             raise GoalError("choose an explicit team or automatic selection, not both")
+        if workflow is not None:
+            if workflow != WORKFLOW or team or team_mode != "manual":
+                raise GoalError("choose the coding workflow without another team selection")
+            if not self.coding_workflow_available(employee.department_id, repo):
+                raise GoalError(
+                    "coding workflow requires enabled templates and a scoped repository with a test command"
+                )
+            team = coding_team()
         if team or team_mode == "auto":
             if mode != "documents" or local_project:
                 raise GoalError("agent teams require documents mode and a server-side scope")
@@ -369,6 +392,7 @@ class Goals(BrainBase):
             attachments=attachments,
             team=[t.dump() for t in team or []],
             team_mode=team_mode,
+            workflow=workflow,
             autonomy=clamp_autonomy(  # type: ignore[arg-type]
                 autonomy if autonomy in ("advisor", "assistant", "autonomous") else "assistant",
                 self.policy(employee.department_id).max_autonomy,
@@ -567,6 +591,7 @@ class Goals(BrainBase):
             raise GoalError("only failed or cancelled tasks can be retried")
         run.goal.tasks = [t for t in run.goal.tasks if t.kind == "planned"]
         run.goal.answer, run.goal.verification, run.goal.error = None, None, None
+        run.goal.verification_answer_sha256 = None
         run.cancelled = asyncio.Event()
         run.cancelled_tasks.clear()
         self._emit(
@@ -642,6 +667,11 @@ class Goals(BrainBase):
 
     async def _drive(self, run: Run) -> None:
         g = run.goal
+        if g.workflow and (
+            not self.coding_workflow_available(g.department_id, g.repo) or g.team != [t.dump() for t in coding_team()]
+        ):
+            await self._fail(run, "coding workflow was disabled or its pinned plan is no longer valid")
+            return
         if (g.team or g.team_mode == "auto") and not self.s.agent_factory_enabled:
             await self._fail(run, "agent factory is disabled")
             return
@@ -799,6 +829,8 @@ class Goals(BrainBase):
             try:
                 requests = [TeamTask.model_validate(t) for t in g.team]
                 plan = self._team_plan(requests, g.department_id, g.repo)
+                if g.workflow:
+                    plan.summary = f"Coding workflow {g.workflow}: {plan.summary}"
             except (PlanError, ValueError) as e:
                 await self._fail(run, f"the team is not valid: {e}")
                 return False
@@ -1139,6 +1171,10 @@ class Goals(BrainBase):
             await self._audit_async(run, "task", task.id, "failed, retrying" if retry else "failed")
         finally:
             metrics.TASKS_RUNNING.dec()
+        if task.state in ("failed", "cancelled", "queued"):
+            for step in task.workflow_steps:
+                if step.status == "running":
+                    step.status, step.at = "failed", now_ms()
         if task.state in ("done", "failed", "cancelled"):
             metrics.TASKS.labels(task.agent, task.state).inc()
             metrics.TASK_SECONDS.labels(task.agent).observe(timer.seconds)

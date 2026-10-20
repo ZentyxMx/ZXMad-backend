@@ -24,6 +24,7 @@ class SubmitIn(Camel):
     text: str
     team: list[TeamTask] = Field(default_factory=list, max_length=30)
     team_mode: Literal["manual", "auto"] = "manual"
+    workflow: Literal["coding-v1"] | None = None
     attachments: list[Attachment] = Field(default_factory=list, max_length=5)
     autonomy: str | None = None
     # Unset: the employee's preference, else Spanish.

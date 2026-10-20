@@ -52,6 +52,8 @@ def build_router(api: Api) -> APIRouter:
                 "mine": m.employee_id == emp.id,
                 "chunks": m.chunks,
                 "createdAt": m.created_at,
+                "kind": m.provenance.get("kind", "legacy"),
+                "revoked": bool(m.provenance.get("revoked")),
             }
             for m in svc().store.memories_of(emp.id, emp.department_id)
         ]

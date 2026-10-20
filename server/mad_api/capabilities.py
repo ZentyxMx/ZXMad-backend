@@ -53,6 +53,25 @@ def inventory(brain, employee: Employee) -> Capabilities:
     items.append(
         Capability(id="agentFactory", configured=enabled, authorized=permitted, available=enabled and permitted)
     )
+    workflow_configured = enabled and brain.s.coding_workflow_enabled
+    workflow_available = bool(
+        workflow_configured
+        and brain.code
+        and any(
+            brain.coding_workflow_available(employee.department_id, r["name"])
+            for r in brain.code.listing(employee.department_id)
+        )
+    )
+    items.append(
+        Capability(
+            id="codingWorkflow",
+            configured=workflow_configured,
+            authorized=all(
+                t not in disabled for t in ("architect", "backend", "qa", "code-reviewer", "analyst", "code")
+            ),
+            available=workflow_available,
+        )
+    )
     handoff = enabled and brain.s.team_writer_handoff_enabled
     writers_permitted = any(
         t.resolve().repo and t.id not in disabled and t.agent not in disabled for t in TEMPLATES.values()

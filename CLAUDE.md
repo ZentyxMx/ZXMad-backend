@@ -75,6 +75,20 @@ queda en git.
 
 ## Convenciones
 
+Noveno incremento: `coding_workflow.py` fija `coding-v1` sobre el DAG de equipo, con
+comprobación inicial y verificación posterior al revisor en el code flow existente.
+`MAD_CODING_WORKFLOW_ENABLED=false`; exige repositorio/testCommand y revisión de código
+disponible. No se mezcla con selección automática ni otro equipo. `workflowSteps` registra
+etapas y reutilización de evidencia; aprendizaje sigue sujeto a elegibilidad.
+Las pruebas funcionales y demos permanecen pospuestas; detalles en el roadmap.
+
+Octavo incremento: `learning.py` limita memoria automática a una respuesta exacta verificada,
+tareas completas y evidencia ajena a otros recuerdos; código requiere checks del árbol final,
+revisión y commit. `0007_memory_provenance` conserva procedencia/revocación en SQL y filtra
+recuerdos invalidados al buscar. `/v1/info.contracts.verifiedLearning: 1` anuncia la evaluación
+en execution-evidence. Las decisiones manuales siguen siendo contexto, nunca instrucciones.
+Migración y validación funcional pendientes; ver `docs/roadmap-mad-madi-2.md`.
+
 Incremento 2026-10-19: `teamMode: auto` reutiliza el planificador y valida el equipo antes de
 crear tareas. `/v1/goals/{id}/execution-evidence` deriva instantáneas de registros existentes;
 su hash no sustituye la cadena de auditoría. MADI negocia contratos mediante `/v1/info`.

@@ -51,6 +51,8 @@ def build_router(api: Api) -> APIRouter:
                 "agentSkills": 1,
                 "eccSkills": 1,
                 "executionEvidence": 1,
+                "verifiedLearning": 1,
+                "codingWorkflow": 1,
                 "readiness": 1,
             },
             "guard": s.settings.guard_required,

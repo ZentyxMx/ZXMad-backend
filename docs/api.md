@@ -1,5 +1,54 @@
 # MAD API v1 — contrato para clientes (MADI u otros)
 
+Actualización 2026-10-19, flujo de programación: `contracts.codingWorkflow: 1` anuncia
+el preset optativo `coding-v1`. Ejemplo de cuerpo de `POST /v1/goals`:
+
+```json
+{"text":"Implementa el cambio solicitado","repo":"mi-repo","workflow":"coding-v1","autonomy":"advisor"}
+```
+
+`workflow` es nullable y solo acepta ese identificador; no se combina con `team` no vacío,
+`teamMode: auto`, modo chat ni proyecto local. El servidor exige fábrica y
+`MAD_CODING_WORKFLOW_ENABLED`, repositorio autorizado con testCommand y plantillas/modelos
+disponibles. `advisor` conserva la revisión del plan antes de ejecutar. No se cambia el flujo
+por defecto de los objetivos que omiten `workflow`.
+
+`GET /v1/capabilities` añade `codingWorkflow`; `GET /v1/repos` añade
+`codingWorkflowAvailable` por repositorio. Son configuración/disponibilidad, no sondas de salud
+ni aprobación de apply/push/nube. El servidor vuelve a validar al recibir y ejecutar el objetivo.
+
+El objetivo y la página de execution-evidence incluyen `workflow`. Las tareas y cada evidencia
+incluyen `workflowSteps` (vacío fuera del flujo): etapas `initialChecks`, `implementation`,
+`review`, `verification`, `apply`; estados `running`, `completed`, `failed`, `skipped`; `at`
+en milisegundos y `reused` para evidencia conservada de un intento anterior.
+Completado describe la etapa: una comprobación inicial completada puede haber registrado
+tests fallidos. Los resultados siguen en `tests`/`testSummary.records`, con fases
+`workflow baseline` y `workflow verification`; solo esta última participa en la verificación
+actual de comandos. Etapas omitidas no equivalen a cambios aplicados. El estado de aprendizaje
+permanece en `learning` y no promete que se haya guardado memoria.
+
+Actualización 2026-10-19, aprendizaje con evidencia: `/v1/info.contracts.verifiedLearning: 1`
+anuncia el campo aditivo `learning` en `GET /v1/goals/{id}/execution-evidence`. Su evaluación
+abarca el objetivo completo, incluso cuando `items` está paginado. Incluye `schemaVersion: 1`,
+`eligible`, `reasons`, `answerSha256` (nullable), `goalSha256`, `evidenceRefs`, `codeTaskIds`
+y `snapshotSha256`. Los motivos son `goalIncomplete`, `answerUnverified`, `tasksIncomplete`,
+`sourcesUnverified` y `codeUnverified`; elegible significa lista vacía, no que la memoria
+se haya guardado. Los hashes identifican contenido histórico, no certifican corrección.
+Clientes anteriores pueden ignorar el campo; los nuevos no infieren éxito si falta.
+
+Los objetivos añaden `verificationAnswerSha256`, que liga el veredicto a la respuesta exacta.
+Las comprobaciones de código de equipos añaden `repositoryTree` (nullable), y el diff
+registra `requiredChecks` y `tree`. La memoria automática exige tareas completas, respuesta
+verificada y fuentes diferentes de otros recuerdos; el código exige checks del árbol final,
+revisión independiente y commit. Guardar manualmente conserva su significado de decisión
+del usuario, incluso sin elegibilidad automática.
+
+`GET /v1/memory` añade `kind: manual | verified | legacy` y `revoked`. Un recuerdo revocado
+puede permanecer listado si falló su eliminación física; se excluye de búsquedas y se puede
+reintentar DELETE. Las búsquedas también excluyen objetivos borrados, incompletos o cuya
+huella cambió. Se requiere la migración nueva `0007_memory_provenance`; su validación y la
+recaptura de contratos siguen pospuestas al último bloque por instrucción del usuario.
+
 MAD es un servicio independiente y cualquier cliente lo usa solo por HTTP + SSE. FastAPI publica
 el esquema completo en `/openapi.json` (y en `/docs`).
 

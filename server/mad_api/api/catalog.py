@@ -83,7 +83,17 @@ def build_router(api: Api) -> APIRouter:
     async def repos(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
         """The repositories the code agent may work on for the employee's department."""
         code = svc().code
-        return code.listing(emp.department_id) if code is not None else []
+        return (
+            [
+                {
+                    **repo,
+                    "codingWorkflowAvailable": svc().brain.coding_workflow_available(emp.department_id, repo["name"]),
+                }
+                for repo in code.listing(emp.department_id)
+            ]
+            if code is not None
+            else []
+        )
 
     @router.get("/v1/architectures")
     async def list_architectures(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:

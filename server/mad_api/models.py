@@ -63,6 +63,13 @@ class SkillRef(Camel):
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class WorkflowStep(Camel):
+    stage: Literal["initialChecks", "implementation", "review", "verification", "apply"]
+    status: Literal["running", "completed", "failed", "skipped"]
+    at: int
+    reused: bool = False
+
+
 class Task(Camel):
     id: str
     agent: str
@@ -103,6 +110,7 @@ class Task(Camel):
     tests: list[dict[str, Any]] = Field(default_factory=list)
     diff: dict[str, Any] | None = None
     execution_environment: Literal["mad-runner", "mad-process", "unknown"] = "unknown"
+    workflow_steps: list[WorkflowStep] = Field(default_factory=list)
 
     def push_log(self, kind: LogKind, text: str) -> LogLine:
         line = LogLine(
@@ -204,8 +212,10 @@ class Goal(Camel):
     # Approved team request, persisted with the existing goal JSON for restart recovery.
     team: list[dict[str, Any]] = Field(default_factory=list)
     team_mode: Literal["manual", "auto"] = "manual"
+    workflow: Literal["coding-v1"] | None = None
     answer: str | None = None
     verification: Verification | None = None
+    verification_answer_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     evidence: list[Evidence] = Field(default_factory=list)
     artifacts: list[Artifact] = Field(default_factory=list)
     spent_usd: float = 0.0
@@ -297,6 +307,7 @@ class Goal(Camel):
                 continue
             dependents = [x.id for x in self.tasks if current in x.depends_on and x.state == "cancelled"]
             t.state, t.error, t.ended_at, t.attempts = "queued", None, None, 0
+            t.workflow_steps = []
             reset.append(current)
             frontier.extend(dependents)
         return reset

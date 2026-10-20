@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from .. import audit as chain
 from ..brain import GoalError
 from ..execution_evidence import EvidencePage, task_evidence
+from ..learning import learning_report
 from ..models import LogLine
 from ..store import Employee
 from .deps import Api, guarded
@@ -44,6 +45,7 @@ def build_router(api: Api) -> APIRouter:
                 client_tools=[t.model_dump() for t in body.client_tools],
                 team=body.team,
                 team_mode=body.team_mode,
+                workflow=body.workflow,
             )
         except GoalError as e:
             raise HTTPException(422, str(e)) from e
@@ -77,6 +79,8 @@ def build_router(api: Api) -> APIRouter:
             offset=offset,
             next_offset=end if end < len(g.tasks) else None,
             approvals_truncated=len(approvals) > 500,
+            learning=learning_report(g),
+            workflow=g.workflow,
             items=[task_evidence(g, t, approvals[:500]) for t in g.tasks[offset:end]],
         )
 

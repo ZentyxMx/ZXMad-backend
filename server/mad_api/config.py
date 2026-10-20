@@ -81,6 +81,7 @@ class Settings(BaseSettings):
     agent_concurrency: int = Field(default=16, ge=1, le=64)
     max_tasks: int = Field(default=12, ge=1, le=30)
     agent_factory_enabled: bool = False
+    coding_workflow_enabled: bool = False
     team_writer_handoff_enabled: bool = False
     team_skills_enabled: bool = False
     team_allowed_skills: list[str] = Field(default_factory=list)

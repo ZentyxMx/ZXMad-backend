@@ -413,8 +413,9 @@ directorio de usuario). No se ejecutaron suites funcionales ni demos ni se llama
   anteriores conservan el catálogo interno. MADI muestra procedencia y huellas como texto.
 - Instantánea incluida en Docker y protegida de normalización de saltos de línea por Git.
 
-Sigue pendiente implementar el workflow verificable y aprendizaje con evidencias, evaluar
-AgentShield y ampliar guías revisadas. No se declara ECC completo ni activado en operación.
+El aprendizaje con evidencias se desarrolla en el octavo incremento. Sigue pendiente el
+workflow completo, evaluar AgentShield y ampliar guías revisadas. No se declara ECC completo
+ni activado en operación.
 
 Durante este incremento los repositorios se trasladaron dentro del workspace a `mad/mad`
 y `mad/MADI`. Se continuó en esas rutas conservando los cambios existentes. La caché Rust
@@ -434,3 +435,116 @@ target/relocated` finalizó correctamente tras reconstruir la caché con rutas a
 `git diff --check` correcto en ambos repositorios. Se verificaron hashes de los archivos
 de procedencia y se generaron las claves de manifiesto para revisión, sin activar ECC.
 No se ejecutaron pruebas funcionales, demos, hooks, instaladores ni generación de proveedores.
+
+## Octavo incremento: requisitos de aprendizaje y revocación de recuerdos
+
+Implementación añadida, pendiente de validación funcional:
+
+- La verificación se liga al SHA-256 de la respuesta exacta. Una corrección, un nuevo
+  intento de verificación o un reintento de tarea invalidan la verificación anterior.
+- `learning.py` deriva una decisión con motivos y huellas del objetivo y de la decisión.
+  Exige respuesta verificada, tareas previstas terminadas sin error y fuentes conocidas
+  en cada afirmación. Una verificación apoyada en otros recuerdos no habilita aprendizaje.
+- Para código exige comprobaciones del controlador sobre el árbol final, revisión
+  independiente del mismo diff y commit conservado. Los comandos de equipos registran
+  el árbol antes/después de ejecutar; cambios durante las comprobaciones impiden apply.
+  El código sin repositorio o sin revisión no habilita aprendizaje automático.
+- La memoria automática usa esa decisión. Guardar manualmente sigue disponible como
+  decisión del usuario, claramente distinguida de una respuesta verificada. Ninguna
+  memoria activa reglas, herramientas, permisos ni instrucciones.
+- Migración nueva `0007_memory_provenance`: procedencia JSON, identidad única del documento
+  indexado y revocación. La búsqueda exige un registro vigente, objetivo existente y
+  huella coincidente. Recuerdos históricos sin metadatos solo se recuperan si el objetivo
+  sigue finalizado y no se actualizó después de guardarlos; se etiquetan como históricos.
+- Olvidar revoca primero en SQL y audita la revocación. Si falla Qdrant, el recuerdo sigue
+  excluido de búsquedas y conserva su fila para reintentar la limpieza. Un documento huérfano
+  de una indexación fallida tampoco es recuperable; su eliminación física requiere limpieza.
+- `/v1/info.contracts.verifiedLearning: 1` anuncia `learning` en execution-evidence.
+  MADI muestra elegibilidad, motivos y huella. No confunde elegibilidad con memoria guardada.
+  `/v1/memory` añade `kind` (`manual`, `verified`, `legacy`) y `revoked`.
+
+Alcance: es una evaluación de registros históricos, no una prueba criptográfica de corrección.
+No vuelve a consultar fuentes externas ni detecta cambios del documento original fuera del
+objetivo conservado. La retirada no borra fragmentos ya entregados a una ejecución anterior.
+Los índices pueden devolver menos resultados al filtrar recuerdos invalidados. No se hizo
+backfill de procedencia ni se aplicó la migración a una base operativa.
+
+Pendientes de implementación siguientes:
+
+- Preset `coding_workflow`: se implementa como `coding-v1` en el noveno incremento.
+  Sigue pendiente su validación funcional; no acredita desarrollo guiado por pruebas.
+- [ ] Ampliar adaptaciones ECC revisadas y evaluar AgentShield sin instalación automática.
+- [ ] Selección manual de skills por miembro e integración de escritores paralelos.
+
+Validación acumulada para el último bloque, por instrucción del usuario:
+
+- [ ] Migración 0006→0007 y reversión en SQLite/PostgreSQL, conservando recuerdos anteriores.
+- [ ] Corrección sin citas, segundo verificador fallido, fuentes desconocidas/memoria,
+  tareas incompletas, código sin commit/revisión y comprobaciones de otro árbol/intento.
+- [ ] Revocación con Qdrant caído, indexación parcial, objetivos borrados/reintentados,
+  aislamiento por empleado/departamento y decisiones manuales.
+- [ ] Contratos nuevos/anteriores, respuestas obsoletas y estados de aprendizaje en MADI.
+- [ ] Recaptura de fixtures, suites funcionales y demo integral.
+
+Comprobaciones estáticas: Ruff correcto (80 módulos con formato correcto);
+Svelte/TypeScript sin errores ni advertencias. No se ejecutaron pruebas funcionales,
+demos ni inferencias, y no se activaron capacidades ni se desplegaron cambios.
+
+## Noveno incremento: flujo de programación sobre el ejecutor existente
+
+Implementación añadida, pendiente de validación funcional:
+
+- `POST /v1/goals` acepta `workflow: "coding-v1"`, sin equipo explícito ni `teamMode: auto`.
+  Solo funciona en modo documentos y con repositorio del servidor autorizado al departamento.
+  `MAD_CODING_WORKFLOW_ENABLED=false` y la fábrica deshabilitada por defecto impiden activarlo
+  accidentalmente. Requiere al menos tres tareas/profundidad, comando de pruebas y modelo de
+  código para revisión independiente; la delegación por sí sola no basta.
+- Preset versionado en `coding_workflow.py`: `design` (architect) → `implementation`
+  (backend/code) → `assessment` (qa). Se compila con el DAG existente y un solo escritor,
+  sin exigir continuidad entre escritores. El identificador del flujo entra en el hash del
+  plan. Reiniciar/reintentar revalida flags, repositorio, plantillas y equipo fijado.
+- Dentro del escritor: comprobación inicial en el worktree → implementación y ciclo de
+  correcciones → guard y revisión independiente → repetir testCommand y verify sobre el
+  árbol revisado → aprobación apply y commit → push con aprobación cuando corresponda.
+  La comprobación inicial mide el estado existente; un fallo del test puede orientar la
+  corrección, pero un error del runner o un árbol modificado por ese comando bloquean.
+- La verificación final registra fase `workflow verification`, exige el mismo árbol y HEAD
+  antes/después y permanece bajo los límites existentes de instancia y comandos. Sus fallos
+  impiden apply. No se añade una vía de ejecución, herramientas, permisos ni dependencias.
+- Si se usa Claude Code y la revisión necesita el modelo de nube, MAD solicita también la
+  aprobación cloudCode específica. Rechazarla impide ejecutar el flujo completo. El revisor
+  sigue siendo una llamada separada sin herramientas al modelo de código autorizado.
+- `workflowSteps` en tareas/evidencias registra etapa, estado, fecha y `reused`. Un reintento
+  limpia los estados de etapa del intento anterior; conserva historial de comandos y auditoría.
+  Cuando no hay cambios, revisión/apply se marcan omitidos. Un commit retenido conserva su
+  revisión ligada al mismo diff/árbol, marcada como reutilizada, y vuelve a verificar antes
+  de cualquier push pendiente. El push sigue apuntando al SHA aprobado.
+- La evaluación QA y la síntesis mantienen sus verificaciones existentes. La memoria sigue
+  condicionada a `learning.eligible`, fuentes y configuración: acabar el flujo no implica
+  guardar aprendizaje. No se crean citas documentales para representar comprobaciones de código.
+- `contracts.codingWorkflow: 1`, capacidad `codingWorkflow` y disponibilidad por repositorio.
+  MADI ofrece una selección excluyente respecto al equipo automático, exige un repositorio
+  compatible del servidor y muestra etapas/evidencia reutilizada. `SubmitCodingWorkflow`
+  es una operación nativa cerrada; no importa carpetas locales para satisfacer esa selección.
+
+Alcance: este preset reutiliza las pruebas configuradas como línea de base y solicita pruebas
+significativas al implementador. No demuestra el ciclo rojo/verde de TDD ni sustituye la
+revisión humana. Usa la plantilla genérica backend/code; la selección manual de especialidad
+y skills por miembro sigue pendiente. No se habilitó el flag ni se ejecutó un objetivo real.
+
+Validación acumulada para el último bloque:
+
+- [ ] Flags apagados/revocados, scopes, repositorio sin tests, modelo revisor ausente,
+  equipos incompatibles y plan alterado al reiniciar.
+- [ ] Baseline correcto/fallido/error de runner, comandos que cambian el árbol,
+  rechazo de revisión, fallo final, denegación apply/cloudCode y caducidad/presupuesto.
+- [ ] Sin cambios, commit retenido, revisión reutilizada, nuevo intento y recuperación;
+  push exclusivamente del SHA aprobado y sin confundir comprobación inicial con éxito.
+- [ ] Compatibilidad HTTP/SSE y MADI, selector de repositorios, respuestas obsoletas,
+  etiquetas de etapas y recaptura de fixtures.
+- [ ] Suites funcionales y demo integral, junto con los pendientes de incrementos anteriores.
+
+Comprobaciones estáticas realizadas: Ruff y formato de 81 módulos; Svelte/TypeScript sin
+errores ni advertencias; `cargo check -p madi --offline --target-dir target/relocated`
+correcto (aviso existente de canonicalización del directorio de usuario).
+No se ejecutaron pruebas funcionales ni demos, ni comandos de pruebas de repositorios.
