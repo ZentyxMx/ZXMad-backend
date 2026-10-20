@@ -49,6 +49,8 @@ def main() -> None:
         "repoImport": capture_repo_import(),
         "goal": client.get(f"/v1/goals/{gid}").json(),
         "goals": client.get("/v1/goals").json(),
+        "executionEvidence": client.get(f"/v1/goals/{gid}/execution-evidence").json(),
+        "teamOptions": client.get("/v1/team-options").json(),
         "agents": client.get("/v1/agents").json(),
         "capabilities": client.get("/v1/capabilities").json(),
         "agentTemplates": client.get("/v1/agent-templates").json(),

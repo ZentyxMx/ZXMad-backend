@@ -68,6 +68,7 @@ class ExecutionEvidence(Camel):
 
 
 class EvidencePage(Camel):
+    project: dict[str, Any] | None = None
     schema_version: int = 1
     goal_id: str
     total: int

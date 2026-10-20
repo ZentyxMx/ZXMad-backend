@@ -59,6 +59,8 @@ class LearningReport(Camel):
 
 
 def learning_report(goal: Goal) -> LearningReport:
+    from .project_architect import PROJECT_WORKFLOW, delivery_verified
+
     reasons: list[LearningReason] = []
     answer_sha = answer_digest(goal.answer) if goal.answer else None
     if goal.state != "done" or not goal.answer:
@@ -91,6 +93,8 @@ def learning_report(goal: Goal) -> LearningReport:
     ):
         reasons.append("sourcesUnverified")
     code = [t for t in planned if t.agent == "code" and t.template_id != "code-reviewer"]
+    if goal.workflow == PROJECT_WORKFLOW and not delivery_verified(goal):
+        reasons.append("codeUnverified")
     for task in code:
         diff = task.diff or {}
         review = diff.get("review") or {}
@@ -108,7 +112,8 @@ def learning_report(goal: Goal) -> LearningReport:
             and all(isinstance(c, str) for c in commands)
             and checks_match_tree(task, diff.get("tree", ""), commands)
         ):
-            reasons.append("codeUnverified")
+            if "codeUnverified" not in reasons:
+                reasons.append("codeUnverified")
             break
     report = LearningReport(
         eligible=not reasons,
@@ -125,6 +130,11 @@ def learning_report(goal: Goal) -> LearningReport:
                 "answer": goal.answer,
                 "planHash": goal.plan_hash,
                 "workflow": goal.workflow,
+                **(
+                    {"projectBlueprint": goal.project_blueprint, "projectDelivery": goal.project_delivery}
+                    if goal.workflow == PROJECT_WORKFLOW
+                    else {}
+                ),
                 "verification": v.dump() if v else None,
                 "verificationAnswerSha256": goal.verification_answer_sha256,
                 "evidence": [e.dump() for e in goal.evidence],

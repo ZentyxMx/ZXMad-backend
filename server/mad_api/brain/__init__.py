@@ -22,10 +22,11 @@ from .base import Blocked, GoalError, Run
 from .chat import Chat
 from .code_flow import CodeFlow
 from .goals import Goals
+from .projects import Projects
 from .tools import Tools
 
 
-class Brain(Goals, Chat, Tools, CodeFlow, Answer):
+class Brain(Goals, Chat, Tools, CodeFlow, Projects, Answer):
     pass
 
 

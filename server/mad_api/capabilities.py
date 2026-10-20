@@ -73,6 +73,16 @@ def inventory(brain, employee: Employee) -> Capabilities:
         )
     )
     handoff = enabled and brain.s.team_writer_handoff_enabled
+    items.append(
+        Capability(
+            id="projectArchitect",
+            configured=workflow_configured and brain.s.project_architect_enabled,
+            authorized=all(
+                t not in disabled for t in ("architect", "backend", "qa", "code-reviewer", "analyst", "code")
+            ),
+            available=workflow_available and brain.s.project_architect_enabled,
+        )
+    )
     writers_permitted = any(
         t.resolve().repo and t.id not in disabled and t.agent not in disabled for t in TEMPLATES.values()
     )

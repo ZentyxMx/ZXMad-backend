@@ -1,6 +1,8 @@
 # MAD + MADI 2.0: seguimiento de implementación
 
-Actualización: 2026-10-19. Base MAD: `80b1f5dfa7f9882452bf131419fd71878bd68201`.
+Actualización: 2026-10-20. HEAD MAD: `7d7f1e6`; HEAD MADI: `06278db`.
+Ambos repositorios mantienen cambios locales sin commit; estos HEAD identifican la base de trabajo,
+no incluyen los cambios descritos a continuación.
 Fuente: `MAD_MADI_CODEX_IMPLEMENTACION.md`, entregado por el usuario. Este archivo registra
 implementación y validación; no convierte la especificación completa en funciones terminadas.
 
@@ -51,10 +53,10 @@ implementación y validación; no convierte la especificación completa en funci
 | DAG y límites | `plan.py`, `brain/goals.py` | Equipos explícitos y selección por modelo; validación del segundo incremento pendiente |
 | Persistencia y recuperación | `models.py`, `store.py`, leases del Brain | TTL y límites persistentes implementados; validación pendiente |
 | Programación | `brain/code_flow.py`, `code/`, pruebas Git | Revisión y continuidad secuencial implementadas; validar recuperación; integración paralela pendiente |
-| Contratos y eventos | `api/`, `tests/capture_fixture.py` | Negociación implementada; recaptura y validación pendientes |
+| Contratos y eventos | `api/`, `tests/capture_fixture.py` | Negociación implementada y fixtures recapturados/sincronizados; compatibilidad amplia pendiente |
 | Salud | `/healthz`, `/readyz`, `/v1/readiness` | Sondas de infraestructura/MCP/A2A y observación multimedia implementadas; validación pendiente |
 | Evidencias | `execution_evidence.py`, tests, diffs, commits y aprobaciones | Instantáneas de tareas implementadas; faltan recibos específicos de PC/proveedores/despliegues |
-| MADI | Tauri 2, Rust, Svelte 5, TypeScript; Windows prioritario | Catálogo, selección automática y evidencias implementados; validación funcional pendiente |
+| MADI | Tauri 2, Rust, Svelte 5, TypeScript; Windows prioritario | Catálogo, selección automática/manual, flujos de programación/proyecto y evidencias; validación funcional pendiente |
 | MADI local | `pc_tools.rs`, `project_tools.rs`, `local_projects.rs` | No se acredita operador GUI completo |
 | Cliente MAD | `src-tauri/src/mad.rs`, fixtures HTTP/SSE y pc_* | Contrato actualizado; producto requiere prueba manual |
 | CI/CD y servicios MADI | Integraciones y paneles existentes | No equivalen al orquestador de despliegues P3 |
@@ -95,7 +97,7 @@ siendo necesaria según `CLAUDE.md`.
 | ID | Alcance | Estado |
 |---|---|---|
 | P0-01 | Inventario y contrato de capacidades | IMPLEMENTED |
-| P0-02 | Contratos MADI y negociación | PARTIAL: contratos versionados y consumo MADI; falta recaptura/validación |
+| P0-02 | Contratos MADI y negociación | PARTIAL: contratos versionados y fixtures recapturados; compatibilidad amplia pendiente |
 | P0-03 | Readiness granular | PARTIAL: sondas de dependencias/MCP/A2A, observación multimedia y UI; validación pendiente |
 | P0-04 | ExecutionEvidence transversal | PARTIAL: tareas, checks, diffs, aprobaciones y costo; validación pendiente |
 | P0-05 | Feature flags | PARTIAL: fábrica y continuidad secuencial |
@@ -107,15 +109,15 @@ siendo necesaria según `CLAUDE.md`.
 | P1-04 | Ciclo de vida y recuperación | PARTIAL: límites persistentes y recuperación conservadora de worktrees; validación pendiente |
 | P1-05 | Supervisión independiente antes de apply | IMPLEMENTED: equipos explícitos con endpoint de código |
 | P1-06 | API/UI de instancias | PARTIAL: catálogo, evidencia, cancelación/reintento MADI; validación pendiente |
-| P1-07 | Skills versionadas | PARTIAL: catálogo interno, referencias, selección y auditoría; externas y validación pendientes |
-| P2-01 | Project Architect | PENDING |
+| P1-07 | Skills versionadas | PARTIAL: catálogo, ECC acotado, selección automática/manual y auditoría; ampliación y validación pendientes |
+| P2-01 | Project Architect | PARTIAL: `project-v1`, blueprint, manifiesto y pruebas de integración simuladas; demo y validación externa pendientes |
 | P2-02 | Equipos y coordinación de archivos | PARTIAL: escritores secuenciales por commit; integración paralela pendiente |
-| P2-03 | Contexto AST/LSP | PENDING |
+| P2-03 | Contexto AST/LSP | PARTIAL: `repo_symbols` añade outline y ocurrencias sintácticas Python; resolución semántica, más lenguajes y LSP pendientes |
 | P2-04 | Integración Git y PR | PARTIAL: worktrees y aprobaciones existentes |
 | P2-05 | QA unitarias/integración/e2e | PARTIAL: runner existente |
 | P2-06 | Auto-fix | PARTIAL: ciclo existente |
-| P2-07 | Scanners de seguridad | PENDING |
-| P2-08 | Entregables completos | PENDING |
+| P2-07 | Scanners de seguridad | PARTIAL: `repo_security_scan` añade heurísticas AST Python PYSEC001–005; scanners dedicados, dependencias y otros lenguajes pendientes |
+| P2-08 | Entregables completos | PARTIAL: manifiesto coteja rutas, blob IDs/tamaños Git y snapshot; contenido semántico y cobertura funcional siguen pendientes |
 | P3-01 | Modelo de entornos | PENDING |
 | P3-02 | Motor de releases | PENDING |
 | P3-03 | Adaptadores CI/CD y despliegue | PENDING |
@@ -313,7 +315,10 @@ Checklist de implementación restante:
 - [ ] Ampliar adaptaciones externas revisadas y workflow verificable; evaluar hooks/AgentShield sin instalación automática.
 - [ ] Project Architect y entregables completos de P2.
 - [ ] Integración de escritores paralelos y resolución de conflictos.
-- [ ] Contexto AST/LSP y scanners de seguridad.
+- [x] Contexto AST Python de solo lectura (`repo_symbols`) con outline y búsqueda limitada de ocurrencias de identificadores.
+- [ ] Resolución semántica de referencias, otros lenguajes e integración LSP.
+- [x] Escáner heurístico Python local, acotado y sin ejecución ni red (`repo_security_scan`).
+- [ ] Scanner dedicado aprobado, análisis de dependencias/multi-lenguaje y recibos de cobertura verificable.
 - [ ] Recibos de ejecución específicos de PC/proveedores/despliegues.
 - [ ] Bloques restantes P3–P6 de la tabla de seguimiento.
 
@@ -474,7 +479,8 @@ Pendientes de implementación siguientes:
 - Preset `coding_workflow`: se implementa como `coding-v1` en el noveno incremento.
   Sigue pendiente su validación funcional; no acredita desarrollo guiado por pruebas.
 - [ ] Ampliar adaptaciones ECC revisadas y evaluar AgentShield sin instalación automática.
-- [ ] Selección manual de skills por miembro e integración de escritores paralelos.
+- Selección manual de skills por miembro implementada en el décimo incremento; validación pendiente.
+- [ ] Integración de escritores paralelos.
 
 Validación acumulada para el último bloque, por instrucción del usuario:
 
@@ -529,8 +535,9 @@ Implementación añadida, pendiente de validación funcional:
 
 Alcance: este preset reutiliza las pruebas configuradas como línea de base y solicita pruebas
 significativas al implementador. No demuestra el ciclo rojo/verde de TDD ni sustituye la
-revisión humana. Usa la plantilla genérica backend/code; la selección manual de especialidad
-y skills por miembro sigue pendiente. No se habilitó el flag ni se ejecutó un objetivo real.
+revisión humana. Usa la plantilla genérica backend/code; el editor manual de especialidades
+y skills se incorpora por separado en el décimo incremento. No se habilitó el flag ni se
+ejecutó un objetivo real.
 
 Validación acumulada para el último bloque:
 
@@ -548,3 +555,162 @@ Comprobaciones estáticas realizadas: Ruff y formato de 81 módulos; Svelte/Type
 errores ni advertencias; `cargo check -p madi --offline --target-dir target/relocated`
 correcto (aviso existente de canonicalización del directorio de usuario).
 No se ejecutaron pruebas funcionales ni demos, ni comandos de pruebas de repositorios.
+
+## Décimo incremento — 2026-10-20: equipo manual con skills fijadas
+
+Implementación añadida, pendiente de validación funcional:
+
+- `contracts.manualTeams: 1` anuncia `GET /v1/team-options?repo=...`: catálogo autenticado,
+  acotado al departamento y repositorio seleccionado. Consulta plantillas, skills internas/ECC,
+  límite de miembros y continuidad de escritores juntos. Un repositorio ajeno devuelve 404.
+  Consultar el catálogo no ejecuta agentes ni activa skills.
+- MADI permite definir especialidad, título e instrucciones por miembro y elegir hasta tres
+  skills disponibles. Guarda referencias ID/versión/SHA-256, no archivos ni instrucciones
+  ejecutables. Cambiar de especialidad o actualizar el catálogo no sustituye las referencias
+  seleccionadas: una incompatibilidad o hash nuevo impide enviar hasta corregir el borrador.
+- Los miembros forman una secuencia en el orden visible, con dependencias calculadas al enviar.
+  Se limita su número al mínimo de maxTasks/maxDepth. Sin writerHandoff se admite un solo
+  escritor; con el flag los escritores siguen la cadena existente de commits aprobados.
+- El editor es excluyente con selección automática y `coding-v1`. Trabaja sin repositorio
+  o con uno del servidor; no importa una carpeta local implícitamente. La consulta de catálogo
+  cambia al elegir repositorio y descarta respuestas obsoletas; reconectar invalida el catálogo
+  y conserva el borrador y sus referencias para nueva validación.
+- MVVM: reglas y compilación de secuencia en `model/team.ts`, estado/consultas en
+  `MadTeamViewModel`, presentación en `MadTeamEditor`. Los modelos externos se muestran como
+  texto. El usuario conserva el borrador si MAD rechaza el envío.
+- Rust solo admite las operaciones cerradas `TeamOptions` y `SubmitManualTeam`, limita tamaños,
+  rechaza campos adicionales en miembros/referencias y valida la secuencia y hashes.
+  El POST reutiliza `team` del contrato existente; MAD vuelve a compilar y validar todas las
+  plantillas, límites, skills, permisos y repositorio. No cambia modelos ni herramientas.
+
+Alcance: no es un editor de DAG arbitrario ni permite escritores paralelos. Las skills ECC
+siguen requiriendo los flags, snapshots y aprobación exacta del operador. No se activaron
+flags, no se aplicó la migración pendiente de memoria y no se creó un objetivo de demostración.
+
+Validación acumulada para el último bloque:
+
+- [ ] Catálogo por departamento/repositorio, sin repo, repositorio ajeno, proveedor de código
+  de nube autorizado y errores de conexión.
+- [ ] Cambio/revocación de skills, incompatibilidad al cambiar especialidad, tres referencias
+  como máximo, límites de miembros/profundidad y uno/varios escritores.
+- [ ] Edición y retirada de miembros, secuencia enviada, borrador tras rechazo, cambio de repo,
+  reconexión y respuestas de catálogo fuera de orden.
+- [ ] Campos extra, IDs/referencias inválidos y dependencias alteradas por IPC; revalidación
+  del servidor y ausencia de instalación/ejecución de archivos externos.
+- [x] Compatibilidad del fixture compartido y suites automatizadas; recaptura de fixtures verificada.
+- [ ] Demo funcional de equipo manual y validación con proveedor externo.
+
+Validación previa de MAD/MADI (incremento 11): MAD 273 passed/6 skipped; MADI Vitest 614 passed;
+`npm run check` sin errores ni advertencias; `npm run build` correcto; Cargo workspace correcto
+(MADI 258 passed/3 ignored); Ruff check y formato correctos (118 archivos). La suite MAD volvió
+a pasar en los incrementos 12–13; proveedores externos y demos manuales siguen pendientes.
+
+## Incremento 11 — 2026-10-20: Project Architect y evidencia de entrega
+
+Implementación añadida en el árbol de trabajo y validada con pruebas automatizadas e integración
+Git simulada; no validada todavía con demo de escritorio ni servicios externos:
+
+- `contracts.projectArchitect: 1`, capacidad `projectArchitect`, y
+  `projectWorkflowAvailable` por repositorio anuncian la disponibilidad separada del preset
+  optativo `project-v1`. Exige repositorio autorizado y los controles/flags existentes.
+- El preset fija `design → implementation → assessment`. La fase de diseño valida un
+  blueprint JSON acotado: requisitos y criterios, preguntas, decisiones, modelo, API,
+  hitos, riesgos y siete categorías de entregables con rutas Git relativas exactas.
+  Preguntas abiertas impiden implementar hasta una aclaración aprobada por Safety Guard.
+- El commit produce un manifiesto de entregables ligado al blueprint, diff, árbol y revisión.
+  La comprobación garantiza presencia de archivos regulares en el árbol aprobado, no su
+  contenido ni la satisfacción real de requisitos. Aprendizaje requiere además evidencia de
+  checks del árbol final y revisión independiente; el flujo no despliega servicios.
+- MADI envía una operación nativa cerrada, consume el reporte tipado y presenta blueprint,
+  artefactos y manifiesto como texto; crear proyectos existentes no habilita implícitamente
+  este workflow.
+- Se añadieron pruebas unitarias de validación/evidencia en MAD y parsers de blueprint,
+  manifiesto y equipo manual en MADI. Dos pruebas de integración con modelos simulados cubren
+  entrega aprobada y bloqueo ante un entregable ausente. Se corrigió además la disponibilidad
+  para exigir `agent_factory_enabled`, evitando anunciar un workflow que luego no puede enviarse.
+- La captura de contrato incorpora `executionEvidence` y `teamOptions`; los fixtures MAD/MADI
+  están sincronizados (SHA-256 `49A7B7CB4A6AA4DBC3F7A8EC341C1574BD28E500662B0F61ADD5F4E666AFE94A`).
+  Esto no sustituye pruebas HTTP/SSE, IPC adversarial, demo con repositorio ni revisión manual.
+
+Validación automatizada completada:
+
+- [x] Esquema, rutas, evidencia, catálogo/preset, controles de disponibilidad y rechazo de recibos obsoletos.
+- [x] Casos de integración de entrega aprobada y bloqueo ante entregable faltante; pruebas de rechazo ante evidencia incompleta.
+- [x] Parsers/modelos MADI, reconexión sin recarga de la misma identidad y recarga al cambiarla.
+- [x] Recaptura de `mad-contract.json` en MAD/MADI y suites automatizadas completas.
+
+Comprobaciones finales: MAD 273 passed/6 skipped; MADI Vitest 614 passed;
+`npm run check` sin errores ni advertencias; `npm run build` correcto (avisos no bloqueantes de
+Vite/importación dinámica/tamaño de chunk); Cargo workspace correcto (MADI 258 passed/3 ignored);
+Ruff check y formato correctos (118 archivos). Los escenarios manuales/externos siguen pendientes:
+
+- [ ] Pruebas HTTP/SSE y compatibilidad amplia de contratos antiguos.
+- [ ] Casos detallados de fallos del guard, reinicio/reintento y cambios de tree/diff/checks.
+- [ ] IPC adversarial y validaciones de respuestas tardías y errores de envío desde MADI.
+- [ ] Demo funcional de escritorio con repositorio y revisión por operador.
+- [ ] Pruebas con proveedores externos/credenciales reales; las pruebas actuales son simuladas.
+
+No se marcaron P0–P6 como terminados: este incremento estabiliza el trabajo local, pero no completa
+las fases pendientes del roadmap. Los cambios permanecen sin commit.
+
+## Incremento 12 — 2026-10-20: contexto estructural AST para repositorios
+
+- El agente de código dispone de `repo_symbols`, herramienta de solo lectura que muestra
+  clases, funciones y métodos Python con ubicación y firma. Acepta archivo o directorio, omite
+  dependencias/cachés excluidas por las herramientas del worktree y limita el número/tamaño
+  de archivos analizados.
+- El análisis usa el parser `ast` de Python; no ejecuta el código ni carga módulos. Informa
+  errores de sintaxis por archivo, conserva el alcance al worktree y no altera contenido.
+- Esta primera entrega mejora la navegación, pero no es LSP: no resuelve referencias ni tipos,
+  no cubre otros lenguajes y no sustituye lectura, búsqueda o pruebas.
+
+Validación automatizada de esta entrega: suite MAD completa **273 passed/6 skipped**; pruebas
+de AST/worktree, Ruff y `git diff --check` correctas. El incremento 14 añade ocurrencias
+sintácticas por identificador; P2-03 permanece PARTIAL hasta añadir resolución semántica,
+cobertura de lenguajes necesaria y/o integración LSP evaluada.
+No se modificó MADI en este incremento; sus resultados de 614 tests Vitest y checks/build
+registrados arriba corresponden a la validación previa, no se repitieron en esta ronda.
+
+## Incremento 13 — 2026-10-20: heurísticas de seguridad estática Python
+
+- El agente de código dispone de `repo_security_scan` para revisar un archivo Python o árbol
+  dentro del worktree. Reporta hallazgos potenciales `PYSEC001`–`PYSEC005`: `shell=True` en
+  subprocess, `eval`/`exec`, deserialización pickle, `yaml.load` sin Loader reconocido como
+  seguro y `tempfile.mktemp`.
+- El escáner es de solo lectura, sin ejecución de código del repositorio, instalaciones ni
+  llamadas de red. Limita archivos, tamaño y resultados, e informa errores de análisis y
+  truncamiento; el operador/agente debe revisar cada resultado contextual.
+- No es un certificado: la regla puede dar falsos positivos/negativos y no cubre flujos de
+  entrada, dependencias, secretos ni otros lenguajes. No sustituye un scanner dedicado aprobado.
+
+Validación focalizada: pruebas de patrones positivos/negativos, errores de sintaxis, exclusión
+de dependencias, ausencia de ejecución, límites de archivos y Ruff correctos. Suite completa
+MAD: **275 passed/6 skipped**. P2-07 permanece PARTIAL con scanner dedicado, dependencias y
+lenguajes adicionales pendientes. No se modificó MADI ni se habilitaron proveedores externos.
+
+## Incremento 14 — 2026-10-20: ocurrencias AST de identificadores Python
+
+- `repo_symbols` acepta el parámetro opcional `symbol` y reporta definiciones, usos de nombres,
+  atributos e imports con ubicación, sin detectar texto en comentarios o cadenas.
+- El análisis se limita al worktree y a los límites de archivos, símbolos y salida existentes.
+  Los resultados son coincidencias sintácticas y no resuelven scopes, alias ni identidad semántica;
+  se informa esa limitación en la respuesta y en `docs/api.md`.
+- No se incorpora LSP ni soporte de otros lenguajes.
+
+Validación de esta entrega: pruebas focalizadas del agente y Ruff correctos; suite MAD completa
+**275 passed/6 skipped**; `git diff --check` correcto. P2-03 sigue PARTIAL.
+
+## Incremento 15 — 2026-10-20: integridad del manifiesto de entregables
+
+- `deliveryVerified` ahora exige que la huella SHA-256 del manifiesto coincida con su contenido,
+  que las entradas correspondan exactamente a las categorías/rutas del blueprint, y que cada
+  archivo requerido tenga recibo regular, no vacío, con blob ID Git (40/64 hex) y tamaño válido.
+- Se añadieron regresiones para snapshot alterado, rutas/entradas/IDs/tamaños incompletos, y
+  verificación de integración de que los recibos corresponden al blob y tamaño del commit
+  aprobado. Git excluye enlaces simbólicos y directorios; un archivo vacío no satisface el
+  requisito de entregable.
+- Esto refuerza integridad y vínculo a árbol, no valora el contenido ni demuestra que cumpla
+  los requisitos. P2-08 sigue PARTIAL: falta evaluar calidad/cobertura funcional.
+
+Validación focalizada: 63 pruebas de Project Architect y code-agent pasaron; suite MAD completa
+**281 passed/6 skipped**; Ruff, formato y `git diff --check` correctos.

@@ -153,13 +153,99 @@ async def test_cancelling_the_task_stops_the_tool_in_flight():
 async def test_file_tools_run_off_the_event_loop(tmp_path):
     from mad_api.code.tools import Worktree, worktree_tools
 
-    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "a.py").write_text(
+        "class Service:\n    async def run(self, value: int) -> str:\n        return str(value)\n\ndef helper():\n    pass\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "broken.py").write_text("def invalid(:\n", encoding="utf-8")
+    (tmp_path / "readme.txt").write_text("not python", encoding="utf-8")
 
     async def named(command: str) -> str:
         return f"ran {command}"
 
     by = {t.name: t for t in worktree_tools(Worktree(tmp_path, 10_000), named, ["test"])}
-    assert "1  x = 1" in (await by["repo_read"].run("a.py")).replace("\t", "  ")
+    assert "1  class Service" in (await by["repo_read"].run("a.py")).replace("\t", "  ")
     assert await by["repo_search"].run(pattern="x =") != ""
+    symbols = await by["repo_symbols"].run(path=".")
+    assert "a.py:1: class Service" in symbols
+    assert "a.py:2: function Service.run(self, value: int) -> str" in symbols
+    assert "a.py:5: function helper()" in symbols
+    assert "broken.py:1: syntax error" in symbols
+    assert "readme.txt" not in symbols
+    assert "repo_symbols" in {tool.name for tool in by.values()}
+    assert "Python AST outline" in by["repo_symbols"].description
+    assert "supports Python files only" in await by["repo_symbols"].run(path="readme.txt")
+    (tmp_path / "consumer.py").write_text(
+        "from a import Service as Worker\n"
+        "def call(worker):\n"
+        "    return worker.run('value')\n"
+        "name = 'Service'  # Service is documentation, not a reference\n",
+        encoding="utf-8",
+    )
+    references = await by["repo_symbols"].run(path=".", symbol="run")
+    assert "a.py:2: definition run" in references
+    assert "consumer.py:3: attribute run" in references
+    assert "syntactic matches, not semantic resolution" in references
+    assert "is documentation" not in references
+    assert "consumer.py:1: import Service" in await by["repo_symbols"].run(path=".", symbol="Service")
+    assert "identifier" in await by["repo_symbols"].run(path=".", symbol="not-valid")
     assert await by["repo_run"].run("test") == "ran test"
     assert "Available: test." in by["repo_run"].description
+
+
+async def test_python_security_scan_reports_risky_patterns_without_flagging_safe_variants(tmp_path):
+    from mad_api.code.tools import Worktree, worktree_tools
+
+    (tmp_path / "review.py").write_text(
+        "import subprocess as sp\n"
+        "from pickle import loads as decode\n"
+        "import yaml\n"
+        "import tempfile\n"
+        "sp.run('echo ' + value, shell=True)\n"
+        "decode(payload)\n"
+        "yaml.load(payload)\n"
+        "tempfile.mktemp()\n"
+        "eval(expression)\n"
+        "sp.run(['echo', value], shell=False)\n"
+        "yaml.load(payload, Loader=yaml.SafeLoader)\n"
+        "yaml.safe_load(payload)\n"
+        "open('scanner-executed.txt', 'w').write('should not run')\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text("documentation", encoding="utf-8")
+    (tmp_path / "broken.py").write_text("def invalid(:\n", encoding="utf-8")
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "vendor.py").write_text("eval(payload)\n", encoding="utf-8")
+
+    async def named(command: str) -> str:
+        return command
+
+    tools = {tool.name: tool for tool in worktree_tools(Worktree(tmp_path, 10_000), named, [])}
+    scan = await tools["repo_security_scan"].run(path=".")
+    assert "PYSEC001 review.py:5" in scan
+    assert "PYSEC002 review.py:9" in scan
+    assert "PYSEC003 review.py:6" in scan
+    assert "PYSEC004 review.py:7" in scan
+    assert "PYSEC005 review.py:8" in scan
+    assert "PYSEC001 review.py:10" not in scan
+    assert "PYSEC004 review.py:11" not in scan
+    assert "vendor.py" not in scan
+    assert "ANALYSIS_ERROR broken.py:1" in scan
+    assert "1 analysis errors" in scan
+    assert "does not certify safety" in scan
+    assert not (tmp_path / "scanner-executed.txt").exists()
+
+    assert "supports Python files only" in await tools["repo_security_scan"].run(path="README.md")
+
+
+def test_security_scan_reports_file_and_result_limits(tmp_path, monkeypatch):
+    import mad_api.code.tools as code_tools
+
+    (tmp_path / "one.py").write_text("eval(value)\n", encoding="utf-8")
+    (tmp_path / "two.py").write_text("exec(value)\n", encoding="utf-8")
+    monkeypatch.setattr(code_tools, "MAX_SECURITY_FILES", 1)
+
+    output = code_tools.Worktree(tmp_path, 1_000).security_scan()
+    assert "1 files analyzed" in output
+    assert "results are limited" in output
+    assert "two.py" not in output

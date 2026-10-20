@@ -470,6 +470,8 @@ class BrainBase:
     def _template_permitted(self, goal: Goal, task: Task) -> bool:
         if goal.workflow and not self.s.coding_workflow_enabled:
             return False
+        if goal.workflow == "project-v1" and not self.s.project_architect_enabled:
+            return False
         try:
             catalog, allowed = reviewed_catalog(self.s) if task.skills else ({}, [])
             resolve_skills(

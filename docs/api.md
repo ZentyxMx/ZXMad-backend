@@ -1,5 +1,45 @@
 # MAD API v1 — contrato para clientes (MADI u otros)
 
+Actualización 2026-10-20, equipos manuales: `contracts.manualTeams: 1` anuncia
+`GET /v1/team-options?repo=...` con autenticación de empleado. Sin `repo` evalúa el contexto
+sin repositorio; un repo fuera del departamento da 404. Respuesta:
+
+- `schemaVersion: 1`, `repo` nullable, `enabled` (fábrica), `maxMembers` (mínimo de los límites
+  de tareas/profundidad) y `writerHandoff`.
+- `templates`: catálogo con `repositoryWriter` y disponibilidad en ese repositorio.
+- `skills`: objeto de catálogo (`schemaVersion`, `skills`) con las mismas referencias y
+  procedencia que `/v1/skills`, incluyendo adaptaciones ECC deshabilitadas o disponibles
+  según la configuración. Es información para seleccionar, no una concesión de permisos.
+
+MADI envía el equipo manual mediante `POST /v1/goals` con `team` existente, omitiendo workflow
+y manteniendo `teamMode` manual. Cada miembro lleva `id`, `templateId`, `title`, `instructions`,
+`dependsOn` y hasta tres `skills: [{id, version, sha256}]`. El editor genera una secuencia;
+el servidor conserva la validación del DAG y las políticas existentes. La UI no sustituye
+una referencia por otra versión tras refrescar el catálogo: requiere nueva elección.
+El fixture HTTP incluye el catálogo sin repositorio y la respuesta de execution-evidence para
+un objetivo anterior al workflow; no sustituye casos de equipo habilitado ni un objetivo real.
+
+Actualización 2026-10-20, Project Architect: `contracts.projectArchitect: 1` anuncia
+el preset opcional `project-v1` en `POST /v1/goals`, sin equipo manual/automático ni modo chat.
+Requiere repositorio autorizado y los flags de fábrica, flujo de programación y Project
+Architect habilitados; `GET /v1/repos` informa `projectWorkflowAvailable` por repositorio.
+El equipo fijo `design → implementation → assessment` genera primero un blueprint estricto
+con requisitos, decisiones, riesgos y rutas exactas de entregables. Preguntas no resueltas
+bloquean implementación hasta obtener una respuesta validada; el blueprint no concede
+permisos ni autoriza comandos o despliegues.
+
+`GET /v1/goals/{id}/execution-evidence` agrega `project` con el blueprint y, tras el commit
+revisado, un manifiesto ligado al commit, árbol, diff y blueprint. El manifiesto verifica
+identidad/presencia de los archivos declarados: cada archivo regular y no vacío incluye el blob
+ID y tamaño en bytes del árbol Git inmutable. La huella del snapshot del manifiesto se valida
+antes de considerar vigente la entrega. Esto detecta recibos incompletos o alterados, pero no
+certifica semántica, calidad ni satisfacción de requisitos.
+`deliveryVerified` además requiere checks del árbol final y revisión independiente aprobada.
+La capacidad permanece optativa y no cambia el flujo de objetivos anteriores. La recaptura
+incluye el nuevo campo aditivo `project` (null para un objetivo anterior al workflow); todavía
+no hay una captura de un objetivo `project-v1` completado. Las pruebas funcionales/manuales
+siguen pendientes.
+
 Actualización 2026-10-19, flujo de programación: `contracts.codingWorkflow: 1` anuncia
 el preset optativo `coding-v1`. Ejemplo de cuerpo de `POST /v1/goals`:
 
@@ -382,6 +422,33 @@ cancelación/reintento por tarea. La vista de evidencias muestra la primera pág
 si hay más registros o aprobaciones truncadas. Sus textos de interfaz están en español e inglés.
 La recaptura HTTP/SSE y las pruebas automatizadas/manuales de este incremento están pospuestas
 por indicación del usuario; el fixture conservado corresponde al incremento anterior.
+
+## Contexto de código AST (2026-10-20, parcial)
+
+En tareas de repositorio, el agente dispone de `repo_symbols`, además de listar, leer y buscar.
+La herramienta ofrece un índice estructural de solo lectura para archivos Python: clases,
+funciones y métodos con firmas y líneas de origen. Analiza AST sin importar ni ejecutar los
+módulos, limita archivos/símbolos/tamaño de salida, omite carpetas excluidas por las herramientas
+de worktree y reporta errores de sintaxis por archivo. Opcionalmente acepta `symbol` para listar
+definiciones, usos de nombres/atributos e imports con ese identificador en el ámbito analizado.
+Estos son ocurrencias sintácticas: no prueba que un uso se resuelva a una definición concreta y
+puede incluir elementos homónimos o alias. Solo admite Python; no infiere tipos ni implementa
+LSP. Por ello es contexto auxiliar, no una validación semántica ni sustituto de leer el código
+y ejecutar checks.
+
+## Análisis estático defensivo inicial (2026-10-20, parcial)
+
+`repo_security_scan` realiza un análisis local, de solo lectura y acotado de archivos Python
+del worktree. Busca heurísticas `PYSEC001`–`PYSEC005`: `subprocess` con `shell=True`, llamadas
+`eval`/`exec`, deserialización `pickle`, `yaml.load` sin un Loader reconocido como seguro y
+`tempfile.mktemp`. Cada hallazgo es potencial y debe revisarse en contexto. Informa errores de
+análisis (por ejemplo, sintaxis inválida y archivos que exceden los límites) y marca resultados
+limitados; no ejecuta el repositorio, no instala dependencias ni contacta servicios.
+
+No encontrar patrones no certifica seguridad. Estas reglas no detectan todas las fuentes de
+entrada, flujos de datos, dependencias vulnerables, secretos ni problemas en otros lenguajes.
+La herramienta no sustituye un scanner dedicado aprobado ni checks del proyecto; el soporte
+multi-lenguaje, dependencias y artefactos verificables siguen pendientes.
 
 ## Continuidad entre escritores (2026-10-19, pendiente de validación funcional)
 

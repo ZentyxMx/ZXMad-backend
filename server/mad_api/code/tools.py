@@ -6,6 +6,8 @@ worktree: nothing reaches the repository until the employee approves the diff.
 
 from __future__ import annotations
 
+import ast
+import keyword
 import os
 import re
 from collections.abc import Awaitable, Callable
@@ -18,6 +20,12 @@ from ..agents import Tool
 MAX_LIST = 400
 MAX_READ_LINES = 400
 MAX_MATCHES = 60
+MAX_SYMBOL_FILES = 100
+MAX_SYMBOLS = 300
+MAX_SYMBOL_OUTPUT = 24_000
+MAX_SECURITY_FILES = 100
+MAX_SECURITY_FINDINGS = 200
+MAX_SECURITY_OUTPUT = 24_000
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".pytest_cache", ".ruff_cache", "target", "dist"}
 
 
@@ -102,6 +110,205 @@ class Worktree:
                             return "\n".join(hits) + f"\n… (first {MAX_MATCHES} matches)"
         return "\n".join(hits) or "no matches"
 
+    def symbols(self, relative: str = ".", symbol: str | None = None) -> str:
+        base = self.resolve(relative)
+        if not base.exists():
+            raise WorktreeError(f"no such path: {relative}")
+        if base.is_file() and base.suffix != ".py":
+            raise WorktreeError("AST symbol context currently supports Python files only")
+        if not base.is_file() and not base.is_dir():
+            raise WorktreeError(f"not a file or folder: {relative}")
+        if symbol is not None and (len(symbol) > 128 or not symbol.isidentifier() or keyword.iskeyword(symbol)):
+            raise WorktreeError("symbol must be a Python identifier of at most 128 characters")
+
+        more_files = False
+        if base.is_file():
+            candidates = [base]
+        else:
+            candidates = []
+            for dirpath, dirnames, filenames in os.walk(base):
+                dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+                for name in sorted(filenames):
+                    if name.endswith(".py"):
+                        candidates.append(Path(dirpath) / name)
+                        if len(candidates) > MAX_SYMBOL_FILES:
+                            more_files = True
+                            break
+                if more_files:
+                    break
+
+        lines: list[str] = []
+        output_size = 0
+        symbol_count = 0
+        analyzed = 0
+        output_truncated = False
+        if symbol is not None:
+            lines.append(f"Python AST occurrences for {symbol!r} (syntactic matches, not semantic resolution):")
+            output_size = len(lines[0]) + 1
+
+        def append(line: str) -> bool:
+            nonlocal output_size, output_truncated
+            if output_size + len(line) + 1 > MAX_SYMBOL_OUTPUT:
+                lines.append(f"… output capped at {MAX_SYMBOL_OUTPUT} characters")
+                output_truncated = True
+                return False
+            lines.append(line)
+            output_size += len(line) + 1
+            return True
+
+        for path in candidates:
+            if analyzed >= MAX_SYMBOL_FILES:
+                append(f"… stopped after {MAX_SYMBOL_FILES} Python files")
+                break
+            try:
+                resolved = path.resolve()
+                if not resolved.is_relative_to(self.root):
+                    continue
+                if resolved.stat().st_size > self.max_file_bytes:
+                    if not append(f"{self.rel(path)}: skipped (file too large)"):
+                        break
+                    continue
+                source = resolved.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as e:
+                if not append(f"{self.rel(path)}: unavailable ({type(e).__name__})"):
+                    break
+                continue
+
+            analyzed += 1
+            try:
+                tree = ast.parse(source, filename=self.rel(path))
+            except SyntaxError as e:
+                if not append(f"{self.rel(path)}:{e.lineno or 1}: syntax error: {e.msg}"):
+                    break
+                continue
+            except RecursionError:
+                if not append(f"{self.rel(path)}: AST nesting limit reached"):
+                    break
+                continue
+
+            try:
+                symbols = _python_symbol_references(tree, symbol) if symbol is not None else _python_symbols(tree)
+            except RecursionError:
+                if not append(f"{self.rel(path)}: AST signature nesting limit reached"):
+                    break
+                continue
+            if not symbols and symbol is None:
+                if not append(f"{self.rel(path)}: no module/class symbols"):
+                    break
+            for line, kind, name, signature in symbols:
+                if symbol_count >= MAX_SYMBOLS:
+                    append(f"… result limit reached at {MAX_SYMBOLS}")
+                    break
+                item = (
+                    f"{self.rel(path)}:{line}: {kind} {name}"
+                    if symbol is not None
+                    else f"{self.rel(path)}:{line}: {kind} {name}{signature}"
+                )
+                if not append(item):
+                    break
+                symbol_count += 1
+            if output_truncated or symbol_count >= MAX_SYMBOLS:
+                break
+
+        if more_files and output_size < MAX_SYMBOL_OUTPUT:
+            append(f"… additional files omitted after {MAX_SYMBOL_FILES}")
+        if symbol is not None and symbol_count == 0 and output_size < MAX_SYMBOL_OUTPUT:
+            append(f"no AST occurrences found for {symbol!r} in the analyzed files")
+        return "\n".join(lines) or "no Python files"
+
+    def security_scan(self, relative: str = ".") -> str:
+        base = self.resolve(relative)
+        if not base.exists():
+            raise WorktreeError(f"no such path: {relative}")
+        if base.is_file() and base.suffix != ".py":
+            raise WorktreeError("security scan currently supports Python files only")
+        if not base.is_file() and not base.is_dir():
+            raise WorktreeError(f"not a file or folder: {relative}")
+
+        more_files = False
+        if base.is_file():
+            candidates = [base]
+        else:
+            candidates = []
+            for dirpath, dirnames, filenames in os.walk(base):
+                dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+                for name in sorted(filenames):
+                    if name.endswith(".py"):
+                        candidates.append(Path(dirpath) / name)
+                        if len(candidates) > MAX_SECURITY_FILES:
+                            more_files = True
+                            break
+                if more_files:
+                    break
+
+        findings: list[str] = []
+        analyzed = 0
+        errors = 0
+        output_truncated = False
+
+        for path in candidates[:MAX_SECURITY_FILES]:
+            try:
+                resolved = path.resolve()
+                if not resolved.is_relative_to(self.root):
+                    errors += 1
+                    findings.append(f"ANALYSIS_ERROR {self.rel(path)}: resolved outside worktree")
+                    continue
+                if resolved.stat().st_size > self.max_file_bytes:
+                    errors += 1
+                    findings.append(f"ANALYSIS_ERROR {self.rel(path)}: file exceeds configured size limit")
+                    continue
+                source = resolved.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as e:
+                errors += 1
+                findings.append(f"ANALYSIS_ERROR {self.rel(path)}: unavailable ({type(e).__name__})")
+                continue
+
+            analyzed += 1
+            try:
+                tree = ast.parse(source, filename=self.rel(path))
+            except SyntaxError as e:
+                errors += 1
+                findings.append(f"ANALYSIS_ERROR {self.rel(path)}:{e.lineno or 1}: syntax error: {e.msg}")
+                continue
+            except RecursionError:
+                errors += 1
+                findings.append(f"ANALYSIS_ERROR {self.rel(path)}: AST nesting limit reached")
+                continue
+
+            try:
+                findings.extend(_python_security_findings(tree, self.rel(path)))
+            except RecursionError:
+                errors += 1
+                findings.append(f"ANALYSIS_ERROR {self.rel(path)}: AST walk nesting limit reached")
+            if len(findings) >= MAX_SECURITY_FINDINGS:
+                findings = findings[:MAX_SECURITY_FINDINGS]
+                output_truncated = True
+                break
+
+        findings.sort()
+        if more_files:
+            output_truncated = True
+
+        status = (
+            f"Python security heuristic scan: {analyzed} files analyzed, "
+            f"{len([finding for finding in findings if finding.startswith('MEDIUM ')])} potential findings, "
+            f"{errors} analysis errors."
+        )
+        lines = [status]
+        output_size = len(status) + 1
+        for finding in findings:
+            if output_size + len(finding) + 1 > MAX_SECURITY_OUTPUT - 180:
+                output_truncated = True
+                break
+            lines.append(finding)
+            output_size += len(finding) + 1
+        if output_truncated:
+            lines.append("… results are limited; scan a narrower folder for complete output")
+        lines.append(
+            "Heuristics only: no match does not certify safety; review context and run approved project checks."
+        )
+        return "\n".join(lines)
+
     def edit(self, relative: str, old: str, new: str) -> str:
         """Replaces exactly one occurrence of `old`; fails if it is missing or ambiguous."""
         path = self.resolve(relative)
@@ -157,6 +364,14 @@ class _SearchArgs(_PathArgs):
     pattern: str = Field(..., description="Regular expression to look for.")
 
 
+class _SymbolsArgs(_PathArgs):
+    symbol: str | None = Field(None, min_length=1, max_length=128)
+
+
+class _SecurityScanArgs(_PathArgs):
+    pass
+
+
 class _EditArgs(BaseModel):
     path: str = Field(..., description="File to edit, relative to the repository root.")
     old_text: str = Field(..., description="Exact text to replace (must appear exactly once).")
@@ -207,6 +422,31 @@ class RepoSearchTool(_WorktreeTool):
         return _safe(lambda: self.worktree.search(pattern, path))
 
 
+class RepoSymbolsTool(_WorktreeTool):
+    name = "repo_symbols"
+    args_schema = _SymbolsArgs
+    default_description = (
+        "Read-only Python AST outline of classes, functions and methods with line numbers and signatures. "
+        "Optionally find syntactic identifier occurrences (not semantic references); accepts a Python file "
+        "or repository folder."
+    )
+
+    def _call(self, path: str = ".", symbol: str | None = None) -> str:
+        return _safe(lambda: self.worktree.symbols(path, symbol))
+
+
+class RepoSecurityScanTool(_WorktreeTool):
+    name = "repo_security_scan"
+    args_schema = _SecurityScanArgs
+    default_description = (
+        "Read-only, bounded Python AST heuristics for reviewable risky patterns. Does not execute code, "
+        "install scanners or make network calls; results are not a security certification."
+    )
+
+    def _call(self, path: str = ".") -> str:
+        return _safe(lambda: self.worktree.security_scan(path))
+
+
 class RepoEditTool(_WorktreeTool):
     name = "repo_edit"
     args_schema = _EditArgs
@@ -244,7 +484,111 @@ def worktree_tools(worktree: Worktree, run_fn: Callable[[str], Awaitable[str]], 
         RepoListTool(worktree),
         RepoReadTool(worktree),
         RepoSearchTool(worktree),
+        RepoSymbolsTool(worktree),
+        RepoSecurityScanTool(worktree),
         RepoEditTool(worktree),
         RepoWriteTool(worktree),
         run,
     ]
+
+
+def _python_symbols(tree: ast.Module) -> list[tuple[int, str, str, str]]:
+    found: list[tuple[int, str, str, str]] = []
+
+    def signature(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+        result = f"({ast.unparse(node.args)})"
+        if node.returns is not None:
+            result += f" -> {ast.unparse(node.returns)}"
+        return result[:500]
+
+    def scan(body: list[ast.stmt], prefix: str = "") -> None:
+        for node in body:
+            if len(found) >= MAX_SYMBOLS:
+                return
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                name = f"{prefix}{node.name}"
+                found.append((node.lineno, "function", name, signature(node)))
+            elif isinstance(node, ast.ClassDef):
+                name = f"{prefix}{node.name}"
+                found.append((node.lineno, "class", name, ""))
+                scan(node.body, f"{name}.")
+                if len(found) >= MAX_SYMBOLS:
+                    return
+
+    scan(tree.body)
+    return found
+
+
+def _python_symbol_references(tree: ast.Module, symbol: str) -> list[tuple[int, str, str, str]]:
+    found: list[tuple[int, str, str, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == symbol:
+            found.append((node.lineno, "definition", symbol, ""))
+        elif isinstance(node, ast.Name) and node.id == symbol:
+            context = type(node.ctx).__name__.lower()
+            found.append((node.lineno, context, symbol, ""))
+        elif isinstance(node, ast.Attribute) and node.attr == symbol:
+            found.append((node.lineno, "attribute", symbol, ""))
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                bound_name = alias.asname or alias.name.split(".")[0]
+                if bound_name == symbol or alias.name == symbol:
+                    found.append((node.lineno, "import", alias.name, ""))
+
+    return sorted(found, key=lambda item: (item[0], item[1], item[2]))[:MAX_SYMBOLS]
+
+
+def _python_security_findings(tree: ast.Module, path: str) -> list[str]:
+    modules: dict[str, str] = {}
+    imported_calls: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                modules[alias.asname or alias.name.split(".")[0]] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                imported_calls[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+
+    def dotted_name(node: ast.expr) -> str | None:
+        if isinstance(node, ast.Name):
+            return imported_calls.get(node.id, modules.get(node.id, node.id))
+        if isinstance(node, ast.Attribute):
+            parent = dotted_name(node.value)
+            return f"{parent}.{node.attr}" if parent else None
+        return None
+
+    findings: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = dotted_name(node.func)
+        if name in ("eval", "exec", "builtins.eval", "builtins.exec"):
+            findings.append(
+                f"MEDIUM PYSEC002 {path}:{node.lineno}: dynamic code evaluation; verify input is fully trusted"
+            )
+        elif name in (
+            "subprocess.run",
+            "subprocess.call",
+            "subprocess.Popen",
+            "subprocess.check_call",
+            "subprocess.check_output",
+        ):
+            if any(
+                keyword.arg == "shell" and isinstance(keyword.value, ast.Constant) and keyword.value.value is True
+                for keyword in node.keywords
+            ):
+                findings.append(
+                    f"MEDIUM PYSEC001 {path}:{node.lineno}: subprocess shell=True; review command construction"
+                )
+        elif name in ("pickle.load", "pickle.loads", "pickle.Unpickler"):
+            findings.append(f"MEDIUM PYSEC003 {path}:{node.lineno}: pickle deserialization; accept only trusted data")
+        elif name == "yaml.load":
+            loader = next((keyword.value for keyword in node.keywords if keyword.arg == "Loader"), None)
+            safe_loaders = {"yaml.SafeLoader", "yaml.CSafeLoader", "yaml.BaseLoader", "yaml.CBaseLoader"}
+            if loader is None or dotted_name(loader) not in safe_loaders:
+                findings.append(f"MEDIUM PYSEC004 {path}:{node.lineno}: yaml.load without a recognized safe Loader")
+        elif name == "tempfile.mktemp":
+            findings.append(
+                f"MEDIUM PYSEC005 {path}:{node.lineno}: tempfile.mktemp is race-prone; use a safe temporary-file API"
+            )
+    return findings

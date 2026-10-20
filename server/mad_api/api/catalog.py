@@ -16,7 +16,7 @@ from ..code.projects import ProjectError, architectures
 from ..code.repos import GitError
 from ..readiness import Readiness
 from ..store import Employee
-from .deps import Api
+from .deps import Api, guarded
 from .schemas import ProjectIn
 
 log = logging.getLogger("mad")
@@ -41,6 +41,12 @@ def build_router(api: Api) -> APIRouter:
     @router.get("/v1/skills")
     async def skills(emp: Employee = Depends(employee), include_ecc: bool = Query(False, alias="includeEcc")) -> dict:
         return svc().brain.skill_catalog(emp, include_ecc=include_ecc)
+
+    @router.get("/v1/team-options")
+    async def team_options(
+        repo: str | None = Query(None, max_length=40), emp: Employee = Depends(employee)
+    ) -> dict[str, Any]:
+        return guarded(lambda: svc().brain.team_options(emp, repo or None))
 
     @router.get("/v1/router")
     async def router_status(_: Employee = Depends(employee)) -> dict[str, Any]:
@@ -88,6 +94,7 @@ def build_router(api: Api) -> APIRouter:
                 {
                     **repo,
                     "codingWorkflowAvailable": svc().brain.coding_workflow_available(emp.department_id, repo["name"]),
+                    "projectWorkflowAvailable": svc().brain.project_workflow_available(emp.department_id, repo["name"]),
                 }
                 for repo in code.listing(emp.department_id)
             ]

@@ -75,6 +75,12 @@ queda en git.
 
 ## Convenciones
 
+Décimo incremento (2026-10-20): `contracts.manualTeams: 1` y `/v1/team-options?repo=...`
+dan un catálogo conjunto de plantillas/skills, límite de secuencia y writerHandoff.
+La consulta valida el repo del departamento; el envío sigue usando `team` y compile_team,
+con referencias exactas y políticas existentes. MADI añade editor manual. Validación
+funcional y recaptura diferidas al último bloque; ver roadmap.
+
 Noveno incremento: `coding_workflow.py` fija `coding-v1` sobre el DAG de equipo, con
 comprobación inicial y verificación posterior al revisor en el code flow existente.
 `MAD_CODING_WORKFLOW_ENABLED=false`; exige repositorio/testCommand y revisión de código

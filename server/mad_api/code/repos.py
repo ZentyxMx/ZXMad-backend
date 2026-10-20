@@ -324,6 +324,35 @@ class Git:
     async def head(self, path: Path) -> str:
         return (await self._git(["rev-parse", "HEAD"], path)).stdout.strip()
 
+    async def tree_files(self, path: Path, commit: str, paths: list[str]) -> tuple[str, dict[str, dict]]:
+        """Read files from an immutable commit/tree object without checkout or executing contents."""
+        from ..project_architect import safe_file_path
+
+        if not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", commit):
+            raise GitError("delivery requires an immutable Git object ID")
+        if not paths or len(paths) > 84 or any(not safe_file_path(p) for p in paths):
+            raise GitError("invalid delivery file paths")
+        tree = (await self._git(["rev-parse", f"{commit}^{{tree}}"], path)).stdout.strip()
+        if not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", tree):
+            raise GitError("invalid delivery tree")
+        result = await self._git(["ls-tree", "-l", "-z", commit, "--", *paths], path)
+        if result.truncated:
+            raise GitError("delivery inventory was truncated")
+        files = {p: {"present": False, "blobId": None, "size": None} for p in paths}
+        for line in result.stdout.split("\0"):
+            if not line:
+                continue
+            metadata, separator, name = line.partition("\t")
+            parts = metadata.split()
+            if not separator or len(parts) != 4:
+                raise GitError("invalid delivery inventory")
+            mode, kind, blob, size = parts
+            if name in files and mode in ("100644", "100755") and kind == "blob" and size.isdigit():
+                if not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", blob):
+                    raise GitError("invalid delivery blob")
+                files[name] = {"present": int(size) > 0, "blobId": blob, "size": int(size)}
+        return tree, files
+
     async def commit(
         self,
         path: Path,

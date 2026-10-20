@@ -18,7 +18,7 @@ from ..approvals import Outcome
 from ..chat_mode import (
     client_tools as chat_client_tools,
 )
-from ..coding_workflow import REQUIRED_TEMPLATES, WORKFLOW, coding_team
+from ..coding_workflow import REQUIRED_TEMPLATES, WORKFLOW, workflow_team
 from ..documents import IMAGE_TYPES, MAX_IMAGE_BYTES, DocumentError
 from ..documents import decode as decode_file
 from ..ecc_adapter import approval_key, reviewed_catalog
@@ -36,6 +36,7 @@ from ..models import (
 )
 from ..plan import Plan, PlanError, parse_plan
 from ..policy import Action, ActionClass, Decision, decide
+from ..project_architect import PROJECT_WORKFLOW
 from ..prompts import (
     goal_text,
     planner_system,
@@ -230,7 +231,8 @@ class Goals(BrainBase):
     def coding_workflow_available(self, department: str, repo: str | None) -> bool:
         config = self.code.repo(repo, department) if self.code is not None and repo else None
         return bool(
-            self.s.coding_workflow_enabled
+            self.s.agent_factory_enabled
+            and self.s.coding_workflow_enabled
             and config
             and config.test_command
             and (self.router.chain("code") or self.code.can_use_cloud(department, repo))
@@ -238,6 +240,14 @@ class Goals(BrainBase):
             and self.s.max_tasks >= 3
             and self.s.max_depth >= 3
         )
+
+    def project_workflow_available(self, department: str, repo: str | None) -> bool:
+        return self.s.project_architect_enabled and self.coding_workflow_available(department, repo)
+
+    def workflow_available(self, workflow: str, department: str, repo: str | None) -> bool:
+        if workflow == PROJECT_WORKFLOW:
+            return self.project_workflow_available(department, repo)
+        return workflow == WORKFLOW and self.coding_workflow_available(department, repo)
 
     def _skill_catalog(self, department: str, repo: str | None = None, *, scoped: bool = False) -> list[dict]:
         entries = []
@@ -280,7 +290,7 @@ class Goals(BrainBase):
             ],
         }
 
-    def agent_templates(self, employee: Employee) -> list[dict[str, Any]]:
+    def agent_templates(self, employee: Employee, repo: str | None = None) -> list[dict[str, Any]]:
         return [
             {
                 "id": t.id,
@@ -290,10 +300,24 @@ class Goals(BrainBase):
                 "modelRole": t.resolve().model_role,
                 "tools": t.resolve().tools,
                 "permissions": list(t.resolve().permissions),
-                "available": self._template_available(t, employee.department_id),
+                "available": self._template_available(t, employee.department_id, repo),
+                "repositoryWriter": t.resolve().repo,
             }
             for t in TEMPLATES.values()
         ]
+
+    def team_options(self, employee: Employee, repo: str | None = None) -> dict[str, Any]:
+        if repo and (self.code is None or self.code.repo(repo, employee.department_id) is None):
+            raise GoalError("repository not found for your department")
+        return {
+            "schemaVersion": 1,
+            "repo": repo,
+            "enabled": self.s.agent_factory_enabled,
+            "maxMembers": min(self.s.max_tasks, self.s.max_depth),
+            "writerHandoff": self.s.team_writer_handoff_enabled,
+            "templates": self.agent_templates(employee, repo),
+            "skills": {"schemaVersion": 1, "skills": self._skill_catalog(employee.department_id, repo, scoped=True)},
+        }
 
     # ---- commands -------------------------------------------------------------------------
 
@@ -335,13 +359,13 @@ class Goals(BrainBase):
         if team_mode not in ("manual", "auto") or (team_mode == "auto" and team):
             raise GoalError("choose an explicit team or automatic selection, not both")
         if workflow is not None:
-            if workflow != WORKFLOW or team or team_mode != "manual":
-                raise GoalError("choose the coding workflow without another team selection")
-            if not self.coding_workflow_available(employee.department_id, repo):
+            if workflow not in (WORKFLOW, PROJECT_WORKFLOW) or team or team_mode != "manual":
+                raise GoalError("choose a workflow without another team selection")
+            if not self.workflow_available(workflow, employee.department_id, repo):
                 raise GoalError(
                     "coding workflow requires enabled templates and a scoped repository with a test command"
                 )
-            team = coding_team()
+            team = workflow_team(workflow)
         if team or team_mode == "auto":
             if mode != "documents" or local_project:
                 raise GoalError("agent teams require documents mode and a server-side scope")
@@ -668,7 +692,8 @@ class Goals(BrainBase):
     async def _drive(self, run: Run) -> None:
         g = run.goal
         if g.workflow and (
-            not self.coding_workflow_available(g.department_id, g.repo) or g.team != [t.dump() for t in coding_team()]
+            not self.workflow_available(g.workflow, g.department_id, g.repo)
+            or g.team != [t.dump() for t in workflow_team(g.workflow)]
         ):
             await self._fail(run, "coding workflow was disabled or its pinned plan is no longer valid")
             return
@@ -1091,6 +1116,7 @@ class Goals(BrainBase):
         timer = metrics.Timer()
         metrics.TASKS_RUNNING.inc()
         try:
+            prompt += await self._project_context(run, task)
             try:
                 catalog, allowed = reviewed_catalog(self.s) if task.skills else ({}, [])
                 selected_skills = resolve_skills(
@@ -1127,6 +1153,8 @@ class Goals(BrainBase):
                 text, result_model = result.result.strip(), result.model
             if not text:
                 raise LlmError("bad_response", "the model returned an empty answer")
+            if g.workflow == PROJECT_WORKFLOW and task.id == "design":
+                text = await self._project_design(run, task, text, agent_spec, endpoint, tools, timeout, prompt)
             if agent_spec.guard_output and not on_repo:
                 verdict = await self.guard.check_output(task.instructions or task.title, text)
                 self._guard_metric("agent", verdict)

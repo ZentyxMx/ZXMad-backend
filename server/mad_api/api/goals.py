@@ -12,6 +12,7 @@ from ..brain import GoalError
 from ..execution_evidence import EvidencePage, task_evidence
 from ..learning import learning_report
 from ..models import LogLine
+from ..project_architect import project_report
 from ..store import Employee
 from .deps import Api, guarded
 from .schemas import (
@@ -81,6 +82,7 @@ def build_router(api: Api) -> APIRouter:
             approvals_truncated=len(approvals) > 500,
             learning=learning_report(g),
             workflow=g.workflow,
+            project=project_report(g),
             items=[task_evidence(g, t, approvals[:500]) for t in g.tasks[offset:end]],
         )
 

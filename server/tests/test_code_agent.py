@@ -203,6 +203,39 @@ async def test_worktree_diff_commit_and_push_to_a_task_branch(origin, tmp_path):
         g.worktree_path("../x", "c1")
 
 
+async def test_tree_file_receipts_bind_nonempty_regular_files_to_git_blobs(tmp_path):
+    repo = tmp_path / "delivery"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    (repo / "regular.py").write_text("value = 1\n", encoding="utf-8")
+    (repo / "empty.py").write_bytes(b"")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "regular and empty files")
+
+    (repo / "link-target").write_text("regular.py", encoding="utf-8")
+    link_blob = git(repo, "hash-object", "-w", "link-target")
+    git(repo, "update-index", "--add", "--cacheinfo", f"120000,{link_blob},link.py")
+    git(repo, "commit", "-m", "add symlink tree entry")
+    commit = git(repo, "rev-parse", "HEAD")
+
+    observed_tree, files = await Git(tmp_path / "work").tree_files(repo, commit, ["regular.py", "empty.py", "link.py"])
+
+    assert observed_tree == git(repo, "rev-parse", f"{commit}^{{tree}}")
+    assert files["regular.py"] == {
+        "present": True,
+        "blobId": git(repo, "rev-parse", f"{commit}:regular.py"),
+        "size": len(b"value = 1\n"),
+    }
+    assert files["empty.py"] == {
+        "present": False,
+        "blobId": git(repo, "rev-parse", f"{commit}:empty.py"),
+        "size": 0,
+    }
+    assert files["link.py"] == {"present": False, "blobId": None, "size": None}
+    with pytest.raises(GitError, match="invalid delivery file paths"):
+        await Git(tmp_path / "work").tree_files(repo, commit, ["../outside"])
+
+
 def test_worktree_tools_stay_inside(tmp_path):
     (tmp_path / ".git").mkdir()
     (tmp_path / ".git" / "config").write_text("secret")
@@ -527,6 +560,119 @@ async def test_approved_team_runs_real_tests_and_requires_apply(code_env, revoke
         assert git(worktree, "show", "HEAD:calc.py") + "\n" == FIXED
     stored = env.store.load_goal(gid)
     assert [t.template_id for t in stored.tasks if t.kind == "planned"] == ["architect", "backend", "qa"]
+
+
+@pytest.mark.parametrize("omit_readme", [False, True])
+async def test_project_workflow_requires_deliverables_before_apply(code_env, omit_readme):
+    env, origin = code_env
+    _, ana = await setup_people(env)
+    env.settings.agent_factory_enabled = True
+    env.settings.coding_workflow_enabled = True
+    env.settings.project_architect_enabled = True
+    env.brain.code.repos.repos["calc"].push = False
+
+    blueprint = {
+        "schemaVersion": 1,
+        "requirements": [{"id": "core", "description": "Fix addition", "acceptance": ["add returns the sum"]}],
+        "questions": [],
+        "decisions": [
+            {
+                "id": "runtime",
+                "decision": "Keep Python",
+                "rationale": "Existing project",
+                "alternatives": ["Replace"],
+            }
+        ],
+        "architecture": "A small Python module",
+        "dataModelNotes": "No persistence",
+        "dataModel": [],
+        "apiNotes": "No public API",
+        "apiContract": [],
+        "milestones": [{"title": "Core", "requirementIds": ["core"], "acceptance": "Addition works"}],
+        "risks": [{"description": "Regression", "mitigation": "Run the configured tests"}],
+        "deliverables": [
+            {"kind": "code", "paths": ["calc.py"], "required": True, "exemption": ""},
+            {"kind": "readme", "paths": ["README.md"], "required": True, "exemption": ""},
+            {"kind": "dockerfile", "paths": ["Dockerfile"], "required": True, "exemption": ""},
+            {"kind": "compose", "paths": [], "required": False, "exemption": "No service container"},
+            {"kind": "openapi", "paths": [], "required": False, "exemption": "No public API"},
+            {"kind": "tests", "paths": ["test_calc.py"], "required": True, "exemption": ""},
+            {"kind": "install", "paths": ["requirements.txt"], "required": True, "exemption": ""},
+        ],
+    }
+
+    class ProjectRunner(CodeRunner):
+        def __init__(self, inner):
+            super().__init__(inner, fix_on=1)
+            self.assessment_prompt = ""
+
+        async def run(self, spec, prompt, endpoint, tools, max_rounds, timeout_s):
+            if spec.role_name == "architect":
+                return AgentRun(json.dumps(blueprint), Usage(input_tokens=10), endpoint.model)
+            if spec.role_name == "code-reviewer":
+                return AgentRun('{"status":"approved","findings":[]}', Usage(input_tokens=10), endpoint.model)
+            if spec.role_name == "qa":
+                self.assessment_prompt = prompt
+            if spec.id == "code":
+                by = {tool.name: tool for tool in tools}
+                files = [
+                    ("Dockerfile", "FROM python:3.12-slim\n"),
+                    ("requirements.txt", "pytest\n"),
+                ]
+                if not omit_readme:
+                    files.append(("README.md", "# Calc\n"))
+                for path, content in files:
+                    result = await by["repo_write"].run(path, content)
+                    assert not result.startswith("Error"), result
+            return await super().run(spec, prompt, endpoint, tools, max_rounds, timeout_s)
+
+    runner = ProjectRunner(env.brain.runner)
+    env.brain.runner = runner
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(
+        ana, "Entrega una herramienta de suma", [], None, "es", repo="calc", workflow="project-v1"
+    )
+    approvals = []
+    async with asyncio.timeout(60):
+        while True:
+            event = await q.get()
+            if event["type"] == "approval":
+                approvals.append(event["approval"])
+                assert event["approval"]["kind"] == "apply"
+                env.brain.answer(ana, event["approval"]["id"], True)
+            if event["type"] == "done":
+                break
+
+    goal = env.brain.goal(ana, gid)
+    implementation = goal.task("implementation")
+    assert implementation is not None
+    assert git(origin, "show", "main:calc.py") + "\n" == BUGGY
+    if omit_readme:
+        assert approvals == []
+        assert implementation.state == "failed"
+        assert "required project files are missing" in implementation.error
+        assert implementation.diff["commit"] is None
+        assert goal.project_delivery == {}
+    else:
+        assert [item["kind"] for item in approvals] == ["apply"]
+        assert implementation.state == "done" and implementation.diff["commit"]
+        assert goal.task("design").state == goal.task("assessment").state == "done"
+        assert goal.project_delivery["filesComplete"] is True
+        assert goal.project_delivery["commitSha"] == implementation.diff["commit"]
+        assert len(goal.project_delivery["snapshotSha256"]) == 64
+        delivery_files = {item["path"]: item for entry in goal.project_delivery["entries"] for item in entry["files"]}
+        task_worktree = env.brain.code.git.worktree_path(gid, "implementation")
+        for path in ("calc.py", "README.md", "Dockerfile", "test_calc.py", "requirements.txt"):
+            receipt = delivery_files[path]
+            assert receipt["present"] is True
+            assert receipt["blobId"] == git(task_worktree, "rev-parse", f"{implementation.diff['commit']}:{path}")
+            assert receipt["size"] == int(
+                git(task_worktree, "cat-file", "-s", f"{implementation.diff['commit']}:{path}")
+            )
+        assert "Commit inventory" in runner.assessment_prompt
+        from mad_api.project_architect import delivery_verified
+
+        assert delivery_verified(goal)
 
 
 @pytest.mark.parametrize(

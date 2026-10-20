@@ -212,7 +212,9 @@ class Goal(Camel):
     # Approved team request, persisted with the existing goal JSON for restart recovery.
     team: list[dict[str, Any]] = Field(default_factory=list)
     team_mode: Literal["manual", "auto"] = "manual"
-    workflow: Literal["coding-v1"] | None = None
+    workflow: Literal["coding-v1", "project-v1"] | None = None
+    project_blueprint: dict[str, Any] = Field(default_factory=dict)
+    project_delivery: dict[str, Any] = Field(default_factory=dict)
     answer: str | None = None
     verification: Verification | None = None
     verification_answer_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
@@ -298,6 +300,10 @@ class Goal(Camel):
         return all(t.state in ("done", "failed", "cancelled") for t in self.tasks if t.kind == "planned")
 
     def reset_for_retry(self, task_id: str) -> list[str]:
+        if self.workflow == "project-v1":
+            self.project_delivery = {}
+            if task_id == "design":
+                self.project_blueprint = {}
         reset: list[str] = []
         frontier = [task_id]
         while frontier:

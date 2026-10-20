@@ -34,9 +34,7 @@ from .base import Blocked, BrainBase, Run
 
 
 class CodeFlow(BrainBase):
-    async def _workflow_step(
-        self, run: Run, task: Task, stage: str, status: str, *, reused: bool = False
-    ) -> None:
+    async def _workflow_step(self, run: Run, task: Task, stage: str, status: str, *, reused: bool = False) -> None:
         if not run.goal.workflow:
             return
         step = WorkflowStep(stage=stage, status=status, at=now_ms(), reused=reused)
@@ -429,7 +427,9 @@ class CodeFlow(BrainBase):
             assert endpoint is not None
             task_text = (
                 f"{prompt}\n\n# Repository {g.repo}\n{repository_context}"
-                "Use repo_list, repo_read and repo_search to understand the code, then "
+                "Use repo_list, repo_symbols (read-only Python AST outline), repo_read and repo_search "
+                "to understand the code. For security-relevant changes, repo_security_scan provides "
+                "bounded Python heuristics only, not a security certification. Then "
                 "repo_edit (exact edits) or repo_write (new files). "
                 + (f"Run `{repo.test_command}` with repo_run to check your work. " if repo.test_command else "")
                 + "Nothing reaches the repository until the user approves your diff. When you finish, explain "
@@ -520,6 +520,7 @@ class CodeFlow(BrainBase):
             if required_checks and not checks_match_tree(task, diff.tree, required_checks):
                 raise Blocked("controller checks do not cover the final repository tree; rerun the task")
             task.diff["requiredChecks"] = required_checks
+        await self._project_files(run, task, path, diff.tree)
         await self._workflow_step(run, task, "implementation", "completed")
         if diff.empty:
             if task.template_id:

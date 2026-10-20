@@ -53,6 +53,8 @@ def build_router(api: Api) -> APIRouter:
                 "executionEvidence": 1,
                 "verifiedLearning": 1,
                 "codingWorkflow": 1,
+                "projectArchitect": 1,
+                "manualTeams": 1,
                 "readiness": 1,
             },
             "guard": s.settings.guard_required,
