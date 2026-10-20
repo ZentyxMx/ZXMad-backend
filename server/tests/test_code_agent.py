@@ -613,6 +613,21 @@ async def test_project_workflow_requires_deliverables_before_apply(code_env, omi
                 return AgentRun('{"status":"approved","findings":[]}', Usage(input_tokens=10), endpoint.model)
             if spec.role_name == "qa":
                 self.assessment_prompt = prompt
+                assessment = {
+                    "summary": "Acceptance criteria assessed against recorded test results.",
+                    "claims": [
+                        {
+                            "requirementId": requirement["id"],
+                            "criterion": criterion,
+                            "status": "supported",
+                            "rationale": "The configured test check passed on the reviewed tree.",
+                            "evidence": ["check:test"],
+                        }
+                        for requirement in blueprint["requirements"]
+                        for criterion in requirement["acceptance"]
+                    ],
+                }
+                return AgentRun(json.dumps(assessment), Usage(input_tokens=10), endpoint.model)
             if spec.id == "code":
                 by = {tool.name: tool for tool in tools}
                 files = [
@@ -659,6 +674,11 @@ async def test_project_workflow_requires_deliverables_before_apply(code_env, omi
         assert goal.task("design").state == goal.task("assessment").state == "done"
         assert goal.project_delivery["filesComplete"] is True
         assert goal.project_delivery["commitSha"] == implementation.diff["commit"]
+        assert goal.project_assessment["claims"][0]["status"] == "supported"
+        assert goal.project_assessment["claims"][0]["evidence"] == ["check:test"]
+        from mad_api.project_architect import assessment_current
+
+        assert assessment_current(goal)
         assert len(goal.project_delivery["snapshotSha256"]) == 64
         delivery_files = {item["path"]: item for entry in goal.project_delivery["entries"] for item in entry["files"]}
         task_worktree = env.brain.code.git.worktree_path(gid, "implementation")

@@ -215,6 +215,7 @@ class Goal(Camel):
     workflow: Literal["coding-v1", "project-v1"] | None = None
     project_blueprint: dict[str, Any] = Field(default_factory=dict)
     project_delivery: dict[str, Any] = Field(default_factory=dict)
+    project_assessment: dict[str, Any] = Field(default_factory=dict)
     answer: str | None = None
     verification: Verification | None = None
     verification_answer_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
@@ -302,6 +303,7 @@ class Goal(Camel):
     def reset_for_retry(self, task_id: str) -> list[str]:
         if self.workflow == "project-v1":
             self.project_delivery = {}
+            self.project_assessment = {}
             if task_id == "design":
                 self.project_blueprint = {}
         reset: list[str] = []

@@ -10,9 +10,11 @@ from mad_api.models import Goal, Task
 from mad_api.project_architect import (
     PROJECT_WORKFLOW,
     ProjectBlueprint,
+    assessment_current,
     delivery_current,
     delivery_verified,
     parse_blueprint,
+    parse_project_assessment,
     project_report,
     safe_file_path,
 )
@@ -89,6 +91,7 @@ def verified_goal():
         tasks=[
             Task(id="design", agent="architect", title="Design", state="done"),
             implementation,
+            Task(id="assessment", agent="qa", title="Assess project", state="done"),
         ],
     )
     goal.project_delivery = {
@@ -118,6 +121,25 @@ def refresh_delivery_snapshot(goal):
     goal.project_delivery["snapshotSha256"] = digest(goal.project_delivery)
 
 
+def assessment_text(evidence=None, status="supported"):
+    return json.dumps(
+        {
+            "summary": "Acceptance criteria reviewed against the recorded evidence.",
+            "claims": [
+                {
+                    "requirementId": requirement["id"],
+                    "criterion": criterion,
+                    "status": status,
+                    "rationale": "The recorded controller check is relevant to this criterion.",
+                    "evidence": evidence if evidence is not None else ["check:pytest"],
+                }
+                for requirement in blueprint_data()["requirements"]
+                for criterion in requirement["acceptance"]
+            ],
+        }
+    )
+
+
 def test_blueprint_requires_exact_requirement_coverage_and_safe_deliverables():
     parsed = parse_blueprint(json.dumps(blueprint_data()))
     assert parsed.requirements[0].id == "core"
@@ -131,6 +153,12 @@ def test_blueprint_requires_exact_requirement_coverage_and_safe_deliverables():
     invalid = blueprint_data()
     invalid["deliverables"][0]["paths"] = ["src/../secret"]
     with pytest.raises(ValueError, match="exact relative file paths"):
+        parse_blueprint(json.dumps(invalid))
+
+    invalid = blueprint_data()
+    invalid["deliverables"][1]["paths"] = ["src/main.py"]
+    invalid["deliverables"][0]["paths"] = ["src/main.py"]
+    with pytest.raises(ValueError, match="only one category"):
         parse_blueprint(json.dumps(invalid))
 
 
@@ -236,6 +264,70 @@ def test_delivery_verification_fails_closed_without_complete_evidence(case):
     refresh_delivery_snapshot(goal)
     assert delivery_current(goal)
     assert not delivery_verified(goal)
+
+
+def test_project_assessment_requires_exact_criteria_and_commit_bound_evidence():
+    goal = verified_goal()
+    report = parse_project_assessment(assessment_text(), goal, 20)
+    goal.project_assessment = report
+
+    assert assessment_current(goal)
+    assert report["commitSha"] == goal.project_delivery["commitSha"]
+    assert report["tree"] == goal.project_delivery["tree"]
+    assert len(report["snapshotSha256"]) == 64
+    goal.project_assessment = report
+    api_report = project_report(goal)
+    assert api_report is not None
+    assert api_report["assessmentCurrent"] is True
+    assert api_report["assessment"]["checks"] == [
+        {"command": "pytest", "passed": True, "repositoryTree": goal.project_delivery["tree"]}
+    ]
+
+    invalid = json.loads(assessment_text())
+    invalid["claims"][0]["criterion"] = "A different criterion"
+    with pytest.raises(ValueError, match="cover each acceptance criterion"):
+        parse_project_assessment(json.dumps(invalid), verified_goal(), 20)
+
+    missing_goal = verified_goal()
+    missing_goal.project_blueprint["requirements"][0]["acceptance"].append("Handles edge cases")
+    missing_goal.project_delivery["blueprintSha256"] = digest(missing_goal.project_blueprint)
+    refresh_delivery_snapshot(missing_goal)
+    with pytest.raises(ValueError, match="cover each acceptance criterion"):
+        parse_project_assessment(assessment_text(), missing_goal, 20)
+
+    duplicate = json.loads(assessment_text())
+    duplicate["claims"].append(duplicate["claims"][0])
+    with pytest.raises(ValueError, match="cover each acceptance criterion"):
+        parse_project_assessment(json.dumps(duplicate), verified_goal(), 20)
+
+    with pytest.raises(ValueError, match="outside the approved commit"):
+        parse_project_assessment(assessment_text(["file:missing.py"]), verified_goal(), 20)
+
+    with pytest.raises(ValueError, match="passing controller check"):
+        parse_project_assessment(assessment_text(["file:src/main.py"]), verified_goal(), 20)
+
+
+def test_project_assessment_does_not_accept_checks_from_another_tree_or_unverified_claims_with_evidence():
+    goal = verified_goal()
+    implementation = goal.task("implementation")
+    assert implementation is not None
+    implementation.tests[0]["repositoryTree"] = "d" * 40
+    with pytest.raises(ValueError, match="outside the approved commit"):
+        parse_project_assessment(assessment_text(), goal, 20)
+
+    with pytest.raises(ValueError, match="must not cite evidence"):
+        parse_project_assessment(assessment_text(status="unverified"), verified_goal(), 20)
+
+
+def test_project_assessment_becomes_stale_when_its_commit_binding_changes():
+    goal = verified_goal()
+    goal.project_assessment = parse_project_assessment(assessment_text(), goal, 20)
+    assert assessment_current(goal)
+
+    goal.project_assessment["tree"] = "f" * 40
+    goal.project_assessment.pop("snapshotSha256")
+    goal.project_assessment["snapshotSha256"] = digest(goal.project_assessment)
+    assert not assessment_current(goal)
 
 
 def test_project_preset_keeps_design_implementation_and_assessment_sequential():

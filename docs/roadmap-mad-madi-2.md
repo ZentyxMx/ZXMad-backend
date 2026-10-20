@@ -117,7 +117,7 @@ siendo necesaria según `CLAUDE.md`.
 | P2-05 | QA unitarias/integración/e2e | PARTIAL: runner existente |
 | P2-06 | Auto-fix | PARTIAL: ciclo existente |
 | P2-07 | Scanners de seguridad | PARTIAL: `repo_security_scan` añade heurísticas AST Python PYSEC001–005; scanners dedicados, dependencias y otros lenguajes pendientes |
-| P2-08 | Entregables completos | PARTIAL: manifiesto coteja rutas, blob IDs/tamaños Git y snapshot; contenido semántico y cobertura funcional siguen pendientes |
+| P2-08 | Entregables completos | PARTIAL: manifiesto coteja paths únicos, blob IDs/tamaños Git y snapshot; evaluación QA cubre cada criterio con referencias al árbol y comprobaciones registradas, visible en MADI; es juicio del agente, no verificación objetiva, y falta validar calidad/cobertura funcional |
 | P3-01 | Modelo de entornos | PENDING |
 | P3-02 | Motor de releases | PENDING |
 | P3-03 | Adaptadores CI/CD y despliegue | PENDING |
@@ -176,6 +176,11 @@ siendo necesaria según `CLAUDE.md`.
   **32 pruebas correctas**, 57,94 s, incluido cambio de rama, archivo binario y base del commit.
 - `ruff check mad_api tests --no-cache`: correcto. `ruff format --check mad_api tests --no-cache`:
   108 archivos con formato correcto.
+- Project Architect: la evaluación estructurada verifica cobertura exacta de criterios,
+  referencias de evidencia y checks ligados al árbol; MADI muestra el resultado con aviso
+  explícito de que no es certificación. Pruebas focalizadas posteriores: MAD `test_project_architect.py`
+  y `test_code_agent.py`, **65 correctas**; MADI `projectArchitect.test.ts`, **8 correctas**;
+  `npm run check`, cero errores y advertencias. No sustituye pruebas funcionales/manuales.
 - MADI con el contrato actualizado: **606 pruebas correctas**, 89 archivos; `npm.cmd run check`:
   cero errores y cero advertencias. Vite emitió un aviso previo sobre futura carga nativa de configuración.
 - `cargo test -p madi live_mad --offline -- --ignored`: **1 prueba correcta** contra MAD local,
@@ -714,3 +719,14 @@ Validación de esta entrega: pruebas focalizadas del agente y Ruff correctos; su
 
 Validación focalizada: 63 pruebas de Project Architect y code-agent pasaron; suite MAD completa
 **281 passed/6 skipped**; Ruff, formato y `git diff --check` correctos.
+
+## Incremento 16 — 2026-10-20: unicidad de rutas de entregables
+
+- El blueprint ahora rechaza una misma ruta asignada a varias categorías, evitando que un único
+  archivo se presente como múltiples entregables distintos.
+- La validación espejo en MADI rechaza esos blueprints/manifiestos malformados.
+- No valida el tipo semántico del contenido según la categoría; esa evaluación funcional sigue
+  pendiente en P2-08.
+
+Validación: MAD **281 passed/6 skipped**; MADI Project Architect 5 passed; `npm run check`
+sin errores ni advertencias; Ruff, formato y `git diff --check` correctos.

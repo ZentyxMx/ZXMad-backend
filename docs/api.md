@@ -31,10 +31,20 @@ permisos ni autoriza comandos o despliegues.
 `GET /v1/goals/{id}/execution-evidence` agrega `project` con el blueprint y, tras el commit
 revisado, un manifiesto ligado al commit, árbol, diff y blueprint. El manifiesto verifica
 identidad/presencia de los archivos declarados: cada archivo regular y no vacío incluye el blob
-ID y tamaño en bytes del árbol Git inmutable. La huella del snapshot del manifiesto se valida
-antes de considerar vigente la entrega. Esto detecta recibos incompletos o alterados, pero no
-certifica semántica, calidad ni satisfacción de requisitos.
+ID y tamaño en bytes del árbol Git inmutable. Un mismo path no puede contarse en más de una
+categoría de entregables. La huella del snapshot del manifiesto se valida antes de considerar
+vigente la entrega. Esto detecta recibos incompletos o alterados, pero no certifica semántica,
+calidad ni satisfacción de requisitos.
 `deliveryVerified` además requiere checks del árbol final y revisión independiente aprobada.
+El campo `project` incluye también `assessment` y `assessmentCurrent` cuando el evaluador QA
+termina. La evaluación contiene un resumen y exactamente una afirmación por criterio de
+aceptación (`requirementId`, texto exacto, `status`, justificación y referencias `check:` o
+`file:`), ligados al blueprint, commit y árbol evaluados. Incluye recibos de los checks citados;
+el servidor valida que pertenezcan al intento y árbol registrados, y que una afirmación
+`supported` cite un check superado. MADI comprueba cobertura, referencias y vigencia antes de
+mostrarla. Es un juicio del agente, no evidencia objetiva, aprobación humana ni garantía de
+cobertura o satisfacción real de los requisitos. Un reporte histórico puede seguir visible con
+`assessmentCurrent: false`.
 La capacidad permanece optativa y no cambia el flujo de objetivos anteriores. La recaptura
 incluye el nuevo campo aditivo `project` (null para un objetivo anterior al workflow); todavía
 no hay una captura de un objetivo `project-v1` completado. Las pruebas funcionales/manuales

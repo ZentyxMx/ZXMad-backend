@@ -1161,6 +1161,8 @@ class Goals(BrainBase):
                 await self._audit_async(run, "guard", task.id, f"output: {verdict.reason}")
                 if not verdict.safe:
                     raise Blocked(self._guard_message("result", verdict))
+            if g.workflow == PROJECT_WORKFLOW and task.id == "assessment":
+                text = await self._project_assessment(run, task, text)
             if agent_spec.artifact and not on_repo:
                 try:
                     art = self._write_artifact(g, task.id, task.title, text)
