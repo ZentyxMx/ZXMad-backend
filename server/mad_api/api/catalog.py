@@ -6,12 +6,15 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import metrics
+from ..agent_factory import AgentTemplateView
+from ..capabilities import Capabilities, inventory
 from ..code.imports import SnapshotIn, import_snapshot
 from ..code.projects import ProjectError, architectures
 from ..code.repos import GitError
+from ..readiness import Readiness
 from ..store import Employee
 from .deps import Api
 from .schemas import ProjectIn
@@ -22,6 +25,22 @@ log = logging.getLogger("mad")
 def build_router(api: Api) -> APIRouter:
     router = APIRouter()
     svc, employee = api.svc, api.employee
+
+    @router.get("/v1/readiness", response_model=Readiness)
+    async def readiness(_: Employee = Depends(employee)) -> Readiness:
+        return await api.readiness.get()
+
+    @router.get("/v1/capabilities", response_model=Capabilities)
+    async def capabilities(emp: Employee = Depends(employee)) -> Capabilities:
+        return inventory(svc().brain, emp)
+
+    @router.get("/v1/agent-templates", response_model=list[AgentTemplateView])
+    async def agent_templates(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        return svc().brain.agent_templates(emp)
+
+    @router.get("/v1/skills")
+    async def skills(emp: Employee = Depends(employee), include_ecc: bool = Query(False, alias="includeEcc")) -> dict:
+        return svc().brain.skill_catalog(emp, include_ecc=include_ecc)
 
     @router.get("/v1/router")
     async def router_status(_: Employee = Depends(employee)) -> dict[str, Any]:

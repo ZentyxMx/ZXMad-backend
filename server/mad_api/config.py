@@ -80,6 +80,16 @@ class Settings(BaseSettings):
     # flood the model pool (a slot is held while one of its tools waits for an approval).
     agent_concurrency: int = Field(default=16, ge=1, le=64)
     max_tasks: int = Field(default=12, ge=1, le=30)
+    agent_factory_enabled: bool = False
+    team_writer_handoff_enabled: bool = False
+    team_skills_enabled: bool = False
+    team_allowed_skills: list[str] = Field(default_factory=list)
+    ecc_enabled: bool = False
+    ecc_skills_dir: str | None = None
+    ecc_allowed_skills: list[str] = Field(default_factory=list)
+    team_task_ttl_s: int = Field(default=86_400, ge=60, le=604_800)
+    team_task_token_budget: int = Field(default=80_000, ge=1_000)
+    team_task_usd_budget: float = Field(default=0.0, ge=0)
     max_depth: int = Field(default=6, ge=1, le=30)
     max_rounds: int = Field(default=8, ge=1, le=20)
     max_retries: int = Field(default=1, ge=0, le=3)

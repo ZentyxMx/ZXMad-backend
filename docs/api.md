@@ -247,3 +247,266 @@ $env:MAD_MCP_TOKEN = "mcp_…"; claude mcp add mad -- uv run --directory <mad>\s
   la muestra genérica (acción, riesgo, actor). Nunca la aprueba sola.
 - **Independencia**: si MAD no responde, el cliente sigue funcionando sin él y lo muestra como
   desconectado.
+
+## Equipos aprobados y capacidades (2026-10-18, aditivo a /v1)
+
+Todas estas rutas requieren Bearer y aplican el límite de peticiones del empleado:
+
+| Método | Ruta | Respuesta |
+|---|---|---|
+| GET | `/v1/capabilities` | `{schemaVersion: 1, generatedAt, capabilities: [...]}` |
+| GET | `/v1/agent-templates` | Catálogo acotado de plantillas, versión, agente base, herramientas y disponibilidad |
+| GET | `/v1/goals/{id}/agent-instances` | Instancias del objetivo propio; 404 para otros empleados |
+
+Una capacidad contiene `id`, `implemented`, `configured`, `authorized`, `available`, `health`
+y `checkedAt`. `available` significa configurada y permitida por departamento; no garantiza salud,
+presupuesto o aprobación de una acción. En esta versión `health` es `unknown` y `checkedAt` es null.
+El catálogo no hace llamadas de pago ni expone URLs, claves o rutas de infraestructura.
+
+`POST /v1/goals` acepta `team` opcional: lista de `{id, templateId, title, instructions?,
+dependsOn?, timeoutS?}`. Los campos de cada miembro son estrictos; no se aceptan herramientas,
+modelos, scopes, identidades o permisos personalizados. Requiere `MAD_AGENT_FACTORY_ENABLED=true`
+y modo `documents`; el repositorio es el `repo` autorizado del objetivo. Sin `team` ni `teamMode: "auto"` se conserva
+el planificador habitual. Por defecto el equipo admite un solo escritor de repositorio;
+`MAD_TEAM_WRITER_HANDOFF_ENABLED=true` permite una cadena secuencial (ver abajo). Los rechazos de
+validación son 422; no crean objetivos parciales.
+
+Las tareas añaden `templateId` y `templateVersion` (null en tareas anteriores). Las instancias
+tienen ID estable `goalId:taskId` y exponen estado, dependencias, intentos, errores, pruebas, diff
+y costo. La revisión independiente de código queda en `diff.review`; el commit se vincula al
+hash revisado y `diff.baseCommit`. No equivale a una certificación de seguridad del código.
+
+En modo documentos, `answerDelta` se emite después del guard y las correcciones, con el texto
+final acumulado. El consumidor no debe asumir un número de fragmentos. `done` sigue siendo el
+estado del proceso; consultar tareas y `verification` para conocer fallos o afirmaciones pendientes.
+
+Alcance, ejemplo, límites y reversión: [roadmap MAD/MADI 2.0](roadmap-mad-madi-2.md).
+
+## Selección automática y evidencias (2026-10-19, pendiente de validación funcional)
+
+`GET /v1/info` anuncia los contratos aditivos mediante
+`contracts: {capabilities: 1, agentTeams: 1, executionEvidence: 1}`. Es información de
+compatibilidad, no permiso de uso. MADI consulta después el inventario autenticado y las
+plantillas. Si el contrato falta o tiene otra versión, conserva el flujo anterior.
+
+`POST /v1/goals` acepta `teamMode: "auto"` para seleccionar el equipo con el planificador
+existente. Requiere el flag de fábrica y modo documentos; no admite simultáneamente un
+`team` explícito ni un `localProject`. El resultado es JSON estricto y pasa el mismo compilador
+de plantillas/DAG que los equipos explícitos. Hay como máximo un intento de reparación,
+comprobando presupuesto antes de cada llamada. El equipo seleccionado se persiste antes
+de instanciar tareas y se reutiliza al reanudar. No se amplían permisos ni se autoriza apply.
+La aceptación HTTP devuelve el objetivo; una selección fallida termina ese objetivo como
+`failed` con su error, sin ejecutar especialistas.
+
+| Método | Ruta | Respuesta |
+|---|---|---|
+| GET | `/v1/goals/{id}/execution-evidence?offset=0&limit=50` | `EvidencePage`, versión 1; limit 1–100 |
+| GET | `/v1/goals/{id}/tasks/{taskId}/logs` | Últimas líneas conservadas de la tarea (máximo 200) |
+
+Ambas rutas exigen el propietario del objetivo y el límite de peticiones habitual. Un objetivo
+ajeno o una tarea inexistente devuelve 404. La página incluye `goalId`, `total`, `offset`,
+`nextOffset`, `approvalsTruncated` e `items`. Cada `ExecutionEvidence` contiene:
+
+- Identidad `goalId:taskId`, agente, plantilla/versión, estado, intentos, entorno y timestamp.
+- Referencias a artefactos y logs, hash del diff, commit, revisión independiente y
+  `changeStatus: none | proposed | committed | pushed`.
+- `testSummary`: historial registrado y conteos de la última comprobación de cada comando
+  del controlador desde el inicio de la ejecución actual. Los comandos pedidos por el
+  agente permanecen en el historial, pero no certifican la verificación del controlador.
+- `approvals`: ID de aprobación, hash de acción, clase de tarjeta, estado y fechas. Se
+  consultan hasta 500 recibos recientes del objetivo; si hay más, se señala truncamiento.
+  Los recibos de presupuesto a nivel objetivo no se atribuyen artificialmente a una tarea.
+- Costo USD, uso de tokens, error y `verification: unverified | checksPassed | checksFailed`.
+  `checksPassed` requiere tarea terminada y comprobaciones del controlador registradas.
+  No demuestra cobertura completa, calidad general ni aplicación del diff.
+- `snapshotSha256`: SHA-256 del JSON con claves ordenadas, sin espacios, UTF-8 y sin el propio
+  campo de hash. Identifica el contenido de la instantánea; no es firma ni reemplaza la cadena
+  de auditoría. El endpoint devuelve el estado actual, no una colección inmutable de versiones.
+
+El entorno es `mad-runner`, `mad-process` o `unknown`; se registra al invocar el ejecutor.
+Un runner HTTP no demuestra por sí mismo aislamiento Docker. Los errores del runner se
+guardan como comprobaciones fallidas antes de emitir el evento. No se inventan recibos
+para llamadas de PC, proveedores o despliegues sin un contrato de ejecución específico.
+
+MADI muestra equipo automático, catálogo y evidencias; usa los endpoints ya existentes de
+cancelación/reintento por tarea. La vista de evidencias muestra la primera página y avisa
+si hay más registros o aprobaciones truncadas. Sus textos de interfaz están en español e inglés.
+La recaptura HTTP/SSE y las pruebas automatizadas/manuales de este incremento están pospuestas
+por indicación del usuario; el fixture conservado corresponde al incremento anterior.
+
+## Continuidad entre escritores (2026-10-19, pendiente de validación funcional)
+
+Requiere `MAD_AGENT_FACTORY_ENABLED=true` y `MAD_TEAM_WRITER_HANDOFF_ENABLED=true`;
+ambos están apagados por defecto. `writerHandoff` en `/v1/capabilities` indica configuración
+y autorización de al menos una plantilla escritora, no disponibilidad del modelo o del repo.
+Cada escritor debe depender, directa o transitivamente, del anterior. Los escritores paralelos
+se rechazan; el DAG y el lease existentes coordinan las etapas de un mismo objetivo.
+
+Cada etapa conserva su rama `mad/<goal>/<task>` y su worktree. El siguiente escritor parte
+del commit de resultado del anterior únicamente cuando este está `done`. No hereda archivos
+sin commit, cambios rechazados ni tareas fallidas. Una etapa sin cambios puede transmitir su
+base sin convertir el contenido previo del repositorio en código certificado. Cada nuevo diff
+conserva comprobaciones, guard, revisión independiente y aprobación de apply propias. La rama
+final contiene los commits heredados; no se fusiona automáticamente con la rama principal.
+
+Las tareas, instancias y evidencias añaden campos opcionales, persistidos en el JSON existente:
+
+- `repositoryParentTaskId`: escritor anterior o null.
+- `repositoryBaseCommit`: base inicial fijada para esta etapa o null.
+- `repositoryResultCommit`: commit conservado para continuidad o null; solo puede heredarse
+  cuando la tarea está `done`. Puede existir antes, por ejemplo si falló el push posterior.
+
+En reintentos se comprueban repositorio, rama y HEAD. Si existe resultado conservado, se exige
+ese commit, no se admite volver silenciosamente a la base original. Un worktree registrado
+que desapareció bloquea la tarea y requiere un nuevo plan; no se recrea reseteando su rama.
+Un comando que crea commits durante la ejecución bloquea el traspaso por cambiar la base
+sin revisión. Si el reintento no añade cambios al commit previo, conserva su diff y revisión;
+un push pendiente vuelve a pedir aprobación crítica. El push de equipos usa el SHA aprobado
+como origen del refspec, sin force. Los cambios posteriores no se incluyen en ese push.
+
+MADI muestra base, escritor anterior y resultado conservado. Distingue fin del proceso de
+verificación documental, tareas fallidas/canceladas y cambios propuestos sin aplicar.
+Un resumen documental inválido se muestra sin verificación concluyente.
+
+Reversión: desactivar `MAD_TEAM_WRITER_HANDOFF_ENABLED` en todos los procesos impide nuevas
+cadenas y bloquea las existentes en el siguiente control de permisos. No interrumpe por sí
+solo comandos externos en curso. Antes de volver a una versión que ignore estos campos,
+finalizar o cancelar los equipos y aprobaciones. No hay integración de escritores paralelos,
+bloqueo global entre objetivos, PR automático ni almacenamiento compartido entre hosts.
+
+## Skills de equipos (2026-10-19, pendiente de validación funcional)
+
+`/v1/info.contracts.agentSkills: 1` anuncia `GET /v1/skills`, autenticado con el Bearer
+habitual. Devuelve `{schemaVersion: 1, skills: [...]}`. El catálogo actual es cerrado:
+`architecture-review`, `scoped-implementation` y `evidence-review`, guías originales incluidas
+en `mad_api/skills.py`. No carga directorios externos, Markdown, plugins, hooks ni scripts.
+
+Cada entrada contiene `id`, `version`, `title`, `instructions`, `templates`, `requiredTools`,
+`requiredPermissions`, `origin`, `sourcePath`, `sourceRevision`, `license` y `sha256`, junto
+con `available` y `availableTemplates` calculados para el departamento. `sourceRevision` es
+una etiqueta del catálogo (`mad-skills-v1`), no un commit Git. `license: "NOASSERTION"`
+significa que el catálogo no declara licencia; no se atribuye una licencia externa.
+La disponibilidad del catálogo no garantiza un repo autorizado ni presupuesto/modelo saludable.
+
+Se requieren `MAD_AGENT_FACTORY_ENABLED=true`, `MAD_TEAM_SKILLS_ENABLED=true` y una lista
+JSON explícita `MAD_TEAM_ALLOWED_SKILLS` de IDs permitidos. Los valores predeterminados
+son fábrica/skills apagadas y lista vacía. Configurarlos es una decisión del operador;
+seleccionar una skill nunca otorga herramientas, permisos ni aprobación de apply/push.
+
+Cada miembro de `team` puede incorporar `skills: [{id, version, sha256}]`, como máximo tres
+IDs distintos. Los valores exactos se obtienen del catálogo; el cliente no puede adjuntar
+instrucciones, herramientas o campos adicionales dentro de la referencia. Se rechazan
+referencias desconocidas, incompatibles, revocadas, duplicadas o con versión/hash distinto.
+Los requisitos deben pertenecer a las herramientas y permisos del agente registrado;
+`scoped-implementation` requiere además el repositorio autorizado del objetivo. Los errores
+de validación de un equipo manual devuelven 422 antes de crear el objetivo.
+
+En `teamMode: "auto"`, el planificador recibe solo referencias habilitadas y compatibles
+con el objetivo; puede elegirlas o no usarlas. El compilador aplica las mismas comprobaciones.
+MADI muestra el catálogo y permite este flujo con el equipo automático; aún no ofrece un
+editor para asignar manualmente skills a miembros individuales. La selección manual existe
+en la API mediante `team[].skills`.
+
+El SHA-256 cubre el JSON del manifiesto completo, con claves ordenadas, UTF-8 y sin espacios,
+excluyendo campos de disponibilidad y el propio hash. Es una huella de contenido, no una
+firma ni una certificación. Las referencias forman parte del hash del plan cuando existen
+y persisten en `Task.skills`, las instancias y `ExecutionEvidence.skills`. Tareas anteriores
+reciben `[]`; planes sin skills conservan su cálculo anterior. Al empezar la tarea se auditan
+ID, versión y hash, sin copiar el cuerpo de la guía a la auditoría.
+
+La guía se agrega al contexto de tarea como datos de referencia subordinados al Control
+Plane y al objetivo; no modifica prompts de sistema, herramientas, identidad, riesgo,
+modelo, budgets o revisión independiente. Los permisos y referencias se vuelven a validar
+en ejecución y en los controles de aprobación/rondas existentes. Una skill revocada o cuyo
+contenido cambió bloquea la tarea; no se sustituye silenciosamente al reanudar/reintentar.
+Una actualización debe conservar los manifiestos usados por tareas activas o finalizar
+esas tareas antes. Las observaciones de MADI son referencias fijadas, no prueba de que
+un modelo siguió cada recomendación.
+
+Reversión: deshabilitar skills o retirar IDs de la lista en todos los procesos bloquea su
+uso en los siguientes controles; no detiene llamadas externas ya iniciadas. No hay tablas
+nuevas: se utiliza el JSON existente. Antes de volver a una versión que ignore `skills`,
+finalizar/cancelar equipos activos. Importación, revisión de licencias, aprobaciones de
+contenidos externos y adaptación de ECC quedan pendientes; no se instalaron skills externas.
+
+## Salud y límites de instancia (2026-10-19, pendiente de validación funcional)
+
+- `GET /healthz` mantiene la señal de proceso vivo, sin consultas a dependencias.
+- `GET /readyz` devuelve solo `{status}`: HTTP 503 para `notReady`, 200 para `ready` o
+  `degraded`. No requiere token ni revela componentes o direcciones; sirve incluso cuando
+  la base de datos impide autenticar al empleado.
+- `GET /v1/readiness` requiere el Bearer del empleado y devuelve `schemaVersion: 1`,
+  `status`, `checkedAt`, `validUntil` y `checks: [{id, required, status, checkedAt, method, validUntil}]`.
+  `/v1/info.contracts.readiness: 1` permite descubrir el contrato desde MADI.
+
+Ambas consultas de readiness comparten comprobaciones y caché de hasta 30 segundos por proceso;
+la vigencia del informe se acorta si antes caduca una de sus observaciones.
+Cada grupo de consultas está acotado a seis segundos; el chequeo posterior del runner tiene
+su propio límite. La base de datos se consulta con `SELECT 1`, Qdrant con existencia de la
+colección y los modelos con su catálogo `/models`; no hay inferencia ni comandos de prueba.
+NATS refleja el estado de conexión del cliente, sin publicar mensajes. El runner HTTP usa
+`/healthz`. El runner local queda `unknown`; la ausencia de configuración se representa como
+`notConfigured`. Los campos nuevos de cada comprobación son aditivos: clientes anteriores
+pueden ignorar `method` y `validUntil`; MADI admite que falten en servidores anteriores.
+
+- `integrations`: ping de las sesiones MCP ya abiertas, con tres segundos por sesión,
+  hasta ocho simultáneas y seis segundos para el grupo. Todas deben responder para `ready`.
+  No inicia procesos, reconecta ni invoca herramientas. Un catálogo vacío es `notConfigured`.
+- `remote`: GET de las tarjetas A2A configuradas, con cuatro segundos por tarjeta, hasta
+  ocho simultáneas y seis segundos para el grupo. Valida la interfaz JSON-RPC 1.x y su URL,
+  con límite de 1 MiB por tarjeta. Reutiliza el transporte sellado y credenciales configuradas;
+  no sigue URLs de resultados, envía tareas ni modifica el catálogo de ejecución. `ready`
+  solo demuestra lectura de tarjetas compatibles, no funcionamiento de su endpoint RPC.
+- `media.image` y `media.video`: observaciones pasivas independientes del adaptador NVIDIA.
+  Solo se registran al finalizar invocaciones reales; la consulta de salud no genera contenido.
+  Una respuesta exitosa con base64 válido no vacío queda `ready`; errores de proveedor,
+  transporte, timeout o respuesta inválida quedan `unavailable`. Rechazo por contenido queda
+  `unknown`; cancelar no sustituye la observación previa. Errores al preparar la imagen de
+  entrada al video no se atribuyen al proveedor. Cada observación caduca a los cinco minutos
+  y vuelve a `unknown`. `media` conserva el resumen de ambas capacidades para compatibilidad.
+
+`method` diferencia `probe` (consulta), `observation` (resultado de ejecución) y `none`
+(sin método individual, incluido el resumen multimedia). `checkedAt` conserva la fecha
+real de observación y `validUntil` su vigencia; consultar el informe no renueva resultados
+multimedia. Estos registros solo contienen estado y tiempos, viven en memoria del proceso
+y se pierden al reiniciar. Una API y un worker en procesos distintos no comparten observaciones.
+No prueban calidad, formato completo del archivo, revisión del guard o permisos de generación.
+El informe es agregado del servicio, sin nombres, errores, contenido, credenciales ni direcciones
+de proveedores. Los permisos departamentales se siguen comprobando al ejecutar cada acción.
+
+Base de datos, conocimiento, planificador, guard y eventos son requeridos; embeddings también
+cuando la búsqueda semántica está activa. Fallos de dependencias requeridas producen `notReady`;
+fallos o salud desconocida en opcionales configurados producen `degraded`. La comprobación es
+del proceso y sus dependencias: no certifica migraciones SQL, escrituras, worker remoto disponible,
+autorización departamental, autenticación del runner ni ejecución de un objetivo completo.
+MADI muestra método y fecha por dependencia, con etiquetas en español/inglés, y marca tanto
+el informe como cada observación caducada; no bloquea funciones locales.
+
+Las instancias de plantillas añaden `instanceCreatedAt`, `expiresAt`, `tokenBudget` y `budgetUsd`.
+Sus valores se guardan en el JSON de tarea; evidencias e instancias exponen caducidad y límites.
+Los límites los fija el operador, sin campos de solicitud que permitan elevarlos:
+
+| Variable | Predeterminado | Alcance |
+|---|---|---|
+| `MAD_TEAM_TASK_TTL_S` | 86400 | Vida de la instancia, incluidas colas y aprobaciones |
+| `MAD_TEAM_TASK_TOKEN_BUDGET` | 80000 | Tokens acumulados registrados por instancia |
+| `MAD_TEAM_TASK_USD_BUDGET` | 0 | Costo acumulado; 0 desactiva únicamente este tope monetario |
+
+La creación del equipo fija el inicio de vida. Instancias antiguas sin fecha propia usan la
+fecha del objetivo al inicializar los límites. Reintentar o reiniciar no restablece uso ni
+caducidad. Reducir límites del operador restringe instancias existentes en sus puntos de
+control; aumentarlos no amplía una asignación ya fijada. Un reintento agotado se rechaza con 409.
+
+En el ejecutor principal `ToolLoopRunner`, cada ronda contabiliza consumo antes de ejecutar
+herramientas. Se comprueba presupuesto antes de nuevas rondas/herramientas y en las puertas
+de aprobación y aplicación. El revisor independiente comparte el presupuesto de la tarea
+de código. Los adaptadores alternativos conservan contabilidad al retornar, no por ronda.
+La delegación externa y multimedia registran el costo que reportan al finalizar su llamada.
+
+El tope se aplica sobre consumo reportado: una llamada ya iniciada puede rebasarlo; no es
+una reserva exacta de tokens o dinero. Una llamada cancelada sin recibo puede haber generado
+costo en el proveedor que MAD todavía desconoce. La caducidad cancela la tarea activa y
+cierra sus pendientes, pero no garantiza detener trabajo remoto que ignore cancelación.
+Tareas en cola o planes propuestos se rechazan al intentar ejecutarse si ya caducaron.
+Los errores `INSTANCE_EXPIRED`, `INSTANCE_TOKEN_BUDGET` e `INSTANCE_USD_BUDGET` se registran
+sin reintento automático. Las tareas anteriores sin plantilla conservan sus límites de objetivo.

@@ -74,7 +74,6 @@ class Answer(BrainBase):
                     task=synth,
                     max_tokens=16_000,
                     enable_thinking=True,
-                    on_text=lambda t: self._emit(g, event("answerDelta", goal_id=g.id, text=t)),
                 )
             except (LlmError, RouterUnavailable) as e:
                 synth.state, synth.ended_at, synth.error = "failed", now_ms(), str(e)
@@ -115,6 +114,8 @@ class Answer(BrainBase):
                 if not cited:
                     break
                 v = await self._verify(run, answer, cited)
+        # Publish only the guarded, corrected answer. A provisional label cannot undo disclosure.
+        self._emit(g, event("answerDelta", goal_id=g.id, text=answer))
         self._set_state(run, "done")
         await self._audit_async(run, "goal", None, f"done; evidence={len(g.evidence)} cited={len(cited)}")
         await self._auto_remember(run)
@@ -124,7 +125,15 @@ class Answer(BrainBase):
         """Verified answers without contradictions are remembered for their employee."""
         g = run.goal
         v = g.verification
-        if not (self.memory and self.s.memory_auto and g.answer and v and v.supported and not v.contradicted):
+        if not (
+            self.memory
+            and self.s.memory_auto
+            and g.answer
+            and v
+            and v.supported
+            and not v.contradicted
+            and not v.unsupported
+        ):
             return
         try:
             row = await self.memory.remember(g, "me")

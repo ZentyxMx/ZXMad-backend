@@ -728,6 +728,22 @@ class Store:
                 )
             )
 
+    def approvals_of_goal(self, goal_id: str, owner_id: str, limit: int = 501) -> list[PendingRow]:
+        """Closed and pending approval receipts, scoped by both owner and goal."""
+        with self.session() as s:
+            return list(
+                s.scalars(
+                    select(PendingRow)
+                    .where(
+                        PendingRow.goal_id == goal_id,
+                        PendingRow.owner_id == owner_id,
+                        PendingRow.kind == "approval",
+                    )
+                    .order_by(PendingRow.created_at.desc(), PendingRow.id)
+                    .limit(limit)
+                )
+            )
+
     def client_calls_of(self, goal_id: str, owner_id: str) -> list[PendingRow]:
         """Execution receipts, including closed calls, scoped to this employee and goal."""
         with self.session() as s:

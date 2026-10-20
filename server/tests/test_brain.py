@@ -86,9 +86,10 @@ async def test_flagged_code_output_and_answer_are_blocked(env):
 
     q2 = env.brain.bus.subscribe(ana.id)
     gid2 = await env.brain.submit(ana, "Pregunta FLAG_ANSWER", [], None, "es")
-    await wait_done(q2)
+    events2 = await wait_done(q2)
     g2 = env.brain.goal(ana, gid2)
     assert g2.state == "failed" and g2.answer is None and "answer" in g2.error
+    assert not any(e["type"] == "answerDelta" for e in events2)
 
 
 async def test_goals_are_private_to_their_owner(env):

@@ -107,6 +107,26 @@ async def test_only_finished_goals_are_remembered_and_contradictions_are_not(mem
         await env.brain.remember(ana, q, "me")
 
 
+async def test_partially_supported_answer_is_not_saved_automatically(mem_env):
+    env = mem_env
+    _, ana = await setup_people(env)
+    env.settings.verify_rounds = 0
+    env.pool.verdicts = [
+        json.dumps(
+            {
+                "claims": [
+                    {"claim": "x", "status": "supported", "sources": ["S1"]},
+                    {"claim": "y", "status": "unsupported", "sources": []},
+                ],
+                "summary": "Parcial",
+            }
+        )
+    ]
+    g = await finish(env, ana, QUESTION)
+    assert g.verification.supported == 1 and g.verification.unsupported == 1
+    assert env.store.memories_of_goal(g.id) == []
+
+
 async def test_preferences_and_follow_ups(mem_env):
     env = mem_env
     _, ana = await setup_people(env)

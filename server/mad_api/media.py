@@ -21,12 +21,14 @@ import asyncio
 import base64
 import io
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import Literal
 
 import httpx
 
 from .llm import redact
+from .models import now_ms
 
 VIDEO_INPUT_LIMIT = 190_000  # bytes, under NVIDIA's 200 KB inline limit
 SIZES = (768, 832, 896, 960, 1024, 1088, 1152, 1216, 1280, 1344)
@@ -43,6 +45,14 @@ class Generated:
     data: bytes
     mime_type: str
     seed: int
+
+
+@dataclass(frozen=True)
+class MediaObservation:
+    status: Literal["ready", "unavailable", "unknown"]
+    checked_at: int
+    valid_until: int
+    deadline: float
 
 
 def nearest_size(value: int) -> int:
@@ -95,6 +105,37 @@ class NvidiaMedia:
         self.image_model = image_model
         self.video_model = video_model
         self.poll_timeout_s = poll_timeout_s
+        self._observations: dict[str, MediaObservation] = {}
+
+    def health(self, capability: Literal["image", "video"]) -> MediaObservation | None:
+        """Passive receipt of an actual invocation; never invokes the provider for readiness."""
+        observation = self._observations.get(capability)
+        if observation is not None and time.monotonic() >= observation.deadline:
+            return MediaObservation("unknown", observation.checked_at, observation.valid_until, observation.deadline)
+        return observation
+
+    async def _observe(self, capability: str, operation: Awaitable[Generated]) -> Generated:
+        def record(status: Literal["ready", "unavailable", "unknown"]) -> None:
+            checked = now_ms()
+            self._observations[capability] = MediaObservation(
+                status, checked, checked + 300_000, time.monotonic() + 300
+            )
+
+        try:
+            result = await operation
+            if not result.data:
+                raise MediaError("error", "the media provider returned an empty artifact")
+        except MediaError as e:
+            # Cancellation is not an outage; content rejection does not prove generation works.
+            if e.kind != "cancelled":
+                record("unknown" if e.kind == "filtered" else "unavailable")
+            raise
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
+            record("unavailable")
+            raise MediaError("error", "the media provider returned an invalid artifact") from e
+        else:
+            record("ready")
+            return result
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json"}
@@ -133,6 +174,9 @@ class NvidiaMedia:
             "seed": seed,
             "steps": 50,
         }
+        return await self._observe("image", self._image(body, seed, cancelled))
+
+    async def _image(self, body: dict, seed: int, cancelled: Callable[[], bool]) -> Generated:
         data = await self._invoke(self.image_model, body, cancelled)
         art = (data.get("artifacts") or [{}])[0]
         reason = str(art.get("finishReason", "ERROR"))
@@ -140,14 +184,17 @@ class NvidiaMedia:
             raise MediaError("filtered", "the provider's content filter blocked this image")
         if reason != "SUCCESS" or not art.get("base64"):
             raise MediaError("error", "the provider could not generate the image")
-        return Generated(base64.b64decode(art["base64"]), "image/jpeg", int(art.get("seed", seed)))
+        return Generated(base64.b64decode(art["base64"], validate=True), "image/jpeg", int(art.get("seed", seed)))
 
     async def video(self, image: bytes, seed: int, cancelled: Callable[[], bool]) -> Generated:
         body = {"image": video_input(image), "cfg_scale": 1.8, "seed": seed, "motion_bucket_id": 127}
+        return await self._observe("video", self._video(body, seed, cancelled))
+
+    async def _video(self, body: dict, seed: int, cancelled: Callable[[], bool]) -> Generated:
         data = await self._invoke(self.video_model, body, cancelled)
         reason = str(data.get("finish_reason", "ERROR"))
         if reason == "CONTENT_FILTERED":
             raise MediaError("filtered", "the provider's content filter blocked this video")
         if reason != "SUCCESS" or not data.get("video"):
             raise MediaError("error", "the provider could not generate the video")
-        return Generated(base64.b64decode(data["video"]), "video/mp4", int(data.get("seed", seed)))
+        return Generated(base64.b64decode(data["video"], validate=True), "video/mp4", int(data.get("seed", seed)))

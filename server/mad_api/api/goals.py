@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import Response
 
 from .. import audit as chain
 from ..brain import GoalError
+from ..execution_evidence import EvidencePage, task_evidence
+from ..models import LogLine
 from ..store import Employee
 from .deps import Api, guarded
 from .schemas import (
@@ -40,6 +42,8 @@ def build_router(api: Api) -> APIRouter:
                 local_project=body.local_project,
                 chat_model=body.chat_model,
                 client_tools=[t.model_dump() for t in body.client_tools],
+                team=body.team,
+                team_mode=body.team_mode,
             )
         except GoalError as e:
             raise HTTPException(422, str(e)) from e
@@ -56,6 +60,64 @@ def build_router(api: Api) -> APIRouter:
         for k in ("ownerId", "departmentId", "tokenBudget"):
             data.pop(k, None)
         return data
+
+    @router.get("/v1/goals/{goal_id}/execution-evidence", response_model=EvidencePage)
+    async def execution_evidence(
+        goal_id: str,
+        offset: int = Query(0, ge=0),
+        limit: int = Query(50, ge=1, le=100),
+        emp: Employee = Depends(employee),
+    ) -> EvidencePage:
+        g = guarded(lambda: svc().brain.goal(emp, goal_id))
+        approvals = svc().store.approvals_of_goal(g.id, emp.id)
+        end = offset + limit
+        return EvidencePage(
+            goal_id=g.id,
+            total=len(g.tasks),
+            offset=offset,
+            next_offset=end if end < len(g.tasks) else None,
+            approvals_truncated=len(approvals) > 500,
+            items=[task_evidence(g, t, approvals[:500]) for t in g.tasks[offset:end]],
+        )
+
+    @router.get("/v1/goals/{goal_id}/tasks/{task_id}/logs", response_model=list[LogLine])
+    async def task_logs(goal_id: str, task_id: str, emp: Employee = Depends(employee)) -> list[LogLine]:
+        g = guarded(lambda: svc().brain.goal(emp, goal_id))
+        task = g.task(task_id)
+        if task is None:
+            raise HTTPException(404, "task not found")
+        return task.log
+
+    @router.get("/v1/goals/{goal_id}/agent-instances")
+    async def agent_instances(goal_id: str, emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        g = guarded(lambda: svc().brain.goal(emp, goal_id))
+        return [
+            {
+                "instanceId": f"{g.id}:{t.id}",
+                "goalId": g.id,
+                "taskId": t.id,
+                "templateId": t.template_id,
+                "templateVersion": t.template_version,
+                "skills": [s.dump() for s in t.skills],
+                "repositoryParentTaskId": t.repository_parent_task_id,
+                "repositoryBaseCommit": t.repository_base_commit,
+                "repositoryResultCommit": t.repository_result_commit,
+                "expiresAt": t.expires_at,
+                "tokenBudget": t.token_budget,
+                "budgetUsd": t.budget_usd,
+                "usage": t.usage.dump(),
+                "agent": t.agent,
+                "state": t.state,
+                "dependsOn": t.depends_on,
+                "attempts": t.attempts,
+                "error": t.error,
+                "tests": t.tests,
+                "diff": t.diff,
+                "costUsd": t.cost_usd,
+            }
+            for t in g.tasks
+            if t.template_id
+        ]
 
     @router.post("/v1/goals/{goal_id}/execute")
     async def execute(goal_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:

@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from ..agent_factory import TeamTask
 from ..models import Attachment, Camel, ChatModel, LocalProject
 
 MAX_DOC_CHARS = 1_000_000
@@ -21,6 +22,8 @@ class ClientToolIn(Camel):
 
 class SubmitIn(Camel):
     text: str
+    team: list[TeamTask] = Field(default_factory=list, max_length=30)
+    team_mode: Literal["manual", "auto"] = "manual"
     attachments: list[Attachment] = Field(default_factory=list, max_length=5)
     autonomy: str | None = None
     # Unset: the employee's preference, else Spanish.

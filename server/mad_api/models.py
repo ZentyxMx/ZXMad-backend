@@ -55,9 +55,27 @@ class LogLine(Camel):
     text: str
 
 
+class SkillRef(Camel):
+    model_config = ConfigDict(**Camel.model_config, extra="forbid", strict=True, frozen=True)
+
+    id: str = Field(pattern=r"^[a-z][a-z0-9-]{0,63}$")
+    version: int = Field(ge=1)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class Task(Camel):
     id: str
     agent: str
+    template_id: str | None = None
+    template_version: int | None = None
+    skills: list[SkillRef] = Field(default_factory=list, max_length=3)
+    repository_parent_task_id: str | None = None
+    repository_base_commit: str | None = None
+    repository_result_commit: str | None = None
+    instance_created_at: int | None = None
+    expires_at: int | None = None
+    token_budget: int | None = None
+    budget_usd: float | None = None
     title: str
     instructions: str = ""
     depends_on: list[str] = Field(default_factory=list)
@@ -84,6 +102,7 @@ class Task(Camel):
     # ({artifactId, branch, files, insertions, deletions, sha256, commit, pushed}).
     tests: list[dict[str, Any]] = Field(default_factory=list)
     diff: dict[str, Any] | None = None
+    execution_environment: Literal["mad-runner", "mad-process", "unknown"] = "unknown"
 
     def push_log(self, kind: LogKind, text: str) -> LogLine:
         line = LogLine(
@@ -182,6 +201,9 @@ class Goal(Camel):
     updated_at: int = Field(default_factory=now_ms)
     plan_summary: str = ""
     tasks: list[Task] = Field(default_factory=list)
+    # Approved team request, persisted with the existing goal JSON for restart recovery.
+    team: list[dict[str, Any]] = Field(default_factory=list)
+    team_mode: Literal["manual", "auto"] = "manual"
     answer: str | None = None
     verification: Verification | None = None
     evidence: list[Evidence] = Field(default_factory=list)

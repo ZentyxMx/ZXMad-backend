@@ -10,6 +10,7 @@ ARG MAD_EXTRAS=""
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project ${MAD_EXTRAS:+--extra $MAD_EXTRAS}
 COPY mad_api ./mad_api
+COPY skill-packs/ecc ./skill-packs/ecc
 RUN uv sync --frozen --no-dev ${MAD_EXTRAS:+--extra $MAD_EXTRAS}
 
 RUN useradd --create-home --uid 10001 mad && mkdir -p /data/artifacts /data/mcp /work && chown -R mad /data /work

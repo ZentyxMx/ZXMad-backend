@@ -164,6 +164,8 @@ class DiffSummary:
     text: str
     sha256: str
     truncated: bool
+    base_commit: str
+    tree: str
 
     @property
     def empty(self) -> bool:
@@ -234,22 +236,57 @@ class Git:
         await self._git(["fetch", "--prune", "origin"], mirror, repo, timeout=900)
         return mirror
 
-    async def worktree(self, name: str, repo: RepoConfig, goal_id: str, task_id: str) -> Path:
+    async def worktree(
+        self,
+        name: str,
+        repo: RepoConfig,
+        goal_id: str,
+        task_id: str,
+        *,
+        start_commit: str | None = None,
+        strict: bool = False,
+        expected_heads: set[str] | None = None,
+    ) -> Path:
         """The task's worktree on `mad/<goal>/<task>`, created from `origin/<branch>` (reused on
         retries, so earlier edits are kept)."""
         path = self.worktree_path(goal_id, task_id)
-        if (path / ".git").exists():
-            return path
-        mirror = await self.sync(name, repo)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        await self._git(
-            ["worktree", "add", "-B", self.branch(goal_id, task_id), str(path), f"origin/{repo.branch}"], mirror
-        )
+        if start_commit is not None and not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", start_commit):
+            raise GitError("invalid handoff commit")
+        if not (path / ".git").exists():
+            if strict and expected_heads:
+                raise GitError("the recorded worktree is missing; create a new plan instead of resetting its branch")
+            mirror = await self.sync(name, repo)
+            if start_commit is not None:
+                await self._git(["rev-parse", "--verify", f"{start_commit}^{{commit}}"], mirror)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            await self._git(
+                [
+                    "worktree",
+                    "add",
+                    "-b" if strict else "-B",
+                    self.branch(goal_id, task_id),
+                    str(path),
+                    start_commit or f"origin/{repo.branch}",
+                ],
+                mirror,
+            )
+        if strict:
+            common = (await self._git(["rev-parse", "--git-common-dir"], path)).stdout.strip()
+            if (path / common).resolve() != self.mirror(name).resolve():
+                raise GitError("the worktree belongs to a different repository")
+            branch = (await self._git(["symbolic-ref", "--short", "HEAD"], path)).stdout.strip()
+            if branch != self.branch(goal_id, task_id):
+                raise GitError("the worktree branch differs from the task branch")
+            allowed = expected_heads or ({start_commit} if start_commit else None)
+            if allowed is not None and await self.head(path) not in allowed:
+                raise GitError("the worktree HEAD differs from its recorded base or approved commit")
         return path
 
     async def diff(self, path: Path) -> DiffSummary:
         await self._git(["add", "-A"], path)
-        stat = await self._git(["diff", "--cached", "--numstat"], path)
+        parent = await self.head(path)
+        tree = (await self._git(["write-tree"], path)).stdout.strip()
+        stat = await self._git(["diff", "--numstat", parent, tree], path)
         files, ins, dels = [], 0, 0
         for line in stat.stdout.splitlines():
             parts = line.split("\t")
@@ -257,8 +294,11 @@ class Git:
                 files.append(parts[2])
                 ins += int(parts[0]) if parts[0].isdigit() else 0
                 dels += int(parts[1]) if parts[1].isdigit() else 0
-        full = (await self._git(["diff", "--cached", "--no-color", "--no-ext-diff"], path)).stdout
-        truncated = len(full) > MAX_DIFF_CHARS
+        output = await self._git(
+            ["diff", "--no-color", "--no-ext-diff", "--binary", "--full-index", parent, tree], path
+        )
+        full = output.stdout
+        truncated = output.truncated or len(full) > MAX_DIFF_CHARS
         return DiffSummary(
             files=files,
             insertions=ins,
@@ -266,6 +306,8 @@ class Git:
             text=full[:MAX_DIFF_CHARS],
             sha256=hashlib.sha256(full.encode()).hexdigest(),
             truncated=truncated,
+            base_commit=parent,
+            tree=tree,
         )
 
     async def init(self, path: Path, repo: RepoConfig, message: str, *, force: bool = False) -> str:
@@ -279,19 +321,73 @@ class Git:
         )
         return (await self._git(["rev-parse", "HEAD"], path, repo)).stdout.strip()
 
-    async def commit(self, path: Path, message: str) -> str:
+    async def head(self, path: Path) -> str:
+        return (await self._git(["rev-parse", "HEAD"], path)).stdout.strip()
+
+    async def commit(
+        self,
+        path: Path,
+        message: str,
+        *,
+        expected_diff: str | None = None,
+        expected_parent: str | None = None,
+        expected_tree: str | None = None,
+        expected_branch: str | None = None,
+    ) -> str:
         await self._git(["add", "-A"], path)
+        if expected_diff is not None:
+            current_branch = (await self._git(["symbolic-ref", "--short", "HEAD"], path)).stdout.strip()
+            if current_branch != expected_branch:
+                raise GitError("the branch changed after review; a new review and approval are required")
+            parent = await self.head(path)
+            if parent != expected_parent:
+                raise GitError("the base commit changed after review; a new review and approval are required")
+            tree = (await self._git(["write-tree"], path)).stdout.strip()
+            if tree != expected_tree:
+                raise GitError("the tree changed after review; a new review and approval are required")
+            output = await self._git(
+                ["diff", "--no-color", "--no-ext-diff", "--binary", "--full-index", parent, tree], path
+            )
+            if output.truncated or hashlib.sha256(output.stdout.encode()).hexdigest() != expected_diff:
+                raise GitError("the diff changed after review; a new review and approval are required")
+            # Commit the immutable tree we checked, not files/index that may change while Git runs.
+            commit = (
+                await self._git(
+                    [
+                        "-c",
+                        "user.name=MAD",
+                        "-c",
+                        "user.email=mad@localhost",
+                        "commit-tree",
+                        tree,
+                        "-p",
+                        parent,
+                        "-m",
+                        message,
+                    ],
+                    path,
+                )
+            ).stdout.strip()
+            await self._git(["update-ref", f"refs/heads/{expected_branch}", commit, parent], path)
+            return commit
         await self._git(
             ["-c", "user.name=MAD", "-c", "user.email=mad@localhost", "commit", "--no-verify", "-m", message], path
         )
         return (await self._git(["rev-parse", "HEAD"], path)).stdout.strip()
 
-    async def push(self, path: Path, repo: RepoConfig, goal_id: str, task_id: str) -> str:
+    async def push(
+        self, path: Path, repo: RepoConfig, goal_id: str, task_id: str, *, expected_commit: str | None = None
+    ) -> str:
         """Pushes the task branch (never the repository's main branch)."""
         target = self.branch(goal_id, task_id)
         if target == repo.branch:
             raise GitError("refusing to push to the repository's main branch")
-        await self._git(["push", "origin", f"HEAD:refs/heads/{target}"], path, repo, timeout=900)
+        if expected_commit is not None:
+            if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", expected_commit):
+                raise GitError("invalid approved push commit")
+            if await self.head(path) != expected_commit:
+                raise GitError("HEAD changed after push approval")
+        await self._git(["push", "origin", f"{expected_commit or 'HEAD'}:refs/heads/{target}"], path, repo, timeout=900)
         return target
 
     async def remove_goal(self, goal_id: str) -> None:
