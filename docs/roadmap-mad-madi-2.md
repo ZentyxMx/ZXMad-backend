@@ -55,7 +55,7 @@ implementación y validación; no convierte la especificación completa en funci
 | Programación | `brain/code_flow.py`, `code/`, pruebas Git | Revisión, continuidad secuencial e integración paralela limpia implementadas; falta validar el flujo completo y recuperación |
 | Contratos y eventos | `api/`, `tests/capture_fixture.py` | Negociación exacta frontend/Rust y captura ampliada implementadas; fixtures históricos sincronizados, nueva recaptura y compatibilidad amplia diferidas al final |
 | Salud | `/healthz`, `/readyz`, `/v1/readiness` | Readiness por proceso, sondas acotadas, fallback, diagnósticos y renovación UI implementados; validación diferida, observaciones entre procesos pendientes en P6-01 |
-| Evidencias | `execution_evidence.py`, tests, diffs, commits y aprobaciones | Instantáneas de tareas implementadas; faltan recibos específicos de PC/proveedores/despliegues |
+| Evidencias | `execution_evidence.py`, tests, diffs, commits, aprobaciones y recibos | Tareas, PC/integraciones y respuestas contabilizadas implementadas sin validar; despliegues dependen de P3 |
 | MADI | Tauri 2, Rust, Svelte 5, TypeScript; Windows prioritario | Catálogo, selección automática/manual, flujos de programación/proyecto y evidencias; validación funcional pendiente |
 | MADI local | `pc_tools.rs`, `project_tools.rs`, `local_projects.rs` | No se acredita operador GUI completo |
 | Cliente MAD | `src-tauri/src/mad.rs`, fixtures HTTP/SSE y pc_* | Contrato actualizado; producto requiere prueba manual |
@@ -101,7 +101,7 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P0-01 | Inventario y contrato de capacidades | IMPLEMENTED |
 | P0-02 | Contratos MADI y negociación | IMPLEMENTED_UNVALIDATED: negociación exacta/dependencias en frontend y Rust, aislamiento de fallos y conexiones, SSE testResult y captura completa preparada; matriz de compatibilidad y recaptura al final |
 | P0-03 | Readiness granular | IMPLEMENTED_UNVALIDATED: sondas acotadas por endpoint, diagnósticos/duración, código en nube, invalidación de caché, cierre y UI con renovación limitada; alcance por proceso, validación al final |
-| P0-04 | ExecutionEvidence transversal | PARTIAL: tareas, checks, diffs, aprobaciones y costo; validación pendiente |
+| P0-04 | ExecutionEvidence transversal | IMPLEMENTED_UNVALIDATED para ejecutores existentes: tareas, PC/integraciones, proveedores y paginación consistente; recibos de despliegue ligados a P3 |
 | P0-05 | Feature flags | PARTIAL: fábrica y continuidad secuencial |
 | P0-06 | Migraciones y compatibilidad | PARTIAL: JSON existente, sin tablas nuevas |
 | P0-07 | Streaming y verificación visible | PARTIAL: retención y UI de calidad implementadas; validación pendiente |
@@ -327,7 +327,7 @@ Checklist de implementación restante:
 - [ ] Resolución semántica de referencias, otros lenguajes e integración LSP.
 - [x] Escáner heurístico Python local, acotado y sin ejecución ni red (`repo_security_scan`).
 - [ ] Scanner dedicado aprobado, análisis de dependencias/multi-lenguaje y recibos de cobertura verificable.
-- [ ] Recibos de ejecución específicos de PC/proveedores/despliegues.
+- [ ] Validar recibos PC/integraciones y respuestas contabilizadas de proveedores (P0-04); agregar recibos de despliegue al implementar el motor P3.
 - [ ] Bloques restantes P3–P6 de la tabla de seguimiento.
 
 Último bloque, además de las validaciones ya registradas:

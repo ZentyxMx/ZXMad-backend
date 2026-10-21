@@ -468,12 +468,42 @@ ajeno o una tarea inexistente devuelve 404. La página incluye `goalId`, `total`
 
 El entorno es `mad-runner`, `mad-process` o `unknown`; se registra al invocar el ejecutor.
 Un runner HTTP no demuestra por sí mismo aislamiento Docker. Los errores del runner se
-guardan como comprobaciones fallidas antes de emitir el evento. No se inventan recibos
-para llamadas de PC, proveedores o despliegues sin un contrato de ejecución específico.
+guardan como comprobaciones fallidas antes de emitir el evento.
+
+Extensión aditiva P0-04 (2026-10-21, implementada sin validar):
+
+- `clientReceipts` contiene las últimas 128 llamadas persistidas del cliente, incluidas
+  PC, integraciones y MCP. Incluye ID, tarea opcional, herramienta/origen, estado, fechas,
+  hash de acción y hash de respuesta. Solo una llamada `answered` con fecha de decisión y
+  respuesta `ok: true` sin denegación puede indicar `ok`. Pendientes vencidos se muestran
+  como `expired`. Es una confirmación del cliente, no verificación independiente del destino.
+  Solo las llamadas PC exponen ruta/destino acotados; no se duplican cuerpos de comandos,
+  argumentos de integración/MCP ni salidas. `clientReceiptsTruncated` avisa si hay más llamadas.
+- `providerReceipts` contiene hasta 500 respuestas contabilizadas desde esta versión,
+  persistidas en el JSON del objetivo, incluidas llamadas sin tarea. Cada recibo tiene ID,
+  tarea/intento opcionales, proveedor y modelo de la contabilidad, fecha, tokens, costo y
+  operación (`response`, `image`, `video`). Imagen/video incluyen el ID del artefacto guardado.
+  Son recibos de respuesta contabilizada, no certificaciones de éxito del objetivo. No cubren
+  intentos que fallaron antes de contabilizar ni reconstruyen llamadas históricas.
+  `providerReceiptsTruncated` señala el recorte; los acumulados de uso/costo no se recortan.
+  `provider` y `model` en cada tarea identifican su última respuesta contabilizada.
+- `goalApprovals` expone aprobaciones sin tarea dentro del mismo límite de 500, sin atribuirlas
+  artificialmente a un agente. Aprobar una acción no certifica su ejecución.
+- `snapshotSha256` a nivel página es un cursor opaco calculado a partir del objetivo y sus
+  recibos actuales. Las páginas siguientes pueden enviar `snapshot=<hash>`; un cambio devuelve
+  HTTP 409 y exige empezar de nuevo. El cursor no es una firma ni una instantánea almacenada.
+  Un offset posterior al total devuelve 422. Las respuestas usan `Cache-Control: no-store`.
+- Despliegues: el motor P3 sigue pendiente. No se sintetizan recibos de despliegue a partir
+  de una aprobación, un push, una llamada genérica de integración ni una respuesta del modelo.
 
 MADI muestra equipo automático, catálogo y evidencias; usa los endpoints ya existentes de
-cancelación/reintento por tarea. La vista de evidencias muestra la primera página y avisa
-si hay más registros o aprobaciones truncadas. Sus textos de interfaz están en español e inglés.
+cancelación/reintento por tarea. La vista recorre páginas con el mismo cursor, total y workflow,
+rechaza duplicados y descarta la carga completa si cambia el objetivo o falla una página.
+La carga está acotada a 100 peticiones y menos de 10.000 tareas; al alcanzar el límite
+conserva el aviso de registros incompletos. Servidores anteriores sin cursor conservan su
+primera página con aviso. También muestra recibos del cliente/proveedor, aprobaciones del
+objetivo, último modelo/proveedor, intentos, errores y referencias a artefactos/logs. Los eventos
+de llamadas del cliente actualizan la vista. Sus textos están en español e inglés.
 La recaptura HTTP/SSE y las pruebas automatizadas/manuales de este incremento están pospuestas
 por indicación del usuario; el fixture conservado corresponde al incremento anterior.
 

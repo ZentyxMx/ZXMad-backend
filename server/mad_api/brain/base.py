@@ -221,7 +221,6 @@ class BrainBase:
         if entry is not None:
             self.bus.domain("mad.audit.recorded", entry)
         if task is not None and task.template_id:
-            self._save(run)
             self._check_instance(task)
 
     def _pin_instance(self, goal: Goal, task: Task) -> None:
