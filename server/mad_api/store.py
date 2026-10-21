@@ -37,6 +37,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from . import audit as chain
 from .models import Goal, now_ms
+from .release_engine import Release
 
 DAY_MS = 86_400_000
 LAST_USED_EVERY_MS = 60_000
@@ -149,6 +150,23 @@ class PendingRow(Base):
     status: Mapped[str] = mapped_column(String(16), index=True, default="pending")
     created_at: Mapped[int] = mapped_column(BigInteger)
     expires_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class ReleaseRow(Base):
+    """A release record in the database."""
+
+    __tablename__ = "releases"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    goal_id: Mapped[str] = mapped_column(ForeignKey("goals.id"), index=True)
+    owner_id: Mapped[str] = mapped_column(String(64), index=True)
+    version: Mapped[str] = mapped_column(String(100))
+    commit_hash: Mapped[str] = mapped_column(String(64))
+    environment: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    steps: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_at: Mapped[int] = mapped_column(BigInteger, index=True)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+    metadata: Mapped[dict[str, Any]] = mapped_column(JSON)
     decided_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     decided_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     answer: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -568,6 +586,87 @@ class Store:
             row = s.get(GoalRow, goal_id)
             if row is not None:
                 s.delete(row)
+
+    # ---- releases ----------------------------------------------------------------------------
+
+    def create_release(self, release: Release) -> None:
+        """Create a new release."""
+        with self.session.begin() as s:
+            s.add(
+                ReleaseRow(
+                    id=release.id,
+                    goal_id=release.goal_id,
+                    owner_id=release.owner_id,
+                    version=release.version,
+                    commit_hash=release.commit_hash,
+                    environment=release.environment,
+                    status=release.status,
+                    steps=release.steps,
+                    created_at=release.created_at,
+                    updated_at=release.updated_at,
+                    metadata=release.metadata,
+                )
+            )
+
+    def update_release(self, release: Release) -> None:
+        """Update an existing release."""
+        with self.session.begin() as s:
+            row = s.get(ReleaseRow, release.id)
+            if row is not None:
+                row.version = release.version
+                row.commit_hash = release.commit_hash
+                row.environment = release.environment
+                row.status = release.status
+                row.steps = release.steps
+                row.updated_at = release.updated_at
+                row.metadata = release.metadata
+            else:
+                raise ValueError(f"Release {release.id} not found")
+
+    def load_release(self, release_id: str) -> Release | None:
+        """Load a release by ID."""
+        with self.session() as s:
+            row = s.get(ReleaseRow, release_id)
+            if row is not None:
+                # Convert from ReleaseRow to Release model
+                return Release(
+                    id=row.id,
+                    goal_id=row.goal_id,
+                    owner_id=row.owner_id,
+                    version=row.version,
+                    commit_hash=row.commit_hash,
+                    environment=row.environment,
+                    status=row.status,
+                    steps=row.steps,
+                    created_at=row.created_at,
+                    updated_at=row.updated_at,
+                    metadata=row.metadata,
+                )
+            return None
+
+    def list_releases(self, goal_id: str = None) -> List[Release]:
+        """List all releases, optionally filtered by goal ID."""
+        with self.session() as s:
+            query = select(ReleaseRow)
+            if goal_id:
+                query = query.where(ReleaseRow.goal_id == goal_id)
+            rows = s.scalars(query.order_by(ReleaseRow.created_at.desc())).all()
+            return [
+                Release(
+                    id=row.id,
+                    goal_id=row.goal_id,
+                    owner_id=row.owner_id,
+                    version=row.version,
+                    commit_hash=row.commit_hash,
+                    environment=row.environment,
+                    status=row.status,
+                    steps=row.steps,
+                    created_at=row.created_at,
+                    updated_at=row.updated_at,
+                    metadata=row.metadata,
+                )
+                for row in rows
+            ]
 
     # ---- audit ----------------------------------------------------------------------------
 
