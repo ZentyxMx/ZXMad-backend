@@ -7,9 +7,11 @@ worktree: nothing reaches the repository until the employee approves the diff.
 from __future__ import annotations
 
 import ast
+import json
 import keyword
 import os
 import re
+import tomllib
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -26,13 +28,156 @@ MAX_SYMBOL_OUTPUT = 24_000
 MAX_SECURITY_FILES = 100
 MAX_SECURITY_FINDINGS = 200
 MAX_SECURITY_OUTPUT = 24_000
+MAX_DEPENDENCY_FILES = 100
+MAX_DEPENDENCY_DIRECTORIES = 5_000
+MAX_DEPENDENCIES = 500
+MAX_DEPENDENCY_OUTPUT = 24_000
 SYMBOL_EXTENSIONS = {".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}
 SECURITY_EXTENSIONS = SYMBOL_EXTENSIONS
+DEPENDENCY_FILES = {
+    "Cargo.lock",
+    "Cargo.toml",
+    "Pipfile.lock",
+    "package-lock.json",
+    "package.json",
+    "poetry.lock",
+    "pyproject.toml",
+    "uv.lock",
+}
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".pytest_cache", ".ruff_cache", "target", "dist"}
 
 
 class WorktreeError(Exception):
     pass
+
+
+def _dependency_entries(name: str, content: str) -> list[str]:
+    def safe_specification(value: object) -> str:
+        if isinstance(value, dict):
+            version = value.get("version")
+            if isinstance(version, str):
+                return version
+            if any(key in value for key in ("git", "hg", "svn", "path", "file", "url")):
+                return "<non-registry source>"
+            return "<version unavailable>"
+        rendered = str(value)
+        direct_reference = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9,._-]+\])?)\s*@\s*", rendered)
+        if direct_reference and re.search(r"(?:https?|git|ssh|file)://|^git\+", rendered, re.IGNORECASE):
+            return f"{direct_reference.group(1)} @ <non-registry source>"
+        if re.search(r"(?:https?|git|ssh|file)://|^git\+", rendered, re.IGNORECASE):
+            return "<non-registry source>"
+        return rendered
+
+    if name in ("pyproject.toml", "Cargo.toml", "poetry.lock", "uv.lock", "Cargo.lock"):
+        data = tomllib.loads(content)
+        if name == "pyproject.toml":
+            project = data.get("project", {})
+            dependencies = [("runtime", item) for item in project.get("dependencies", [])]
+            for group, items in project.get("optional-dependencies", {}).items():
+                dependencies.extend((f"optional:{group}", item) for item in items)
+            poetry = data.get("tool", {}).get("poetry", {})
+            dependencies.extend(
+                (f"poetry {key}", value)
+                for key, value in poetry.get("dependencies", {}).items()
+                if key.lower() != "python"
+            )
+            for group, config in poetry.get("group", {}).items():
+                dependencies.extend(
+                    (f"poetry-group:{group} {key}", value) for key, value in config.get("dependencies", {}).items()
+                )
+            return [f"{scope} {safe_specification(dependency)}" for scope, dependency in dependencies]
+        if name == "Cargo.toml":
+            dependencies = [
+                (scope, dependency, specification)
+                for scope in ("dependencies", "dev-dependencies", "build-dependencies")
+                for dependency, specification in data.get(scope, {}).items()
+            ]
+            for target, scopes in data.get("target", {}).items():
+                dependencies.extend(
+                    (f"target:{target}:{scope}", dependency, specification)
+                    for scope in ("dependencies", "dev-dependencies", "build-dependencies")
+                    for dependency, specification in scopes.get(scope, {}).items()
+                )
+            return [
+                f"{scope} {dependency} {safe_specification(specification)}"
+                for scope, dependency, specification in dependencies
+            ]
+        if name == "Cargo.lock":
+            return [
+                f"{package.get('name', '<unknown>')}=={package.get('version', '<unknown>')}"
+                for package in data.get("package", [])
+            ]
+        packages = data.get("package", [])
+        return [
+            f"{package.get('name', '<unknown>')}=={package.get('version', '<unknown>')}"
+            for package in packages
+            if isinstance(package, dict)
+        ]
+
+    if name == "package.json":
+        data = json.loads(content)
+        sections = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
+        return [
+            f"{scope} {dependency}@{safe_specification(specification)}"
+            for scope in sections
+            for dependency, specification in data.get(scope, {}).items()
+        ]
+
+    if name == "Pipfile.lock":
+        data = json.loads(content)
+        entries = []
+        for scope in ("default", "develop"):
+            packages = data.get(scope, {})
+            if not isinstance(packages, dict):
+                continue
+            entries.extend(
+                f"{scope} {dependency} {safe_specification(specification)}"
+                for dependency, specification in packages.items()
+            )
+        return entries
+
+    if name == "package-lock.json":
+        data = json.loads(content)
+        packages = data.get("packages")
+        if isinstance(packages, dict):
+            entries = []
+            for location, package in packages.items():
+                if not location or not isinstance(package, dict):
+                    continue
+                match = re.search(r"(?:^|/)node_modules/(.+)$", location)
+                if match:
+                    entries.append(f"{match.group(1)}=={package.get('version', '<unknown>')}")
+            return entries
+
+        entries = []
+
+        def visit(dependencies: dict, prefix: str = "") -> None:
+            for dependency, package in dependencies.items():
+                if not isinstance(package, dict):
+                    continue
+                entries.append(f"{prefix}{dependency}=={package.get('version', '<unknown>')}")
+                visit(package.get("dependencies", {}), f"{prefix}{dependency} > ")
+
+        visit(data.get("dependencies", {}))
+        return entries
+
+    entries = []
+    for line_number, line in enumerate(content.splitlines(), 1):
+        requirement = line.split("#", 1)[0].strip()
+        if not requirement:
+            continue
+        if requirement.startswith(("-r ", "--requirement ", "-c ", "--constraint ")):
+            entries.append(f"line {line_number} requirements include/constraint not expanded")
+            continue
+        if requirement.startswith(("-", "git+", "http:", "https:")):
+            entries.append(f"line {line_number} non-registry requirement omitted")
+            continue
+        match = re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9,._-]+\])?)\s*(.*)", requirement)
+        if match:
+            entries.append(f"line {line_number} {match.group(1)} {safe_specification(match.group(2))}".rstrip())
+        else:
+            entries.append(f"line {line_number} unparsed: {requirement[:160]}")
+    return entries
 
 
 class Worktree:
@@ -320,6 +465,82 @@ class Worktree:
         )
         return "\n".join(lines)
 
+    def dependency_inventory(self, relative: str = ".") -> str:
+        base = self.resolve(relative)
+        if not base.exists():
+            raise WorktreeError(f"no such path: {relative}")
+        if not base.is_file() and not base.is_dir():
+            raise WorktreeError(f"not a file or folder: {relative}")
+        if base.is_file() and not (
+            base.name in DEPENDENCY_FILES or re.fullmatch(r"requirements[^/\\]*\.txt", base.name)
+        ):
+            raise WorktreeError("dependency inventory supports Python, npm, and Cargo manifests and lockfiles")
+
+        candidates = []
+        truncated = False
+        if base.is_file():
+            candidates = [base]
+        else:
+            for directory_count, (dirpath, dirnames, filenames) in enumerate(os.walk(base), 1):
+                if directory_count > MAX_DEPENDENCY_DIRECTORIES:
+                    truncated = True
+                    break
+                dirnames[:] = sorted(directory for directory in dirnames if directory not in SKIP_DIRS)
+                candidates.extend(
+                    Path(dirpath) / filename
+                    for filename in sorted(filenames)
+                    if filename in DEPENDENCY_FILES or re.fullmatch(r"requirements[^/\\]*\.txt", filename)
+                )
+                if len(candidates) > MAX_DEPENDENCY_FILES:
+                    truncated = True
+                    break
+
+        entries: list[str] = []
+        errors: list[str] = []
+        analyzed = 0
+        for path in candidates[:MAX_DEPENDENCY_FILES]:
+            relpath = self.rel(path)
+            try:
+                resolved = path.resolve()
+                if not resolved.is_relative_to(self.root):
+                    raise ValueError("resolved outside worktree")
+                if resolved.stat().st_size > self.max_file_bytes:
+                    raise ValueError("file exceeds configured size limit")
+                content = resolved.read_text(encoding="utf-8")
+                parsed = _dependency_entries(path.name, content)
+            except (OSError, UnicodeDecodeError, ValueError, TypeError, AttributeError, RecursionError) as error:
+                errors.append(f"ANALYSIS_ERROR {relpath}: {type(error).__name__}: {error}")
+                continue
+            analyzed += 1
+            entries.extend(f"{relpath}: {entry}" for entry in parsed)
+            if len(entries) >= MAX_DEPENDENCIES:
+                entries = entries[:MAX_DEPENDENCIES]
+                truncated = True
+                break
+
+        entries.sort()
+        lines = [
+            f"Local dependency inventory: {analyzed} manifests/lockfiles analyzed, "
+            f"{len(entries)} entries, {len(errors)} analysis errors."
+        ]
+        lines.extend(entries)
+        lines.extend(errors)
+        if truncated:
+            lines.append("… results are limited; inventory a narrower folder for complete output")
+        lines.append(
+            "Inventory only: versions and declarations are not checked against vulnerability advisories; "
+            "no network access or package installation is performed."
+        )
+        output: list[str] = []
+        size = 0
+        for line in lines:
+            if size + len(line) + 1 > MAX_DEPENDENCY_OUTPUT - 120:
+                output.append("… output is limited; inventory a narrower folder")
+                break
+            output.append(line)
+            size += len(line) + 1
+        return "\n".join(output)
+
     def edit(self, relative: str, old: str, new: str) -> str:
         """Replaces exactly one occurrence of `old`; fails if it is missing or ambiguous."""
         path = self.resolve(relative)
@@ -380,6 +601,10 @@ class _SymbolsArgs(_PathArgs):
 
 
 class _SecurityScanArgs(_PathArgs):
+    pass
+
+
+class _DependencyInventoryArgs(_PathArgs):
     pass
 
 
@@ -458,6 +683,18 @@ class RepoSecurityScanTool(_WorktreeTool):
         return _safe(lambda: self.worktree.security_scan(path))
 
 
+class RepoDependencyInventoryTool(_WorktreeTool):
+    name = "repo_dependency_inventory"
+    args_schema = _DependencyInventoryArgs
+    default_description = (
+        "Read-only inventory of Python, npm, and Cargo dependency manifests/lockfiles. "
+        "Does not check vulnerability advisories, access the network, or install packages."
+    )
+
+    def _call(self, path: str = ".") -> str:
+        return _safe(lambda: self.worktree.dependency_inventory(path))
+
+
 class RepoEditTool(_WorktreeTool):
     name = "repo_edit"
     args_schema = _EditArgs
@@ -497,6 +734,7 @@ def worktree_tools(worktree: Worktree, run_fn: Callable[[str], Awaitable[str]], 
         RepoSearchTool(worktree),
         RepoSymbolsTool(worktree),
         RepoSecurityScanTool(worktree),
+        RepoDependencyInventoryTool(worktree),
         RepoEditTool(worktree),
         RepoWriteTool(worktree),
         run,

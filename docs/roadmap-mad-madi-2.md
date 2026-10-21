@@ -116,7 +116,7 @@ siendo necesaria según `CLAUDE.md`.
 | P2-04 | Integración Git y PR | PARTIAL: commits en worktrees y push opcional por SHA con aprobación explícita; por decisión del usuario, MAD no crea PR automáticamente, que queda a cargo del operador |
 | P2-05 | QA unitarias/integración/e2e | PARTIAL: runner y parsers pytest/Cargo/Jest-Vitest/Go/JUnit; conteo de omitidas corregido; QA real y cobertura funcional pendientes |
 | P2-06 | Auto-fix | PARTIAL: ciclo de corrección acotado por configuración, regresión tras cambios y conservación del diff si se agotan intentos; validación funcional amplia pendiente |
-| P2-07 | Scanners de seguridad | PARTIAL: `repo_security_scan` añade heurísticas AST Python PYSEC001–007 (incluidos `os.system`/`os.popen` con alias) y patrones textuales JS/TS JSSEC001–003 (eval, Function y sinks HTML); scanners dedicados, dependencias y análisis semántico siguen pendientes |
+| P2-07 | Scanners de seguridad | PARTIAL: heurísticas AST Python PYSEC001–007, JS/TS JSSEC001–003 e inventario local de manifests/lockfiles Python/npm/Cargo; scanner dedicado, advisories de vulnerabilidades con fuente aprobada y análisis semántico siguen pendientes |
 | P2-08 | Entregables completos | PARTIAL: manifiesto coteja paths únicos, blob IDs/tamaños Git y snapshot; evaluación QA cubre cada criterio con referencias al árbol y comprobaciones registradas, visible en MADI; es juicio del agente, no verificación objetiva, y falta validar calidad/cobertura funcional |
 | P3-01 | Modelo de entornos | PARTIAL: configuración declarativa por repositorio para development/staging/production, cadena de promoción y aprobación obligatoria en production; sin motor ni despliegues |
 | P3-02 | Motor de releases | PENDING |
@@ -928,6 +928,32 @@ resolución semántica y/o LSP.
   `insertAdjacentHTML`. Son avisos heurísticos: no comprueban fuentes de datos ni sanitización,
   y pueden coincidir dentro de comentarios o cadenas.
 - La regresión cubre sinks, lecturas de propiedades, `textContent` y coincidencias en comentarios.
+
+## Incremento 32 — 2026-10-20: inventario local de dependencias
+
+- `repo_dependency_inventory` enumera declaraciones y versiones resueltas disponibles en
+  `pyproject.toml`, `requirements*.txt`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `package.json`,
+  `package-lock.json`, `Cargo.toml` y `Cargo.lock`. Excluye dependencias/cachés y limita
+  directorios, archivos, entradas, bytes por archivo y salida; informa errores y truncamiento.
+- No consulta fuentes de advisories, no instala paquetes ni accede a la red, por lo que no
+  afirma si una dependencia es vulnerable. URLs de fuentes no-registry se redactan/omiten;
+  includes/constraints de requirements no se expanden; Yarn, pnpm y otros formatos no están soportados.
+- Prueba con manifests/locks de los tres ecosistemas, lock npm v1/v3, requisitos no-registry,
+  lock Pipenv, exclusión de `node_modules`, manifiesto inválido y ausencia de exposición de credenciales.
+
+## Incremento 33 — 2026-10-20: totales pytest con xfail/xpass
+
+- El parser de pytest reconoce resúmenes que contienen solo `xfailed` y suma `xfailed`/`xpassed`
+  al total para que la evidencia QA no subcuente casos esperados.
+- Estos estados no se etiquetan como fallos automáticamente; el código de salida sigue
+  determinando pass/fail. Se añadieron pruebas para resúmenes mixtos y solo `xfailed`.
+
+## Incremento 34 — 2026-10-20: omitidas JUnit sin contador de suite
+
+- Si una suite JUnit no publica el atributo `skipped`, el parser cuenta los nodos `<skipped>`
+  de los casos en lugar de registrar cero omitidas.
+- La regresión cubre JUnit con contadores parciales; pass/fail sigue gobernado por fallos,
+  errores y el código de salida.
 
 ## Decisión de alcance — P2-04
 

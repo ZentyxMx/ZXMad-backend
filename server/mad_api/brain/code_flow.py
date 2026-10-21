@@ -494,7 +494,9 @@ class CodeFlow(BrainBase):
                 "Use repo_list, repo_symbols (Python AST plus bounded JavaScript/TypeScript syntax patterns), "
                 "repo_read and repo_search "
                 "to understand the code. For security-relevant changes, repo_security_scan provides "
-                "bounded Python AST and JavaScript/TypeScript text heuristics only, not a security certification. "
+                "bounded Python AST and JavaScript/TypeScript text heuristics only, not a security certification; "
+                "repo_dependency_inventory lists supported Python, npm and Cargo manifests/lockfiles locally, "
+                "without vulnerability advisories or network access. "
                 "Then "
                 "repo_edit (exact edits) or repo_write (new files). "
                 + (f"Run `{repo.test_command}` with repo_run to check your work. " if repo.test_command else "")

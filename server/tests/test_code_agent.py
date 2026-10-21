@@ -109,6 +109,10 @@ def test_parsers_and_exit_code_wins():
     )
     assert (py.framework, py.passed, py.failed, py.total, py.skipped) == ("pytest", False, 1, 6, 3)
     assert py.failures == ["test_calc.py::test_add"]
+    expected_failures = testparse.parse(result("==== 1 passed, 2 xfailed, 1 xpassed in 0.12s ===="))
+    assert (expected_failures.passed, expected_failures.total) == (True, 4)
+    only_expected_failures = testparse.parse(result("==== 2 xfailed in 0.12s ===="))
+    assert (only_expected_failures.passed, only_expected_failures.total) == (True, 2)
     cargo = testparse.parse(
         result("test a::b ... FAILED\ntest result: FAILED. 4 passed; 1 failed; 2 ignored; 0 measured", 101)
     )
@@ -143,6 +147,12 @@ def test_parsers_and_exit_code_wins():
         '<testcase classname="c" name="bad"><failure/></testcase></testsuite>',
     )
     assert (junit.framework, junit.failed, junit.failures) == ("junit", 1, ["c::bad"])
+    junit_skipped = testparse.parse(
+        result("", 0),
+        '<testsuite tests="2" failures="0"><testcase name="ok"/>'
+        '<testcase name="skip"><skipped message="not available"/></testcase></testsuite>',
+    )
+    assert (junit_skipped.passed, junit_skipped.total, junit_skipped.skipped) == (True, 2, 1)
     malformed_junit = testparse.parse(
         result("1 failed, 1 passed", 1),
         '<testsuite tests="invalid" failures="0"><testcase name="x"/></testsuite>',

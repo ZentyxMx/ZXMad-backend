@@ -285,8 +285,11 @@ pruebas siguen fallando tras los intentos permitidos, la tarea falla con un erro
 `FAILED_AUTOFIX_LIMIT` y el diff queda como artefacto para revisión.
 El resumen `testResult.total` conserva el total publicado por Jest/Vitest, incluidos los omitidos;
 pytest y Cargo incluyen en el total sus pruebas omitidas/ignoradas. Si el runner no publica total,
-se calcula con las categorías disponibles, incluyendo los casos omitidos. Si el XML JUnit no se
-puede interpretar, MAD recurre al resumen de consola o al código de salida.
+pytest también cuenta `xfailed`/`xpassed`; no se consideran fallos por sí solos porque manda el
+código de salida del runner. Si el runner no publica total, se calcula con las categorías
+disponibles, incluyendo los casos omitidos. Si el XML JUnit no se puede interpretar, MAD recurre
+al resumen de consola o al código de salida. Cuando JUnit omite el atributo de omitidas en la
+suite, se cuentan los nodos `<skipped>` de los casos.
 
 En `mode: "chat"`, el asistente también puede llamar a `code_task` para programar, explicar o
 corregir código con el agente `code`. Usa el `repo` elegido al crear el objetivo; el modelo no
@@ -470,8 +473,19 @@ resultados limitados; no ejecuta el repositorio, no instala dependencias ni cont
 
 No encontrar patrones no certifica seguridad. Estas reglas no detectan todas las fuentes de
 entrada, flujos de datos, dependencias vulnerables, secretos ni problemas en otros lenguajes. La herramienta
-no sustituye un scanner dedicado aprobado ni checks del proyecto; soporte semántico adicional,
-dependencias y artefactos verificables siguen pendientes.
+no sustituye un scanner dedicado aprobado ni checks del proyecto; análisis semántico y consultas
+de vulnerabilidades con una fuente de avisos aprobada siguen pendientes.
+
+`repo_dependency_inventory` complementa el scanner con un inventario local, de solo lectura y
+acotado para manifests/lockfiles Python (`pyproject.toml`, `requirements*.txt`, `poetry.lock`,
+`uv.lock`, `Pipfile.lock`), npm (`package.json`, `package-lock.json`) y Cargo (`Cargo.toml`,
+`Cargo.lock`).
+Muestra declaraciones y versiones resueltas disponibles; no consulta avisos de seguridad, no
+instala paquetes ni accede a la red. Omite directorios de dependencias/caché, limita archivos,
+entradas, bytes y tamaño de salida, y reporta errores de análisis y truncamiento. Las fuentes
+directas no-registry en requisitos se indican sin imprimir URLs que pudieran incluir credenciales.
+Los includes/constraints `-r`/`-c` se reportan pero no se expanden. Yarn, pnpm y otros formatos
+no están cubiertos.
 
 ## Continuidad e integración entre escritores (2026-10-20, pendiente de validación funcional)
 

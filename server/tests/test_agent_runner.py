@@ -302,6 +302,82 @@ async def test_script_security_scan_reports_dynamic_code_patterns(tmp_path):
     assert "Heuristics only" in scan
 
 
+async def test_dependency_inventory_reads_supported_manifests_without_network(tmp_path):
+    from mad_api.code.tools import Worktree, worktree_tools
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\ndependencies = ["httpx>=0.28", "pydantic==2.11"]\n'
+        '[project.optional-dependencies]\ntest = ["pytest>=8"]\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "requirements-dev.txt").write_text(
+        "ruff==0.13\n# comment\n-r base.txt\nprivate @ https://user:secret@example.invalid/pkg\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "Pipfile.lock").write_text(
+        '{"_meta":{},"default":{"requests":{"version":"==2.32.0"},'
+        '"internal":{"git":"https://user:secret@example.invalid/team/internal.git","ref":"main"}},'
+        '"develop":{"pytest":{"version":"==8.0.0"}}}',
+        encoding="utf-8",
+    )
+    (tmp_path / "package.json").write_text(
+        '{"dependencies":{"svelte":"^5.0.0"},"devDependencies":{"vitest":"^5.0.0"}}',
+        encoding="utf-8",
+    )
+    (tmp_path / "package-lock.json").write_text(
+        '{"lockfileVersion":3,"packages":{"":{"name":"sample"},'
+        '"node_modules/svelte":{"version":"5.1.0"},'
+        '"node_modules/@scope/tool":{"version":"1.2.3"}}}',
+        encoding="utf-8",
+    )
+    (tmp_path / "legacy").mkdir()
+    (tmp_path / "legacy" / "package-lock.json").write_text(
+        '{"dependencies":{"parent":{"version":"1.0.0","dependencies":{"child":{"version":"2.0.0"}}}}}',
+        encoding="utf-8",
+    )
+    (tmp_path / "Cargo.toml").write_text(
+        '[dependencies]\nserde = "1"\n[target."cfg(windows)".dependencies]\nwindows-sys = "0.61"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "Cargo.lock").write_text(
+        'version = 4\n[[package]]\nname = "serde"\nversion = "1.0.0"\n'
+        '[[package]]\nname = "serde_core"\nversion = "1.0.0"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "bad").mkdir()
+    (tmp_path / "bad" / "package.json").write_text("{invalid", encoding="utf-8")
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "package.json").write_text('{"dependencies":{"ignored":"1"}}', encoding="utf-8")
+
+    async def named(command: str) -> str:
+        return command
+
+    tools = {tool.name: tool for tool in worktree_tools(Worktree(tmp_path, 10_000), named, [])}
+    assert "repo_dependency_inventory" in tools
+    inventory = await tools["repo_dependency_inventory"].run(path=".")
+    for expected in (
+        "pyproject.toml: runtime httpx>=0.28",
+        "pyproject.toml: optional:test pytest>=8",
+        "requirements-dev.txt: line 1 ruff ==0.13",
+        "requirements-dev.txt: line 3 requirements include/constraint not expanded",
+        "requirements-dev.txt: line 4 private <non-registry source>",
+        "Pipfile.lock: default requests ==2.32.0",
+        "Pipfile.lock: default internal <non-registry source>",
+        "Pipfile.lock: develop pytest ==8.0.0",
+        "package.json: dependencies svelte@^5.0.0",
+        "package-lock.json: @scope/tool==1.2.3",
+        "legacy/package-lock.json: parent > child==2.0.0",
+        "Cargo.toml: dependencies serde 1",
+        "Cargo.lock: serde_core==1.0.0",
+        "ANALYSIS_ERROR bad/package.json",
+        "not checked against vulnerability advisories",
+        "no network access",
+    ):
+        assert expected in inventory
+    assert "ignored" not in inventory
+    assert "user:secret" not in inventory
+
+
 def test_security_scan_reports_file_and_result_limits(tmp_path, monkeypatch):
     import mad_api.code.tools as code_tools
 
@@ -313,3 +389,19 @@ def test_security_scan_reports_file_and_result_limits(tmp_path, monkeypatch):
     assert "1 files analyzed" in output
     assert "results are limited" in output
     assert "two.py" not in output
+
+
+def test_dependency_inventory_reports_truncated_entry_limit(tmp_path, monkeypatch):
+    import mad_api.code.tools as code_tools
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\ndependencies = ["first>=1", "second>=2"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(code_tools, "MAX_DEPENDENCIES", 1)
+
+    output = code_tools.Worktree(tmp_path, 1_000).dependency_inventory()
+    assert "1 entries" in output
+    assert "first>=1" in output
+    assert "second>=2" not in output
+    assert "results are limited" in output

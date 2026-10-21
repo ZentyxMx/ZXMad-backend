@@ -56,9 +56,10 @@ def _count(pattern: str, text: str) -> int | None:
 def parse_pytest(text: str) -> TestReport | None:
     summary = None
     for line in reversed(text.splitlines()):
-        if re.search(r"=+ .*\b(passed|failed|error|errors|no tests ran)\b.* in [\d.]+s", line) or re.match(
-            r"^\d+ (passed|failed)", line.strip()
-        ):
+        if re.search(
+            r"=+ .*\b(passed|failed|xfailed|xpassed|error|errors|skipped|no tests ran)\b.* in [\d.]+s",
+            line,
+        ) or re.match(r"^\d+ (passed|failed|xfailed|xpassed|skipped)", line.strip()):
             summary = line.strip("= ").strip()
             break
     if summary is None:
@@ -67,11 +68,13 @@ def parse_pytest(text: str) -> TestReport | None:
     errors = _count(r"(\d+) errors?", summary) or 0
     passed_n = _count(r"(\d+) passed", summary) or 0
     skipped = _count(r"(\d+) skipped", summary)
+    xfailed = _count(r"(\d+) xfailed", summary) or 0
+    xpassed = _count(r"(\d+) xpassed", summary) or 0
     failures = re.findall(r"^(?:FAILED|ERROR) (\S+)", text, re.MULTILINE)[:MAX_FAILURES]
     return TestReport(
         passed=failed == 0 and errors == 0,
         framework="pytest",
-        total=passed_n + failed + errors + (skipped or 0),
+        total=passed_n + failed + errors + (skipped or 0) + xfailed + xpassed,
         failed=failed,
         errors=errors,
         skipped=skipped,
@@ -158,6 +161,8 @@ def parse_junit(xml: str) -> TestReport | None:
         skipped = sum(int(s.get("skipped", 0)) for s in suites)
     except ValueError:
         return None
+    if not any("skipped" in suite.attrib for suite in suites):
+        skipped = sum(1 for case in root.iter("testcase") if case.find("skipped") is not None)
     failures = [
         f"{case.get('classname', '')}::{case.get('name', '')}".strip(":")
         for case in root.iter("testcase")
