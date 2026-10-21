@@ -745,15 +745,15 @@ class Store:
                 )
             )
 
-    def client_calls_of(self, goal_id: str, owner_id: str) -> list[PendingRow]:
+    def client_calls_of(self, goal_id: str, owner_id: str, limit: int = 128) -> list[PendingRow]:
         """Execution receipts, including closed calls, scoped to this employee and goal."""
         with self.session() as s:
             rows = list(
                 s.scalars(
                     select(PendingRow)
                     .where(PendingRow.goal_id == goal_id, PendingRow.owner_id == owner_id, PendingRow.kind == "client")
-                    .order_by(PendingRow.created_at.desc())
-                    .limit(128)
+                    .order_by(PendingRow.created_at.desc(), PendingRow.id)
+                    .limit(limit)
                 )
             )
             return list(reversed(rows))

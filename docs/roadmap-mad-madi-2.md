@@ -1,8 +1,8 @@
 # MAD + MADI 2.0: seguimiento de implementación
 
-Actualización: 2026-10-20. HEAD MAD: `7d7f1e6`; HEAD MADI: `06278db`.
-Ambos repositorios mantienen cambios locales sin commit; estos HEAD identifican la base de trabajo,
-no incluyen los cambios descritos a continuación.
+Actualización: 2026-10-21. Base de la continuación P0-02: MAD `6895fa8`; MADI `f352ae5`,
+ambos en `main`. Los cambios de esta continuación están sin commit. Los incrementos anteriores
+son un historial y sus referencias a ramas, pruebas o cambios sin commit describen su momento.
 Fuente: `MAD_MADI_CODEX_IMPLEMENTACION.md`, entregado por el usuario. Este archivo registra
 implementación y validación; no convierte la especificación completa en funciones terminadas.
 
@@ -53,8 +53,8 @@ implementación y validación; no convierte la especificación completa en funci
 | DAG y límites | `plan.py`, `brain/goals.py` | Equipos explícitos y selección por modelo; validación del segundo incremento pendiente |
 | Persistencia y recuperación | `models.py`, `store.py`, leases del Brain | TTL y límites persistentes implementados; validación pendiente |
 | Programación | `brain/code_flow.py`, `code/`, pruebas Git | Revisión, continuidad secuencial e integración paralela limpia implementadas; falta validar el flujo completo y recuperación |
-| Contratos y eventos | `api/`, `tests/capture_fixture.py` | Negociación implementada y fixtures recapturados/sincronizados; compatibilidad amplia pendiente |
-| Salud | `/healthz`, `/readyz`, `/v1/readiness` | Sondas de infraestructura/MCP/A2A y observación multimedia implementadas; validación pendiente |
+| Contratos y eventos | `api/`, `tests/capture_fixture.py` | Negociación exacta frontend/Rust y captura ampliada implementadas; fixtures históricos sincronizados, nueva recaptura y compatibilidad amplia diferidas al final |
+| Salud | `/healthz`, `/readyz`, `/v1/readiness` | Readiness por proceso, sondas acotadas, fallback, diagnósticos y renovación UI implementados; validación diferida, observaciones entre procesos pendientes en P6-01 |
 | Evidencias | `execution_evidence.py`, tests, diffs, commits y aprobaciones | Instantáneas de tareas implementadas; faltan recibos específicos de PC/proveedores/despliegues |
 | MADI | Tauri 2, Rust, Svelte 5, TypeScript; Windows prioritario | Catálogo, selección automática/manual, flujos de programación/proyecto y evidencias; validación funcional pendiente |
 | MADI local | `pc_tools.rs`, `project_tools.rs`, `local_projects.rs` | No se acredita operador GUI completo |
@@ -90,15 +90,17 @@ No se crea un repositorio externo ni se despliega nada mediante esta petición.
 
 ## Seguimiento
 
-Estados: `IMPLEMENTED` = cambio con pruebas automatizadas; `PARTIAL` = parte del alcance;
-`PENDING` = sin completar. Ninguna fase completa está declarada DONE. La prueba manual sigue
-siendo necesaria según `CLAUDE.md`.
+Estados: `IMPLEMENTED` = cambio con pruebas automatizadas; `IMPLEMENTED_UNVALIDATED` =
+implementación completada en código, con validación diferida; `PARTIAL` = parte del alcance;
+`PENDING` = sin completar. Ninguna fase completa está declarada DONE. Por instrucción del
+usuario, en esta continuación las pruebas, checks, compilaciones, recapturas y demos se dejan
+para el final de todos los bloques. La prueba manual sigue siendo necesaria según `CLAUDE.md`.
 
 | ID | Alcance | Estado |
 |---|---|---|
 | P0-01 | Inventario y contrato de capacidades | IMPLEMENTED |
-| P0-02 | Contratos MADI y negociación | PARTIAL: contratos versionados y fixtures recapturados; compatibilidad amplia pendiente |
-| P0-03 | Readiness granular | PARTIAL: sondas de dependencias/MCP/A2A, observación multimedia y UI; validación pendiente |
+| P0-02 | Contratos MADI y negociación | IMPLEMENTED_UNVALIDATED: negociación exacta/dependencias en frontend y Rust, aislamiento de fallos y conexiones, SSE testResult y captura completa preparada; matriz de compatibilidad y recaptura al final |
+| P0-03 | Readiness granular | IMPLEMENTED_UNVALIDATED: sondas acotadas por endpoint, diagnósticos/duración, código en nube, invalidación de caché, cierre y UI con renovación limitada; alcance por proceso, validación al final |
 | P0-04 | ExecutionEvidence transversal | PARTIAL: tareas, checks, diffs, aprobaciones y costo; validación pendiente |
 | P0-05 | Feature flags | PARTIAL: fábrica y continuidad secuencial |
 | P0-06 | Migraciones y compatibilidad | PARTIAL: JSON existente, sin tablas nuevas |
@@ -149,7 +151,7 @@ siendo necesaria según `CLAUDE.md`.
 | P5-08 | OCR y formatos adicionales | PENDING |
 | P5-09 | Agente documental ampliado | PENDING |
 | P5-10 | Eliminación de derivados | PENDING |
-| P6-01 | Salud multimedia | PARTIAL: observación de invocaciones con caducidad; sin sonda activa de generación ni validación funcional |
+| P6-01 | Salud multimedia | PARTIAL: observación de invocaciones con caducidad; observaciones compartidas API/workers pendientes, sin sonda activa de generación ni validación funcional |
 | P6-02 | ComfyUI | PENDING |
 | P6-03 | Generación y edición | PARTIAL: adaptadores existentes |
 | P6-04 | Galería e historial | PARTIAL: componentes existentes |
@@ -1034,7 +1036,79 @@ resolución semántica y/o LSP.
   certificación completa. Docker Compose sigue sin validar por falta de Docker en el entorno.
 - P2-07 permanece PARTIAL: el feed detecta y declara cobertura no evaluable; falta soporte de
   esas variantes OSV y validación en despliegue con Docker, y las reglas estáticas son deliberadamente
-  acotadas.
+  acotadas. Los flujos de entrada a operaciones sensibles se siguen con AST Python y análisis léxico
+  JS/TS, pero sin seguimiento interprocedimental ni modelado de sanitización.
+
+## Continuación P0-02 — 2026-10-21: contratos y negociación
+
+Implementación completada en código; no se ejecutaron pruebas, checks, compilaciones,
+capturas, demos ni proveedores durante esta continuación.
+
+- MAD centraliza las versiones de contratos y sus dependencias en `contracts.py`, manteniendo
+  la respuesta aditiva existente de `/v1/info` y separando compatibilidad de autorización.
+- MADI exige `api: 1` y versiones exactas; ignora extensiones desconocidas y mantiene el
+  flujo v1 anterior cuando no se anuncian contratos. Aprendizaje depende de evidencia, ECC
+  de skills y los workflows de sus contratos base.
+- El descubrimiento invalida consultas anteriores y separa los fallos de plantillas de la
+  disponibilidad de workflows. El envío espera a que termine la negociación y no degrada
+  silenciosamente una selección automática a un objetivo genérico.
+- Rust negocia las operaciones opcionales, comparte lecturas por conexión hasta 30 segundos
+  y vuelve a consultar antes de enviar equipos/workflows. Cambiar configuración o token
+  invalida las respuestas anteriores. Los permisos siguen comprobándose en MAD.
+- Se corrige la omisión de `testResult` en el relay SSE y se comprueba el tipo de contenido
+  del stream. Una sesión cancelada deja de reenviar eventos cuando observa la cancelación.
+- La captura incorpora info, salud, skills/ECC, IDs de eventos y páginas de evidencia según
+  contratos. Propaga errores HTTP/SSE y rechaza huecos, truncamiento o tareas duplicadas;
+  el archivo anterior se conserva si la captura no se completa. No se recapturó el fixture.
+
+Validación reservada para el final de todos los bloques:
+
+- [ ] Matriz de servidores v1 sin contratos, actuales, versiones futuras, tipos inválidos y
+  dependencias ausentes; extensiones fallidas sin afectar el flujo anterior.
+- [ ] Cambios de conexión/token y respuestas fuera de orden; caché nativa y revalidación
+  antes de POST; actualizar dobles HTTP para incluir negociación sin relajar las expectativas.
+- [ ] SSE `testResult`, reconexión/resync, streams incompletos y errores HTTP de la captura.
+- [ ] Recaptura real con devserver, sincronización de fixtures, suites MAD/MADI, checks,
+  compilación y prueba manual de escritorio. Los resultados históricos no validan este código.
+
+## Continuación P0-03 — 2026-10-21: readiness granular por proceso
+
+Implementación completada para el informe del proceso consultado, sin ejecutar pruebas,
+checks, compilaciones, capturas, demos ni proveedores durante esta continuación.
+
+- Las sondas se crean dentro del manejo de errores y registran motivo acotado y duración
+  monotónica. Los fallos no exponen URLs, tokens, nombres de host ni mensajes de excepción.
+- Los catálogos de modelos se limitan a cuatro segundos totales, 1 MiB y 10.000 registros;
+  se rechazan JSON y estructuras inválidas. Cada endpoint tiene un plazo independiente y
+  un primario lento no oculta un fallback disponible. Se incluye `code.cloud` si está habilitado,
+  consultando únicamente su catálogo, sin envío de código ni inferencia.
+- El runner HTTP se consulta concurrentemente y su respuesta tiene límite de 16 KiB.
+  El runner local conserva `unknown` con motivo `noSafeProbe`; no se ejecutan comandos para sondearlo.
+- La caché se invalida con cambios locales de observaciones multimedia, sesiones MCP,
+  conexión NATS, adaptadores y configuración de endpoints. Se comparte una consulta en curso
+  y no se cancela por desconexión de un cliente. El apagado cancela las sondas asíncronas;
+  un driver SQL bloqueado mantiene una sola tarea referenciada, sin prometer terminar su hilo.
+- El contrato conserva versión 1 y añade `reason`, `durationMs`, `scope: process` y `processRole`.
+  Ambos endpoints impiden caché de intermediarios. NATS se informa como observación de conexión,
+  no como comprobación de entrega de mensajes.
+- MADI muestra motivo, duración y alcance local, admite la ausencia de metadatos en servidores
+  anteriores e ignora códigos de diagnóstico desconocidos. Un panel abierto renueva informes
+  caducados como máximo una vez cada 30 segundos, también tras error.
+
+Límites de alcance: este bloque no agrega un monitor de todo el clúster ni genera contenido
+multimedia para comprobar proveedores. Compartir observaciones entre API/workers permanece
+en P6-01; el cliente muestra el alcance del informe para no confundir disponibilidad local
+con disponibilidad de todos los procesos.
+
+Validación reservada para el final de todos los bloques:
+
+- [ ] Catálogos vacíos, malformados y grandes; timeout con fallback saludable; código nube apagado/encendido.
+- [ ] Concurrencia, caché/invalidación, cliente desconectado, cierre y consulta SQL persistente.
+- [ ] MCP/A2A fallidos, NATS desconectado, runner inválido y observaciones multimedia nuevas/caducadas.
+- [ ] Contratos antiguos y códigos nuevos, duración inválida, UI abierta/cerrada, reloj y respuestas obsoletas.
+- [ ] Recaptura HTTP, suites MAD/MADI, checks, compilación y validación manual con servicios reales.
+
+Siguiente bloque en orden: **P0-04 — ExecutionEvidence transversal**.
 
 ## Decisión de alcance — P2-04
 

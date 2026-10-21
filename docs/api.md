@@ -151,6 +151,42 @@ Un cliente comprueba `api == 1` antes de pedir el token. `resync: true` (desde 2
 reconectar con `Last-Event-ID`, el stream avisa con `resync` si el reenvío puede tener huecos, así
 que el cliente solo recarga su estado entonces. Sin ese campo, recarga en cada reconexión.
 
+Los contratos opcionales se negocian únicamente con `api: 1` y versiones numéricas exactas
+en `contracts`. Un servidor v1 anterior sin `contracts` conserva objetivos, aprobaciones y
+controles de tareas; una extensión ausente, malformada o de versión desconocida queda
+deshabilitada. Campos y nombres de contratos desconocidos se ignoran. El anuncio no habilita
+flags, permisos ni proveedores.
+
+| Contrato, versión actual 1 | Dependencias de compatibilidad |
+|---|---|
+| `capabilities` | API v1 |
+| `agentTeams` | `capabilities` |
+| `agentSkills` | API v1 |
+| `eccSkills` | `agentSkills` |
+| `executionEvidence` | API v1 |
+| `verifiedLearning` | `executionEvidence` |
+| `codingWorkflow` | `agentTeams` y sus dependencias |
+| `projectArchitect` | `codingWorkflow` y sus dependencias |
+| `manualTeams` | `agentTeams` y sus dependencias; enviar skills exige además `agentSkills` |
+| `readiness` | API v1 |
+
+MADI aplica esta negociación en el modelo de presentación y en las operaciones opcionales
+del cliente Rust. El cliente nativo comparte la consulta entre lecturas durante como máximo
+30 segundos por conexión; los envíos de equipos y workflows vuelven a consultar `/v1/info`
+antes del POST. Si falta el contrato, el envío se rechaza; no se transforma en un objetivo
+genérico. Cambiar URL, token o configuración invalida el uso de respuestas de la conexión
+anterior. Esto no cancela una operación que el servidor ya haya recibido.
+
+La carga de plantillas falla independientemente de capacidades, evidencias, salud y skills.
+El canal SSE exige `text/event-stream` y transmite también `testResult`, consumido por la
+vista de tareas y la actualización de evidencias.
+
+La herramienta `tests.capture_fixture` está preparada para capturar `/v1/info`, contratos
+opcionales negociados, IDs de eventos y todas las páginas de evidencia. Rechaza errores
+HTTP, huecos `resync`, finalización incompleta y evidencia truncada; reemplaza el archivo
+solo al completar la captura. La nueva captura, sincronización MAD/MADI y matriz de
+compatibilidad quedan diferidas al bloque final de validación solicitado por el usuario.
+
 ## Rutas
 
 | Método y ruta | Cuerpo | Respuesta |
@@ -672,18 +708,43 @@ requiere una nueva aprobación exacta del operador; no se aceptan comodines de v
   `degraded`. No requiere token ni revela componentes o direcciones; sirve incluso cuando
   la base de datos impide autenticar al empleado.
 - `GET /v1/readiness` requiere el Bearer del empleado y devuelve `schemaVersion: 1`,
-  `status`, `checkedAt`, `validUntil` y `checks: [{id, required, status, checkedAt, method, validUntil}]`.
+  `status`, `checkedAt`, `validUntil`, `scope: "process"`, `processRole` (`all`, `api` o `worker`)
+  y `checks: [{id, required, status, checkedAt, method, validUntil, reason, durationMs}]`.
+  Usa `Cache-Control: no-store`; la caché se mantiene dentro de MAD, no en intermediarios.
   `/v1/info.contracts.readiness: 1` permite descubrir el contrato desde MADI.
 
 Ambas consultas de readiness comparten comprobaciones y caché de hasta 30 segundos por proceso;
 la vigencia del informe se acorta si antes caduca una de sus observaciones.
-Cada grupo de consultas está acotado a seis segundos; el chequeo posterior del runner tiene
-su propio límite. La base de datos se consulta con `SELECT 1`, Qdrant con existencia de la
-colección y los modelos con su catálogo `/models`; no hay inferencia ni comandos de prueba.
+La caché también se invalida al cambiar las observaciones multimedia locales, las sesiones
+MCP, la conexión NATS, los adaptadores o la configuración de endpoints observada. Las consultas
+concurrentes comparten el trabajo en curso; desconectar un cliente no cancela las otras consultas.
+Cada sonda está acotada a seis segundos; el runner se consulta junto con las demás dependencias.
+La base de datos se consulta con `SELECT 1`, Qdrant con existencia de la colección y los modelos
+con su catálogo `/models`; no hay inferencia ni comandos de prueba. El catálogo tiene un límite
+total de cuatro segundos, 1 MiB y 10.000 registros. Formatos inválidos quedan no disponibles.
+Cada endpoint de un rol tiene un plazo independiente: un primario lento no anula la respuesta
+válida de su fallback. `fallbackAvailable` indica el uso de esa alternativa configurada.
+`code.cloud` consulta el catálogo del endpoint de código en nube solo cuando está habilitado;
+no envía código ni sustituye la aprobación por tarea.
 NATS refleja el estado de conexión del cliente, sin publicar mensajes. El runner HTTP usa
-`/healthz`. El runner local queda `unknown`; la ausencia de configuración se representa como
+`/healthz`, limita su respuesta a 16 KiB y exige un objeto con `status: "ok"`. El runner local
+queda `unknown`; la ausencia de configuración se representa como
 `notConfigured`. Los campos nuevos de cada comprobación son aditivos: clientes anteriores
-pueden ignorar `method` y `validUntil`; MADI admite que falten en servidores anteriores.
+pueden ignorarlos; MADI admite que falten en servidores anteriores. El apagado cancela las
+sondas asíncronas antes de cerrar dependencias. Una consulta SQL que ya está dentro del driver
+puede terminar después; se conserva una sola tarea referenciada para evitar acumular hilos.
+
+`reason` es un código cerrado, sin URLs, credenciales ni mensajes de excepción:
+`available`, `probeFailed`, `timeout`, `notConfigured`, `noSafeProbe`, `notObserved`,
+`observationExpired`, `executionObserved`, `connectionObserved` o `fallbackAvailable`.
+`durationMs` mide con reloj monotónico la duración de una sonda; es nulo cuando no hubo sonda.
+Los adaptadores que devuelven falso ante un fallo HTTP producen `probeFailed`; `timeout`
+identifica el agotamiento del plazo de la sonda, no clasifica todos los errores de transporte.
+
+MADI muestra estos motivos, duración y alcance local del informe. Mientras el panel permanece
+abierto, renueva informes ausentes o caducados como máximo una vez cada 30 segundos, incluyendo
+reintentos tras error. No consulta si el contrato no está disponible y descarta respuestas de
+conexiones anteriores. Los códigos de diagnóstico desconocidos se ignoran sin inventar su significado.
 
 - `integrations`: ping de las sesiones MCP ya abiertas, con tres segundos por sesión,
   hasta ocho simultáneas y seis segundos para el grupo. Todas deben responder para `ready`.
@@ -701,12 +762,17 @@ pueden ignorar `method` y `validUntil`; MADI admite que falten en servidores ant
   entrada al video no se atribuyen al proveedor. Cada observación caduca a los cinco minutos
   y vuelve a `unknown`. `media` conserva el resumen de ambas capacidades para compatibilidad.
 
-`method` diferencia `probe` (consulta), `observation` (resultado de ejecución) y `none`
+`method` diferencia `probe` (consulta), `observation` (resultado de ejecución o estado local) y `none`
 (sin método individual, incluido el resumen multimedia). `checkedAt` conserva la fecha
 real de observación y `validUntil` su vigencia; consultar el informe no renueva resultados
 multimedia. Estos registros solo contienen estado y tiempos, viven en memoria del proceso
 y se pierden al reiniciar. Una API y un worker en procesos distintos no comparten observaciones.
 No prueban calidad, formato completo del archivo, revisión del guard o permisos de generación.
+
+Continuación P0-03 del 2026-10-21: implementación sin ejecutar pruebas, checks, compilación,
+recapturas ni proveedores. Esas validaciones se reservan para el final de todos los bloques.
+El alcance sigue siendo el proceso consultado; no se afirma salud de workers remotos, un
+runner local sin sonda ni proveedores multimedia sin invocaciones observadas.
 El informe es agregado del servicio, sin nombres, errores, contenido, credenciales ni direcciones
 de proveedores. Los permisos departamentales se siguen comprobando al ejecutar cada acción.
 

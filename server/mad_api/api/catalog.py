@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from .. import metrics
 from ..agent_factory import AgentTemplateView
@@ -27,7 +27,8 @@ def build_router(api: Api) -> APIRouter:
     svc, employee = api.svc, api.employee
 
     @router.get("/v1/readiness", response_model=Readiness)
-    async def readiness(_: Employee = Depends(employee)) -> Readiness:
+    async def readiness(response: Response, _: Employee = Depends(employee)) -> Readiness:
+        response.headers["Cache-Control"] = "no-store"
         return await api.readiness.get()
 
     @router.get("/v1/capabilities", response_model=Capabilities)

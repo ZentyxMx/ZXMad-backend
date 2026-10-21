@@ -233,6 +233,8 @@ def create_app(services: Services | None = None) -> FastAPI:
             async with mcp_holder["server"].session_manager.run():
                 yield
         finally:
+            if "readiness" in api.__dict__:
+                await api.readiness.close()
             await svc.brain.stop()
             if svc.mcp is not None:
                 await svc.mcp.stop()
@@ -298,7 +300,8 @@ def create_app(services: Services | None = None) -> FastAPI:
         return emp
 
     app.include_router(admin_api.build_router(svc, employee))
-    for router in build_routers(Api(svc, employee)):
+    api = Api(svc, employee)
+    for router in build_routers(api):
         app.include_router(router)
 
     return app

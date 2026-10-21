@@ -9,7 +9,7 @@ from fastapi.responses import Response
 
 from .. import audit as chain
 from ..brain import GoalError
-from ..execution_evidence import EvidencePage, task_evidence
+from ..execution_evidence import EvidencePage, evidence_context, task_evidence
 from ..learning import learning_report
 from ..models import LogLine
 from ..project_architect import project_report
@@ -67,12 +67,21 @@ def build_router(api: Api) -> APIRouter:
     @router.get("/v1/goals/{goal_id}/execution-evidence", response_model=EvidencePage)
     async def execution_evidence(
         goal_id: str,
+        response: Response,
         offset: int = Query(0, ge=0),
         limit: int = Query(50, ge=1, le=100),
+        snapshot: str | None = Query(None, pattern=r"^[a-f0-9]{64}$"),
         emp: Employee = Depends(employee),
     ) -> EvidencePage:
         g = guarded(lambda: svc().brain.goal(emp, goal_id))
         approvals = svc().store.approvals_of_goal(g.id, emp.id)
+        clients = svc().store.client_calls_of(g.id, emp.id, limit=129)
+        context = evidence_context(g, approvals, clients)
+        if snapshot is not None and snapshot != context["snapshot_sha256"]:
+            raise HTTPException(409, "execution evidence changed; restart from offset 0")
+        if offset > len(g.tasks):
+            raise HTTPException(422, "offset exceeds task count")
+        response.headers["Cache-Control"] = "no-store"
         end = offset + limit
         return EvidencePage(
             goal_id=g.id,
@@ -84,6 +93,7 @@ def build_router(api: Api) -> APIRouter:
             workflow=g.workflow,
             project=project_report(g),
             items=[task_evidence(g, t, approvals[:500]) for t in g.tasks[offset:end]],
+            **context,
         )
 
     @router.get("/v1/goals/{goal_id}/tasks/{task_id}/logs", response_model=list[LogLine])

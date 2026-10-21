@@ -4,6 +4,7 @@ sealed, streamed when useful and accounted precisely."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections.abc import Callable
@@ -106,16 +107,25 @@ class OpenAICompat:
 
     async def health(self, ep: Endpoint) -> bool:
         try:
-            r = await self.http.get(f"{ep.url}/models", headers=self._headers(), timeout=4.0)
-        except httpx.HTTPError:
+            async with (
+                asyncio.timeout(4),
+                self.http.stream("GET", f"{ep.url}/models", headers=self._headers(), timeout=4.0) as r,
+            ):
+                if r.status_code != 200:
+                    return False
+                content = bytearray()
+                async for chunk in r.aiter_bytes(chunk_size=65_536):
+                    content.extend(chunk)
+                    if len(content) > 1_048_576:
+                        return False
+                body = json.loads(content)
+        except (httpx.HTTPError, ValueError, TimeoutError, RecursionError):
             return False
-        if r.status_code != 200:
+        if not isinstance(body, dict) or not isinstance(body.get("data"), list) or len(body["data"]) > 10_000:
             return False
-        try:
-            served = {m.get("id") for m in r.json().get("data", [])}
-        except ValueError:
+        if any(not isinstance(model, dict) or not isinstance(model.get("id"), str) for model in body["data"]):
             return False
-        return ep.model in served
+        return any(model["id"] == ep.model for model in body["data"])
 
     async def chat(
         self,

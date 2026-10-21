@@ -8,6 +8,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
 from .. import metrics
+from ..contracts import API_VERSION, CONTRACT_VERSIONS
 from .deps import Api
 
 
@@ -44,19 +45,8 @@ def build_router(api: Api) -> APIRouter:
         return {
             "name": "mad-api",
             "version": request.app.version,
-            "api": 1,
-            "contracts": {
-                "capabilities": 1,
-                "agentTeams": 1,
-                "agentSkills": 1,
-                "eccSkills": 1,
-                "executionEvidence": 1,
-                "verifiedLearning": 1,
-                "codingWorkflow": 1,
-                "projectArchitect": 1,
-                "manualTeams": 1,
-                "readiness": 1,
-            },
+            "api": API_VERSION,
+            "contracts": dict(CONTRACT_VERSIONS),
             "guard": s.settings.guard_required,
             "semantic": s.kb.semantic,
             "roles": [r for r in ("plan", "work", "code", "vision") if s.router.chain(r)],

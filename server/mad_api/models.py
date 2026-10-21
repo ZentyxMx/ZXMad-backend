@@ -55,6 +55,21 @@ class LogLine(Camel):
     text: str
 
 
+class ProviderReceipt(Camel):
+    """One accounted response, not a claim that the user's requested action succeeded."""
+
+    id: str
+    task_id: str | None
+    attempt: int | None
+    provider: str
+    model: str
+    recorded_at: int
+    cost_usd: float
+    usage: Usage
+    operation: Literal["response", "image", "video"] = "response"
+    artifact_id: str | None = None
+
+
 class SkillRef(Camel):
     model_config = ConfigDict(**Camel.model_config, extra="forbid", strict=True, frozen=True)
 
@@ -233,6 +248,8 @@ class Goal(Camel):
     artifacts: list[Artifact] = Field(default_factory=list)
     spent_usd: float = 0.0
     usage: Usage = Field(default_factory=Usage)
+    provider_receipts: list[ProviderReceipt] = Field(default_factory=list, max_length=500)
+    provider_receipts_total: int = 0
     error: str | None = None
     # Repository the code agent works on (phase 11.3), one of the operator's.
     repo: str | None = None

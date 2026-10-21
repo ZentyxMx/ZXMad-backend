@@ -10,8 +10,11 @@ import hashlib
 import json
 from typing import Any, Literal
 
+from pydantic import Field
+
+from .chat_mode import client_outcome
 from .learning import LearningReport, controller_checks
-from .models import Camel, Goal, SkillRef, Task, TaskState, Usage, WorkflowStep
+from .models import Camel, Goal, ProviderReceipt, SkillRef, Task, TaskState, Usage, WorkflowStep, now_ms
 from .store import PendingRow
 
 
@@ -31,6 +34,50 @@ class TestSummary(Camel):
     passed_commands: int
     failed_commands: int
     records: list[dict[str, Any]]
+
+
+class ClientReceipt(Camel):
+    id: str
+    task_id: str | None
+    tool: str
+    source: Literal["pc", "integration", "mcp", "client"]
+    outcome: Literal["ok", "failed", "denied", "pending", "cancelled", "expired", "error"]
+    target: str
+    destination: str
+    action_hash: str
+    created_at: int
+    expires_at: int
+    decided_at: int | None
+    result_sha256: str | None
+
+
+def client_receipt(row: PendingRow, at: int) -> ClientReceipt:
+    """Only a decided client reply can report execution; approval alone cannot."""
+    tool = str(row.view.get("tool") or "")[:256]
+    args = row.view.get("args")
+    args = args if isinstance(args, dict) else {}
+    outcome = "error"
+    if row.status == "answered" and row.decided_at is not None:
+        outcome, _ = client_outcome(row.answer)
+    elif row.status in {"pending", "cancelled", "expired", "denied"}:
+        outcome = "expired" if row.status == "pending" and row.expires_at <= at else row.status
+    return ClientReceipt(
+        id=row.id,
+        task_id=row.task_id,
+        tool=tool,
+        source="pc" if tool.startswith("pc_") else "integration" if tool.startswith("int_")
+        else "mcp" if tool.startswith("mcp_") else "client",
+        outcome=outcome,
+        # Never copy credentials, command bodies or arbitrary integration/MCP arguments.
+        target=str(args.get("path") or args.get("source") or args.get("cwd") or "")[:2000]
+        if tool.startswith("pc_") else "",
+        destination=str(args.get("destination") or "")[:2000] if tool == "pc_move" else "",
+        action_hash=row.action_hash,
+        created_at=row.created_at,
+        expires_at=row.expires_at,
+        decided_at=row.decided_at,
+        result_sha256=hashlib.sha256(row.answer.encode()).hexdigest() if row.answer is not None else None,
+    )
 
 
 class ExecutionEvidence(Camel):
@@ -66,6 +113,8 @@ class ExecutionEvidence(Camel):
     usage: Usage
     verification: Literal["unverified", "checksPassed", "checksFailed"]
     error: str | None
+    provider: str | None = None
+    model: str | None = None
     snapshot_sha256: str = ""
 
 
@@ -80,6 +129,41 @@ class EvidencePage(Camel):
     learning: LearningReport | None = None
     workflow: str | None = None
     items: list[ExecutionEvidence]
+    snapshot_sha256: str | None = None
+    client_receipts: list[ClientReceipt] = Field(default_factory=list)
+    client_receipts_truncated: bool = False
+    provider_receipts: list[ProviderReceipt] = Field(default_factory=list)
+    provider_receipts_truncated: bool = False
+    goal_approvals: list[ApprovalReceipt] = Field(default_factory=list)
+
+
+def approval_receipt(row: PendingRow) -> ApprovalReceipt:
+    return ApprovalReceipt(
+        approval_id=row.id, action_hash=row.action_hash, kind=str(row.view.get("kind", "approval")),
+        status=row.status, created_at=row.created_at, expires_at=row.expires_at, decided_at=row.decided_at,
+    )
+
+
+def evidence_context(goal: Goal, approvals: list[PendingRow], clients: list[PendingRow]) -> dict[str, Any]:
+    """Bounded goal-level receipts and a cursor guard, never a signed execution proof."""
+    at = now_ms()
+    # client_calls_of returns oldest to newest among the retained recent rows.
+    receipts = [client_receipt(row, at) for row in clients[-128:]]
+    approval_data = [approval_receipt(row) for row in approvals[:500]]
+    context = {
+        "client_receipts": receipts,
+        "client_receipts_truncated": len(clients) > 128,
+        "provider_receipts": goal.provider_receipts,
+        "provider_receipts_truncated": goal.provider_receipts_total > len(goal.provider_receipts),
+        "goal_approvals": [approval_receipt(row) for row in approvals[:500] if row.task_id is None],
+    }
+    digest = hashlib.sha256(json.dumps(
+        {"goal": goal.dump(), "approvals": [row.dump() for row in approval_data],
+         "clients": [row.dump() for row in receipts], "clientsTruncated": len(clients) > 128,
+         "approvalsTruncated": len(approvals) > 500},
+        sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+    ).encode()).hexdigest()
+    return {**context, "snapshot_sha256": digest}
 
 
 def task_evidence(goal: Goal, task: Task, approvals: list[PendingRow]) -> ExecutionEvidence:
@@ -137,15 +221,7 @@ def task_evidence(goal: Goal, task: Task, approvals: list[PendingRow]) -> Execut
             records=task.tests,
         ),
         approvals=[
-            ApprovalReceipt(
-                approval_id=a.id,
-                action_hash=a.action_hash,
-                kind=str(a.view.get("kind", "approval")),
-                status=a.status,
-                created_at=a.created_at,
-                expires_at=a.expires_at,
-                decided_at=a.decided_at,
-            )
+            approval_receipt(a)
             for a in approvals
             if a.task_id == task.id
         ],
@@ -154,6 +230,8 @@ def task_evidence(goal: Goal, task: Task, approvals: list[PendingRow]) -> Execut
         usage=task.usage,
         verification=verification,
         error=task.error,
+        provider=task.provider,
+        model=task.model,
     )
     body = evidence.dump()
     body.pop("snapshotSha256")

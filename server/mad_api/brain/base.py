@@ -10,7 +10,7 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .. import metrics, tracing
 from ..a2a_client import RemoteAgents
@@ -32,6 +32,7 @@ from ..models import (
     Artifact,
     Evidence,
     Goal,
+    ProviderReceipt,
     Task,
     Usage,
     event,
@@ -161,6 +162,8 @@ class BrainBase:
         *,
         usd: float | None = None,
         provider: str = "local",
+        operation: Literal["response", "image", "video"] = "response",
+        artifact_id: str | None = None,
     ) -> None:
         """Adds one model call to the goal, its task, today's counters and the audit. An outside
         service bills at its own price (`usd`: Claude Code, hosted media) and is audited by its
@@ -188,6 +191,21 @@ class BrainBase:
         day_usd, entry = await asyncio.to_thread(
             self._persist_usage, g, usage, cost, task.id if task else None, actor, model, detail
         )
+        receipt = ProviderReceipt(
+            id=uuid.uuid4().hex,
+            task_id=task.id if task else None,
+            attempt=task.attempts if task else None,
+            provider=provider,
+            model=model,
+            recorded_at=now_ms(),
+            cost_usd=cost,
+            usage=usage.model_copy(deep=True),
+            operation=operation,
+            artifact_id=artifact_id,
+        )
+        g.provider_receipts = [*g.provider_receipts, receipt][-500:]
+        g.provider_receipts_total += 1
+        self._save(run)
         self._emit(
             g,
             event(
