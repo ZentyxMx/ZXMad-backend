@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from mad_api.agent_factory import TEMPLATES, TeamTask, compile_team, instantiate, resolve_task
 from mad_api.brain import GoalError
 from mad_api.capabilities import inventory
+from mad_api.models import Task
 from mad_api.plan import PlanError
 from mad_api.registry import spec
 
@@ -75,9 +76,34 @@ def test_templates_preserve_registered_privileges_and_pin_versions():
     )
 
 
-def test_multiple_repository_writers_are_rejected_until_their_changes_can_be_shared():
+def test_multiple_repository_writers_require_the_handoff_flag_and_one_integration_writer():
     with pytest.raises(PlanError, match="one repository writer"):
         compile_requests([request("b", "backend"), request("f", "frontend", depends_on=["b"])])
+
+    branches = [
+        request("left", "backend"),
+        request("right", "frontend"),
+        request("integrate", "backend", depends_on=["left", "right"]),
+    ]
+    with pytest.raises(PlanError, match="one repository writer"):
+        compile_requests(branches)
+    plan = compile_requests(branches, allow_writer_chain=True)
+    tasks = {task.id: task for task in instantiate(plan)}
+    assert tasks["left"].repository_parent_task_ids == []
+    assert tasks["right"].repository_parent_task_ids == []
+    assert tasks["integrate"].repository_parent_task_ids == ["left", "right"]
+    assert tasks["integrate"].repository_parent_task_id is None
+
+    with pytest.raises(PlanError, match="final writer task"):
+        compile_requests(
+            [request("left", "backend"), request("right", "frontend")],
+            allow_writer_chain=True,
+        )
+
+
+def test_legacy_single_parent_tasks_normalize_to_the_new_parent_list():
+    task = Task(id="next", agent="code", title="Continue", repository_parent_task_id="previous")
+    assert task.repository_parent_task_ids == ["previous"]
 
 
 async def test_capabilities_distinguish_department_permissions_and_configuration(env):

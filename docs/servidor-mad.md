@@ -215,6 +215,11 @@ Solo en el servidor GPU: el agente `code` usa el modelo propio y en modo nube es
   en la URL.
 - Cada repositorio define **comandos con nombre** (argv sin shell): `testCommand` para el ciclo de
   corrección y `verify` para la regresión.
+- Opcionalmente, `environments` declara los niveles fijos `development`, `staging` y
+  `production`, cada uno con `enabled` y `approvalRequired` (ambos conservadores por defecto).
+  Los niveles habilitados deben seguir la cadena development → staging → production y
+  production siempre exige aprobación. Es solo configuración validada: no activa despliegues,
+  no define adaptadores ni almacena referencias a secretos.
 
 **Cómo trabaja una tarea:**
 

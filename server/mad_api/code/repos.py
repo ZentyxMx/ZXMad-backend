@@ -16,7 +16,12 @@ prompts, and with credentials passed through the environment (never in argv or U
             "lint": {"argv": ["ruff", "check", "."]}
           },
           "testCommand": "test",                    // run after every attempt of the fix loop
-          "verify": ["lint", "test"]                // regression before the diff is offered
+          "verify": ["lint", "test"],               // regression before the diff is offered
+          "environments": {                         // declarative only; no deployment is performed
+            "development": {"enabled": true},
+            "staging": {"enabled": true},
+            "production": {"enabled": true, "approvalRequired": true}
+          }
         }
       }
     }
@@ -28,6 +33,7 @@ branch `mad/<goal>/<task>`).
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -46,6 +52,8 @@ from .exec import CommandResult, Limits, run_command
 _NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 MAX_DIFF_CHARS = 400_000
+
+EnvironmentTier = Literal["development", "staging", "production"]
 
 
 class RepoConfigError(Exception):
@@ -77,6 +85,13 @@ class Command(BaseModel):
         return argv
 
 
+class DeploymentEnvironmentConfig(BaseModel):
+    enabled: bool = False
+    approval_required: bool = Field(default=True, alias="approvalRequired")
+
+    model_config = {"populate_by_name": True, "extra": "forbid"}
+
+
 class RepoConfig(BaseModel):
     url: str
     branch: str = "main"
@@ -85,6 +100,7 @@ class RepoConfig(BaseModel):
     departments: list[str] = Field(default_factory=lambda: ["*"])
     push: bool = False
     commands: dict[str, Command] = Field(default_factory=dict)
+    environments: dict[EnvironmentTier, DeploymentEnvironmentConfig] = Field(default_factory=dict)
     test_command: str | None = Field(default=None, alias="testCommand")
     verify: list[str] = Field(default_factory=list)
     # The employee may delegate this repository's code tasks to Claude Code (approved per task;
@@ -105,6 +121,14 @@ class RepoConfig(BaseModel):
         for name in [*(self.verify), *([self.test_command] if self.test_command else [])]:
             if name not in self.commands:
                 raise ValueError(f"unknown command {name!r}")
+        production = self.environments.get("production")
+        if production is not None and not production.approval_required:
+            raise ValueError("production environments must require approval")
+        for tier, predecessor in (("staging", "development"), ("production", "staging")):
+            environment = self.environments.get(tier)
+            previous = self.environments.get(predecessor)
+            if environment is not None and environment.enabled and (previous is None or not previous.enabled):
+                raise ValueError(f"enabled {tier} environment requires enabled {predecessor}")
         if not re.fullmatch(r"[A-Za-z0-9._/-]{1,100}", self.branch):
             raise ValueError("invalid branch")
         return self
@@ -181,6 +205,7 @@ class Git:
     def __init__(self, workdir: Path, git: str | None = None):
         self.workdir = workdir.resolve()
         self.git = git or shutil.which("git") or "git"
+        self._sync_locks: dict[str, asyncio.Lock] = {}
 
     def mirror(self, name: str) -> Path:
         return self.workdir / "mirrors" / f"{name}.git"
@@ -213,17 +238,27 @@ class Git:
     async def _git(
         self, args: list[str], cwd: Path, repo: RepoConfig | None = None, timeout: float = 300
     ) -> CommandResult:
-        env = repo.git_env() if repo else {"GIT_TERMINAL_PROMPT": "0"}
-        home = self.workdir / "home" / "git"
-        if repo is not None and (path := repo.local_path()):
-            self._trust(home, path)
-        result = await run_command(self.git, [*GIT_SAFE, *args], cwd, env, Limits(timeout_s=timeout), home=home)
+        result = await self._git_result(args, cwd, repo, timeout)
         if not result.ok:
             raise GitError(f"git {args[0]} failed: {(result.stderr or result.stdout).strip()[-500:]}")
         return result
 
+    async def _git_result(
+        self, args: list[str], cwd: Path, repo: RepoConfig | None = None, timeout: float = 300
+    ) -> CommandResult:
+        env = repo.git_env() if repo else {"GIT_TERMINAL_PROMPT": "0"}
+        home = self.workdir / "home" / "git"
+        if repo is not None and (path := repo.local_path()):
+            self._trust(home, path)
+        return await run_command(self.git, [*GIT_SAFE, *args], cwd, env, Limits(timeout_s=timeout), home=home)
+
     async def sync(self, name: str, repo: RepoConfig) -> Path:
         """Clones the repository once (bare) and refreshes `origin/*` before each task."""
+        lock = self._sync_locks.setdefault(name, asyncio.Lock())
+        async with lock:
+            return await self._sync_locked(name, repo)
+
+    async def _sync_locked(self, name: str, repo: RepoConfig) -> Path:
         mirror = self.mirror(name)
         mirror.parent.mkdir(parents=True, exist_ok=True)
         if not (mirror / "HEAD").exists():
@@ -246,6 +281,7 @@ class Git:
         start_commit: str | None = None,
         strict: bool = False,
         expected_heads: set[str] | None = None,
+        allow_unexpected_head: bool = False,
     ) -> Path:
         """The task's worktree on `mad/<goal>/<task>`, created from `origin/<branch>` (reused on
         retries, so earlier edits are kept)."""
@@ -256,6 +292,15 @@ class Git:
             if strict and expected_heads:
                 raise GitError("the recorded worktree is missing; create a new plan instead of resetting its branch")
             mirror = await self.sync(name, repo)
+            if (
+                strict
+                and (
+                    await self._git_result(
+                        ["show-ref", "--verify", "--quiet", f"refs/heads/{self.branch(goal_id, task_id)}"], mirror
+                    )
+                ).ok
+            ):
+                raise GitError("the recorded worktree is missing; create a new plan instead of reusing its branch")
             if start_commit is not None:
                 await self._git(["rev-parse", "--verify", f"{start_commit}^{{commit}}"], mirror)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -278,7 +323,7 @@ class Git:
             if branch != self.branch(goal_id, task_id):
                 raise GitError("the worktree branch differs from the task branch")
             allowed = expected_heads or ({start_commit} if start_commit else None)
-            if allowed is not None and await self.head(path) not in allowed:
+            if not allow_unexpected_head and allowed is not None and await self.head(path) not in allowed:
                 raise GitError("the worktree HEAD differs from its recorded base or approved commit")
         return path
 
@@ -323,6 +368,89 @@ class Git:
 
     async def head(self, path: Path) -> str:
         return (await self._git(["rev-parse", "HEAD"], path)).stdout.strip()
+
+    async def merge_commits(self, path: Path, commits: list[str], *, expected_head: str) -> str:
+        """Create a clean, deterministic merge commit on the task branch without touching other refs."""
+        if (
+            not commits
+            or len(commits) > 30
+            or any(not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", commit) for commit in commits)
+        ):
+            raise GitError("parallel integration requires immutable parent commits")
+        branch = (await self._git(["symbolic-ref", "--short", "HEAD"], path)).stdout.strip()
+        current = await self.head(path)
+        if current != expected_head or not re.fullmatch(r"mad/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+", branch):
+            raise GitError("the integration branch changed before merge")
+        status = await self._git(["status", "--porcelain"], path)
+        if status.stdout.strip():
+            raise GitError("refusing to merge into a task worktree with local changes")
+
+        merge_parents: list[str] = []
+        for commit in commits:
+            if commit == current:
+                continue
+            merge = await self._git_result(["merge-tree", "--write-tree", current, commit], path)
+            if not merge.ok:
+                detail = (merge.stderr or merge.stdout).strip()[-300:]
+                raise GitError(f"parallel writer commits conflict and cannot be integrated: {detail}")
+            tree = merge.stdout.splitlines()[0].strip()
+            if not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", tree):
+                raise GitError("Git returned an invalid tree for parallel integration")
+            current = (
+                await self._git(
+                    [
+                        "-c",
+                        "user.name=MAD",
+                        "-c",
+                        "user.email=mad@localhost",
+                        "commit-tree",
+                        tree,
+                        "-p",
+                        current,
+                        "-p",
+                        commit,
+                        "-m",
+                        "MAD: integrate parallel repository writers",
+                    ],
+                    path,
+                )
+            ).stdout.strip()
+            if not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", current):
+                raise GitError("Git returned an invalid merge commit")
+            merge_parents.append(commit)
+
+        if not merge_parents:
+            return expected_head
+        await self._git(["update-ref", f"refs/heads/{branch}", current, expected_head], path)
+        await self._git(["reset", "--hard", current], path)
+        return current
+
+    async def is_recoverable_parallel_merge(self, path: Path, base_commit: str, commits: list[str]) -> bool:
+        """Verify that HEAD is the exact clean merge-tree result of the recorded writer commits."""
+        if (
+            len(commits) < 2
+            or len(commits) > 30
+            or commits[0] != base_commit
+            or any(not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", commit) for commit in commits)
+        ):
+            return False
+        if (await self._git(["status", "--porcelain"], path)).stdout.strip():
+            return False
+
+        added_commits = commits[1:]
+        if not added_commits:
+            return False
+        head = await self.head(path)
+        for second_parent in reversed(added_commits):
+            parents = (await self._git(["show", "-s", "--format=%P", head], path)).stdout.split()
+            if len(parents) != 2 or parents[1] != second_parent:
+                return False
+            tree = (await self._git(["rev-parse", f"{head}^{{tree}}"], path)).stdout.strip()
+            expected = await self._git_result(["merge-tree", "--write-tree", parents[0], second_parent], path)
+            if not expected.ok or tree != expected.stdout.splitlines()[0].strip():
+                return False
+            head = parents[0]
+        return head == base_commit
 
     async def tree_files(self, path: Path, commit: str, paths: list[str]) -> tuple[str, dict[str, dict]]:
         """Read files from an immutable commit/tree object without checkout or executing contents."""

@@ -52,7 +52,7 @@ implementación y validación; no convierte la especificación completa en funci
 | Registro y especialistas | `registry.py`, `agents.py` | Plantillas declarativas añadidas; skills externas pendientes |
 | DAG y límites | `plan.py`, `brain/goals.py` | Equipos explícitos y selección por modelo; validación del segundo incremento pendiente |
 | Persistencia y recuperación | `models.py`, `store.py`, leases del Brain | TTL y límites persistentes implementados; validación pendiente |
-| Programación | `brain/code_flow.py`, `code/`, pruebas Git | Revisión y continuidad secuencial implementadas; validar recuperación; integración paralela pendiente |
+| Programación | `brain/code_flow.py`, `code/`, pruebas Git | Revisión, continuidad secuencial e integración paralela limpia implementadas; falta validar el flujo completo y recuperación |
 | Contratos y eventos | `api/`, `tests/capture_fixture.py` | Negociación implementada y fixtures recapturados/sincronizados; compatibilidad amplia pendiente |
 | Salud | `/healthz`, `/readyz`, `/v1/readiness` | Sondas de infraestructura/MCP/A2A y observación multimedia implementadas; validación pendiente |
 | Evidencias | `execution_evidence.py`, tests, diffs, commits y aprobaciones | Instantáneas de tareas implementadas; faltan recibos específicos de PC/proveedores/despliegues |
@@ -106,19 +106,19 @@ siendo necesaria según `CLAUDE.md`.
 | P1-01 | Plantillas declarativas | IMPLEMENTED |
 | P1-02 | Validación de agentes | PARTIAL: TTL y presupuesto persistentes implementados; validación funcional pendiente |
 | P1-03 | Planificador y demo de proyecto | PARTIAL: selección automática implementada; demos al final |
-| P1-04 | Ciclo de vida y recuperación | PARTIAL: límites persistentes y recuperación conservadora de worktrees; validación pendiente |
+| P1-04 | Ciclo de vida y recuperación | PARTIAL: límites persistentes, reintento, reanudación con worktree persistente y bloqueo sin reset si falta el worktree probados; pérdida de host/workspace y procesos externos pendientes |
 | P1-05 | Supervisión independiente antes de apply | IMPLEMENTED: equipos explícitos con endpoint de código |
-| P1-06 | API/UI de instancias | PARTIAL: catálogo, evidencia, cancelación/reintento MADI; validación pendiente |
+| P1-06 | API/UI de instancias | PARTIAL: catálogo/evidencia y cancelación/reintento; MADI valida el estado actual de la tarea seleccionada antes de habilitar controles; validación manual pendiente |
 | P1-07 | Skills versionadas | PARTIAL: catálogo, ECC acotado, selección automática/manual y auditoría; ampliación y validación pendientes |
-| P2-01 | Project Architect | PARTIAL: `project-v1`, blueprint, manifiesto y pruebas de integración simuladas; demo y validación externa pendientes |
-| P2-02 | Equipos y coordinación de archivos | PARTIAL: escritores secuenciales por commit; integración paralela pendiente |
-| P2-03 | Contexto AST/LSP | PARTIAL: `repo_symbols` añade outline y ocurrencias sintácticas Python; resolución semántica, más lenguajes y LSP pendientes |
+| P2-01 | Project Architect | PARTIAL: blueprint y manifiesto Git, evaluación QA de criterios ligada al commit/tree y visible en MADI; demo, captura de objetivo completo y validación externa pendientes |
+| P2-02 | Equipos y coordinación de archivos | PARTIAL: escritores paralelos en worktrees separados convergen en un escritor final; inicialización/refresco de espejo Git serializado por repositorio; reintento integral probado y contrato HTTP/SSE cubierto; captura con servidor real y validación manual pendientes |
+| P2-03 | Contexto AST/LSP | PARTIAL: `repo_symbols` añade outline Python AST y patrones JS/TS, ocurrencias sintácticas multi-lenguaje; parser completo, resolución semántica y LSP pendientes |
 | P2-04 | Integración Git y PR | PARTIAL: worktrees y aprobaciones existentes |
 | P2-05 | QA unitarias/integración/e2e | PARTIAL: runner existente |
 | P2-06 | Auto-fix | PARTIAL: ciclo existente |
-| P2-07 | Scanners de seguridad | PARTIAL: `repo_security_scan` añade heurísticas AST Python PYSEC001–005; scanners dedicados, dependencias y otros lenguajes pendientes |
+| P2-07 | Scanners de seguridad | PARTIAL: `repo_security_scan` añade heurísticas AST Python PYSEC001–007 (incluidos `os.system`/`os.popen` con alias) y patrones textuales JS/TS JSSEC001–002; scanners dedicados, dependencias y análisis semántico siguen pendientes |
 | P2-08 | Entregables completos | PARTIAL: manifiesto coteja paths únicos, blob IDs/tamaños Git y snapshot; evaluación QA cubre cada criterio con referencias al árbol y comprobaciones registradas, visible en MADI; es juicio del agente, no verificación objetiva, y falta validar calidad/cobertura funcional |
-| P3-01 | Modelo de entornos | PENDING |
+| P3-01 | Modelo de entornos | PARTIAL: configuración declarativa por repositorio para development/staging/production, cadena de promoción y aprobación obligatoria en production; sin motor ni despliegues |
 | P3-02 | Motor de releases | PENDING |
 | P3-03 | Adaptadores CI/CD y despliegue | PENDING |
 | P3-04 | Generación CI/CD | PENDING |
@@ -297,8 +297,8 @@ Código implementado, pendiente de validación funcional:
 
 - MADI separa finalización, respaldo documental, tareas fallidas/canceladas y cambios
   propuestos sin aplicar. Rechaza conteos de verificación incompletos o inválidos.
-- `MAD_TEAM_WRITER_HANDOFF_ENABLED=false`: opción para varios escritores en una cadena
-  de dependencias directas o transitivas. Escritores paralelos siguen rechazados.
+- `MAD_TEAM_WRITER_HANDOFF_ENABLED=false`: opción para traspaso secuencial o ramas de
+  escritores paralelos con una tarea final que depende de todos.
 - Cada worktree hereda un commit de la etapa anterior terminada. Cada nuevo diff pasa
   sus comprobaciones, guard, revisión independiente y aprobación; no hay merge automático.
 - Base, escritor anterior y resultado conservado persisten en tareas y se exponen en
@@ -312,14 +312,15 @@ Código implementado, pendiente de validación funcional:
 
 No hay tablas SQL nuevas ni dependencias nuevas. No se habilitó la opción en configuración
 operativa ni se publicaron cambios. Los límites de coordinación siguen siendo por objetivo;
-no se implementaron integración paralela, PR, lock global ni worktrees entre varios hosts.
+no hay PR automático, lock global ni worktrees entre varios hosts.
 
 Checklist de implementación restante:
 
 - [ ] Salud de proveedores adicionales y observaciones compartidas entre API/workers.
 - [ ] Ampliar adaptaciones externas revisadas y workflow verificable; evaluar hooks/AgentShield sin instalación automática.
 - [ ] Project Architect y entregables completos de P2.
-- [ ] Integración de escritores paralelos y resolución de conflictos.
+- [ ] Endurecer y validar integración de escritores paralelos; la integración limpia y el bloqueo
+  de conflictos ya están implementados, no hay resolución automática de conflictos.
 - [x] Contexto AST Python de solo lectura (`repo_symbols`) con outline y búsqueda limitada de ocurrencias de identificadores.
 - [ ] Resolución semántica de referencias, otros lenguajes e integración LSP.
 - [x] Escáner heurístico Python local, acotado y sin ejecución ni red (`repo_security_scan`).
@@ -329,7 +330,7 @@ Checklist de implementación restante:
 
 Último bloque, además de las validaciones ya registradas:
 
-- [ ] Cadenas directas/transitivas, ciclos, escritores paralelos y revocación del flag.
+- [ ] Cadenas directas/transitivas, ciclos, DAG paralelos complejos y revocación del flag.
 - [ ] Herencia tras apply aprobado y etapa sin cambios; rechazo y fallo impiden continuidad.
 - [ ] Cambio de HEAD/rama/repositorio, commits creados por comandos y worktree perdido.
 - [ ] Reinicio y reintento tras commit/push fallido; preservación de diff/revisión y push por SHA.
@@ -338,7 +339,28 @@ Checklist de implementación restante:
 
 Comprobaciones estáticas del cuarto incremento: Ruff sin errores; Svelte/TypeScript con
 cero errores y cero advertencias; `git diff --check` correcto en ambos repositorios.
-No se ejecutaron pruebas funcionales ni demos, ni se recapturaron contratos.
+
+## Extensión P2-02: integración paralela conservadora
+
+- El plan permite escritores paralelos solo si un único escritor final depende de todos ellos;
+  la función sigue apagada por `MAD_TEAM_WRITER_HANDOFF_ENABLED=false`.
+- Cada escritor conserva worktree y commit en su rama. La tarea final espera a sus padres
+  completados, exige que compartan la misma base y combina commits usando `git merge-tree`.
+- Si hay conflicto, cambió un resultado padre o el worktree de integración está sucio, se
+  bloquea antes de modificar las ramas de origen; no se resuelven conflictos automáticamente.
+- La rama propia de integración conserva la ascendencia de todos los padres. Checks, revisión
+  independiente y aprobación siguen aplicándose al cambio de la tarea integradora; no hay
+  push ni merge a la rama principal implícito.
+- MADI valida y muestra los IDs de tareas padre y commits integrados. Los campos nuevos son
+  aditivos; clientes anteriores pueden ignorarlos.
+
+Validación de este incremento: suite completa MAD, **288 correctas y 6 omitidas**; suite
+completa MADI, **619 correctas**; Ruff y formato correctos; `npm run check`, cero errores y
+advertencias. Las pruebas cubren planificación/instanciación, merge Git local limpio, conflicto
+sin alterar ramas de origen y rechazo de worktree sucio. El reinicio/reintento del flujo de equipo
+con merge ya persistido y la superficie HTTP/SSE se cubrieron después en los incrementos 19 y 20.
+La captura real con servidor/proveedores y la revisión manual siguen pendientes; P2-02 permanece
+PARTIAL. Vite emitió su aviso previo de futura carga nativa de configuración; no afectó las pruebas.
 
 ## Quinto incremento: consultas de integraciones y observación multimedia
 
@@ -730,3 +752,142 @@ Validación focalizada: 63 pruebas de Project Architect y code-agent pasaron; su
 
 Validación: MAD **281 passed/6 skipped**; MADI Project Architect 5 passed; `npm run check`
 sin errores ni advertencias; Ruff, formato y `git diff --check` correctos.
+
+## Incremento 17 — 2026-10-20: outline sintáctico JavaScript/TypeScript
+
+- `repo_symbols` conserva el outline AST y las referencias Python, y ahora incluye archivos
+  `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts` y `.cts` dentro de los mismos límites.
+- Para JavaScript/TypeScript reporta declaraciones de clases, interfaces, enums, tipos,
+  funciones y funciones flecha ligadas a `const`/`let`/`var`. Las referencias opcionales son
+  coincidencias sintácticas por token y pueden incluir comentarios/cadenas.
+- No instala dependencias, ejecuta código ni consulta LSP. Los patrones no implementan un parser
+  completo, por lo que pueden omitir formas sintácticas; no hacen resolución semántica.
+
+Validación: `test_file_tools_run_off_the_event_loop` cubre outline y ocurrencias de TypeScript
+junto con la regresión Python; suite MAD completa **288 passed/6 skipped**, Ruff y formato
+correctos. P2-03 sigue PARTIAL: faltan parser completo, más lenguajes según necesidad,
+resolución semántica y/o LSP.
+
+## Incremento 18 — 2026-10-20: modelo declarativo de entornos
+
+- `RepoConfig` acepta configuración opcional con niveles fijos `development`, `staging` y
+  `production`; los entornos no declarados permanecen deshabilitados y no cambia la configuración
+  de repositorios existentes.
+- La validación exige la cadena de promoción para cada nivel habilitado y aprobación obligatoria
+  en production. No añade ejecución de releases, adaptadores, secretos ni operaciones de red.
+- P3-01 queda PARTIAL: faltan el contrato de releases y su integración funcional. P3-02 en
+  adelante permanece pendiente; este modelo no se presenta como capacidad de despliegue.
+
+## Incremento 19 — 2026-10-20: recuperación de integración paralela
+
+- Se añadió recuperación para una interrupción después de crear el merge commit y antes de guardar
+  su evidencia. Solo reconoce el resultado cuando el worktree está limpio, la cadena de padres
+  coincide con los commits registrados y cada árbol vuelve a coincidir con `merge-tree`.
+- La prueba integral expuso además una carrera al crear/refrescar el espejo bare durante el primer
+  uso concurrente. `Git.sync` serializa ahora las operaciones por repositorio dentro del proceso;
+  el escenario se prueba sin precrear el espejo.
+- Cualquier HEAD alternativo, commit añadido o cambio local se rechaza; no se reescriben las ramas
+  fuente ni se recupera contenido que no corresponda a la integración verificada.
+- Prueba de integración del Brain con dos escritores reales sobre worktrees temporales: simula
+  interrupción tras actualizar el merge, comprueba el reintento automático, la recuperación de
+  los commits registrados y la aprobación independiente de cada cambio; repetida tres veces para
+  cubrir la inicialización concurrente del espejo.
+- Validación tras el incremento: MAD **291 passed, 6 skipped**; Ruff y formato correctos;
+  MADI `npm.cmd run check` sin errores ni advertencias.
+- P2-02 continúa PARTIAL hasta recapturar con un servidor real/equipo completado y completar la
+  prueba manual.
+
+## Incremento 20 — 2026-10-20: contrato HTTP/SSE de merge receipts
+
+- Se añadió cobertura HTTP de los endpoints de evidencia e instancias y del flujo SSE con
+  reconexión por `after`, validando los campos camelCase de ascendencia de tareas y commits
+  integrados.
+- La prueba usa una tarea persistida con recibos sintéticos para aislar serialización y transporte;
+  el merge real y su reintento se cubren por separado en la prueba integral del incremento 19.
+- La prueba comprueba serialización y transporte con una tarea persistida sintética; no es una
+  recaptura de un equipo paralelo real ni una prueba MADI extremo a extremo. P2-02 sigue PARTIAL
+  por validación del producto y prueba manual.
+
+## Incremento 21 — 2026-10-20: heurísticas de seguridad JavaScript/TypeScript
+
+- `repo_security_scan` conserva las reglas AST Python y acepta archivos y árboles JavaScript/
+  TypeScript dentro de los límites previos. Añade detección textual de `eval(...)` y `new Function`.
+- Las reglas JS/TS pueden coincidir en comentarios y cadenas; son hallazgos potenciales, no
+  análisis de flujo de datos, certificación de seguridad ni sustituto de un scanner dedicado.
+- Prueba focalizada: reglas positivas, exclusión de `object.eval`, falsos positivos documentados
+  en comentarios y descripción de cobertura. Suite MAD: **293 passed, 6 skipped**; Ruff, formato
+  y `git diff --check` correctos. MADI `npm.cmd run check`: cero errores y advertencias.
+
+## Incremento 22 — 2026-10-20: reintento de tareas de código fallidas
+
+- Se añadió una regresión del ciclo completo: un intento agotado conserva los cambios en el mismo
+  worktree sin commit ni aprobación; el reintento modifica ese worktree, genera un diff nuevo y
+  exige una aprobación `apply` cuyo hash se verifica contra la acción y el diff nuevos.
+- El reintento conserva internamente el motivo del fallo anterior para incluirlo en el prompt del
+  agente; el contexto transitorio no se expone en eventos de tarea.
+- La prueba confirma que el commit aprobado desciende del HEAD original del worktree y que la rama
+  principal del repositorio no recibe el cambio. El push se desactiva en este caso para aislar
+  explícitamente la aprobación de apply.
+- Esto cubre el reintento de código en MAD, no la recuperación de procesos/host ni la validación
+  funcional de la UI MADI. P1-04 continúa PARTIAL.
+- Validación: MAD **294 passed, 6 skipped**; Ruff check y formato correctos; `git diff --check`
+  correcto (solo avisos preexistentes de normalización CRLF en dos archivos).
+
+## Incremento 23 — 2026-10-20: evaluación de criterios de Project Architect
+
+- La tarea QA entrega una afirmación estructurada por criterio de aceptación, con estado,
+  justificación y referencias a archivos del manifiesto o comprobaciones del intento.
+- MAD rechaza criterios omitidos, repetidos o modificados, referencias fuera del commit/árbol,
+  checks de otro árbol, estados `supported` sin un check aprobado y recibos obsoletos.
+  La evaluación guarda snapshot ligado al blueprint, commit, árbol y checks.
+- MADI valida la cobertura y referencias antes de mostrar la matriz, indica si corresponde a la
+  entrega actual o es histórica y advierte que el dictamen del agente no es prueba objetiva ni
+  aprobación humana.
+- El alcance mejora trazabilidad, no verifica semánticamente el contenido ni garantiza que se
+  satisfagan los criterios. P2-01 y P2-08 permanecen PARTIAL.
+- Validación automatizada: MAD **294 passed, 6 skipped**; MADI **619 tests passed**;
+  Ruff/formato y `npm.cmd run check` correctos. `git diff --check` correcto con avisos
+  preexistentes de normalización CRLF en dos archivos MAD.
+
+## Incremento 24 — 2026-10-20: apagado ordenado y reanudación de código
+
+- `Brain.stop()` ahora espera a que el supervisor, los drivers y las tareas canceladas terminen
+  su limpieza. Así las aprobaciones abiertas se cierran antes de iniciar otro runner, mientras el
+  estado persistido del objetivo se conserva para reanudar.
+- Se añadió una prueba de reemplazo del runner mientras una tarea de código espera apply:
+  reconstruye `CodeService` y `Git` desde el mismo almacenamiento local, conserva el worktree,
+  vuelve a ejecutar la tarea y solicita una aprobación nueva antes del commit. La prueba de
+  failover ahora exige el cierre `cancelled` correspondiente al apagado ordenado y confirma
+  que la tarea vuelve a pedir aprobación.
+- Los flujos de código validan ahora estrictamente el worktree registrado. Si falta su directorio
+  pero permanece la rama de tarea, MAD bloquea la reanudación y pide un plan nuevo, sin recrear
+  ni resetear esa rama. Se cubre con la prueba parametrizada que elimina el worktree mientras la
+  tarea espera aprobación.
+- Esta prueba reutiliza base de datos y almacenamiento local dentro del proceso de test; no prueba
+  pérdida de host, workspace no compartido ni terminación de procesos externos. P1-04 continúa
+  PARTIAL.
+- Validación tras ambos incrementos: MAD **296 passed, 6 skipped**; suites de código,
+  control-plane y scale-out aprobadas; Ruff/formato correctos; `git diff --check` correcto con
+  avisos preexistentes de normalización CRLF en dos archivos MAD.
+
+## Incremento 25 — 2026-10-20: controles MADI ligados a la tarea seleccionada
+
+- `canCancelTask` y `canRetryTask` ahora consultan la tarea vigente dentro del objetivo
+  seleccionado, en vez de confiar en el estado de un objeto `Task` potencialmente obsoleto.
+  Esto evita habilitar acciones para IDs ajenos o estados anteriores recibidos antes de una
+  actualización del grafo.
+- Prueba unitaria: permite cancelar/reintentar con el estado actual y rechaza una tarea de otro
+  objetivo o un objeto obsoleto que indique un estado ya sustituido. La UI continúa usando las
+  mismas operaciones de API; no cambian permisos del servidor.
+- P1-06 permanece PARTIAL hasta validar manualmente los controles en la aplicación y contra MAD.
+- Validación automatizada: MADI **620 tests passed**; `npm.cmd run check` sin errores ni
+  advertencias. La suite completa MAD del incremento 24 fue **297 passed, 6 skipped**;
+  Ruff/formato correctos.
+
+## Incremento 26 — 2026-10-20: patrones adicionales de comandos shell en Python
+
+- `repo_security_scan` informa `PYSEC006` para `os.system` y `PYSEC007` para `os.popen`.
+  La resolución AST reconoce módulos y funciones importados con alias; las llamadas a otras
+  funciones del módulo `os` no se marcan.
+- Son hallazgos potenciales que requieren revisar el contexto y la fuente de los argumentos.
+  El scanner sigue sin analizar flujo de datos y no es una certificación.

@@ -12,6 +12,7 @@ import pytest
 
 from mad_api.agent_factory import TeamTask
 from mad_api.agents import AgentRun
+from mad_api.brain import Brain
 from mad_api.brain.base import Blocked, Run
 from mad_api.code import testparse
 from mad_api.code.exec import CommandResult, Limits, run_command_sync
@@ -162,6 +163,40 @@ def test_repository_config_is_strict():
         del os.environ["MAD_TEST_GIT_TOKEN"]
 
 
+def test_deployment_environments_are_opt_in_and_validate_promotion_order():
+    base = {"url": "https://git.example/r.git"}
+    assert RepoConfig.model_validate(base).environments == {}
+
+    config = RepoConfig.model_validate(
+        {
+            **base,
+            "environments": {
+                "development": {"enabled": True},
+                "staging": {"enabled": True},
+                "production": {"enabled": True, "approvalRequired": True},
+            },
+        }
+    )
+    assert config.environments["production"].approval_required
+    assert config.model_dump(by_alias=True)["environments"]["production"]["approvalRequired"]
+
+    with pytest.raises(ValueError, match="requires enabled development"):
+        RepoConfig.model_validate({**base, "environments": {"staging": {"enabled": True}}})
+    with pytest.raises(ValueError, match="requires enabled staging"):
+        RepoConfig.model_validate({**base, "environments": {"production": {"enabled": True}}})
+    with pytest.raises(ValueError, match="production environments must require approval"):
+        RepoConfig.model_validate(
+            {
+                **base,
+                "environments": {
+                    "production": {"enabled": False, "approvalRequired": False},
+                },
+            }
+        )
+    with pytest.raises(ValueError):
+        RepoConfig.model_validate({**base, "environments": {"preview": {"enabled": True}}})
+
+
 def test_a_mounted_repository_is_trusted_only_at_its_path(tmp_path):
     """A host folder mounted into Docker shows another owner; git trusts only that path, from
     the HOME MAD gives it (git ignores `safe.directory` from -c for a local clone)."""
@@ -201,6 +236,90 @@ async def test_worktree_diff_commit_and_push_to_a_task_branch(origin, tmp_path):
     assert not path.exists()
     with pytest.raises(GitError):
         g.worktree_path("../x", "c1")
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+async def test_parallel_writer_integration_merges_cleanly_or_preserves_worktrees_on_conflict(
+    origin, tmp_path, conflict
+):
+    g = Git(tmp_path / "parallel-work")
+    cfg = repo_config(origin)
+    base = git(origin, "rev-parse", "main")
+    first = await g.worktree("calc", cfg, "g-2", "writer-a", start_commit=base, strict=True)
+    second = await g.worktree("calc", cfg, "g-2", "writer-b", start_commit=base, strict=True)
+    (first / "left.txt").write_text("left\n", encoding="utf-8")
+    (second / ("left.txt" if conflict else "right.txt")).write_text(
+        "conflicting left\n" if conflict else "right\n", encoding="utf-8"
+    )
+    first_commit = await g.commit(first, "writer a")
+    second_commit = await g.commit(second, "writer b")
+    integration = await g.worktree(
+        "calc",
+        cfg,
+        "g-2",
+        "integrate",
+        start_commit=first_commit,
+        strict=True,
+    )
+
+    if conflict:
+        with pytest.raises(GitError, match="conflict"):
+            await g.merge_commits(integration, [second_commit], expected_head=first_commit)
+        assert await g.head(integration) == first_commit
+        assert git(integration, "status", "--porcelain") == ""
+    else:
+        merged = await g.merge_commits(integration, [second_commit], expected_head=first_commit)
+        assert await g.head(integration) == merged
+        assert (integration / "left.txt").read_text(encoding="utf-8") == "left\n"
+        assert (integration / "right.txt").read_text(encoding="utf-8") == "right\n"
+        assert set(git(integration, "show", "-s", "--format=%P", merged).split()) == {
+            first_commit,
+            second_commit,
+        }
+    assert git(first, "rev-parse", "HEAD") == first_commit
+    assert git(second, "rev-parse", "HEAD") == second_commit
+
+
+async def test_parallel_integration_refuses_a_dirty_task_worktree(origin, tmp_path):
+    g = Git(tmp_path / "parallel-work")
+    cfg = repo_config(origin)
+    base = git(origin, "rev-parse", "main")
+    path = await g.worktree("calc", cfg, "g-3", "integrate", start_commit=base, strict=True)
+    (path / "local.txt").write_text("preserve\n", encoding="utf-8")
+
+    with pytest.raises(GitError, match="local changes"):
+        await g.merge_commits(path, [base], expected_head=base)
+
+    assert await g.head(path) == base
+    assert (path / "local.txt").read_text(encoding="utf-8") == "preserve\n"
+
+
+async def test_parallel_integration_recovery_accepts_only_the_recorded_merge_tree(origin, tmp_path):
+    g = Git(tmp_path / "parallel-recovery")
+    cfg = repo_config(origin)
+    base = git(origin, "rev-parse", "main")
+    first = await g.worktree("calc", cfg, "g-4", "writer-a", start_commit=base, strict=True)
+    second = await g.worktree("calc", cfg, "g-4", "writer-b", start_commit=base, strict=True)
+    (first / "left.txt").write_text("left\n", encoding="utf-8")
+    (second / "right.txt").write_text("right\n", encoding="utf-8")
+    first_commit = await g.commit(first, "writer a")
+    second_commit = await g.commit(second, "writer b")
+    integration = await g.worktree(
+        "calc",
+        cfg,
+        "g-4",
+        "integrate",
+        start_commit=first_commit,
+        strict=True,
+    )
+
+    merged = await g.merge_commits(integration, [second_commit], expected_head=first_commit)
+    assert await g.is_recoverable_parallel_merge(integration, first_commit, [first_commit, second_commit])
+
+    (integration / "right.txt").write_text("tampered\n", encoding="utf-8")
+    assert not await g.is_recoverable_parallel_merge(integration, first_commit, [first_commit, second_commit])
+    await g._git(["reset", "--hard", merged], integration)
+    assert not await g.is_recoverable_parallel_merge(integration, first_commit, [first_commit, base])
 
 
 async def test_tree_file_receipts_bind_nonempty_regular_files_to_git_blobs(tmp_path):
@@ -475,6 +594,149 @@ async def test_autofix_limit_keeps_the_diff_and_asks_nothing(code_env):
     assert "mad/" not in git(origin, "branch", "-a")
 
 
+async def test_failed_code_task_retry_reuses_worktree_and_requires_fresh_apply(code_env):
+    env, origin = code_env
+    env.brain.code.repos.repos["calc"].push = False
+    _, ana = await setup_people(env)
+    env.settings.code_max_fix_iterations = 1
+    failing_runner = CodeRunner(env.brain.runner, fix_on=0)
+    env.brain.runner = failing_runner
+    goal_id, approvals = await drive(env, ana, "Arregla add con reintento", {"apply": True})
+    failed = env.brain.goal(ana, goal_id).task("c1")
+    assert failed.state == "failed" and failed.diff["commit"] is None
+    assert approvals == []
+    failed_diff_sha = failed.diff["sha256"]
+    worktree = env.brain.code.git.worktree_path(goal_id, "c1")
+    branch_before = git(worktree, "rev-parse", "HEAD")
+    assert "attempt 1" in (worktree / "calc.py").read_text(encoding="utf-8")
+
+    retry_runner = CodeRunner(env.brain.runner, fix_on=1)
+    env.brain.runner = retry_runner
+    events = env.brain.bus.subscribe(ana.id)
+    env.brain.retry_task(ana, goal_id, "c1")
+    approvals = []
+    async with asyncio.timeout(60):
+        while True:
+            event = await events.get()
+            if event["type"] == "plan":
+                retry_task = next(task for task in event["tasks"] if task["id"] == "c1")
+                assert "retryContext" not in retry_task
+            if event["type"] == "approval":
+                approvals.append(event["approval"])
+                env.brain.answer(ana, event["approval"]["id"], True)
+            if event["type"] == "done" and event["goalId"] == goal_id:
+                break
+
+    retried = env.brain.goal(ana, goal_id).task("c1")
+    assert retried.state == "done", retried.error
+    assert retried.attempts == 1
+    assert retry_runner.attempts == 1
+    assert retry_runner.prompts and "FAILED_AUTOFIX_LIMIT" in retry_runner.prompts[0]
+    assert retried.diff["sha256"] != failed_diff_sha
+    assert retried.diff["commit"] == git(worktree, "rev-parse", "HEAD")
+    assert git(worktree, "rev-parse", "HEAD^") == branch_before
+    assert (worktree / "calc.py").read_text(encoding="utf-8") == FIXED
+    assert [approval["kind"] for approval in approvals] == ["apply"]
+    from mad_api.policy import Action, ActionClass, Risk
+
+    files = retried.diff["files"]
+    stat = f"{len(files)} files, +{retried.diff['insertions']} -{retried.diff['deletions']}"
+    apply_action = Action(
+        kind="apply",
+        cls=ActionClass.WRITE,
+        actor=retried.agent,
+        target=f"calc:{retried.diff['branch']}",
+        summary=f"commit {stat} to {retried.diff['branch']} in calc",
+        risk=Risk.HIGH,
+        detail={
+            "diffSha256": retried.diff["sha256"],
+            "files": files[:200],
+            "permissions": ["repo:calc:commit"],
+        },
+    )
+    assert approvals[0]["actionHash"] == apply_action.hash(goal_id)
+    assert approvals[0]["actionHash"] != failed_diff_sha
+    assert git(origin, "show", "main:calc.py") + "\n" == BUGGY
+
+
+@pytest.mark.parametrize("remove_worktree", [False, True])
+async def test_code_task_restart_reuses_worktree_and_reasks_for_apply(code_env, tmp_path, remove_worktree):
+    env, origin = code_env
+    env.brain.code.repos.repos["calc"].push = False
+    _, ana = await setup_people(env)
+    first_runner = CodeRunner(env.brain.runner, fix_on=1)
+    env.brain.runner = first_runner
+    events = env.brain.bus.subscribe(ana.id)
+    goal_id = await env.brain.submit(ana, "Arregla add y conserva el cambio", [], None, "es", repo="calc")
+
+    first_approval = None
+    async with asyncio.timeout(30):
+        while first_approval is None:
+            event = await events.get()
+            if event["type"] == "approval":
+                first_approval = event["approval"]
+    assert first_approval["kind"] == "apply"
+    worktree = env.brain.code.git.worktree_path(goal_id, "c1")
+    assert (worktree / "calc.py").read_text(encoding="utf-8") == FIXED
+
+    await env.brain.stop()
+    assert env.store.pending_item(first_approval["id"]).status == "cancelled"
+    assert env.store.claim_goal(goal_id, env.settings.instance_id, ttl_ms=-1)[0]
+    if remove_worktree:
+        import shutil
+
+        shutil.rmtree(worktree)
+
+    retry_runner = CodeRunner(env.brain.runner, fix_on=1)
+    repo_configs = env.brain.code.repos
+    workdir = env.brain.code.git.workdir
+    restarted_code = CodeService(
+        repo_configs,
+        Git(workdir),
+        LocalRunner(repo_configs, workdir, Limits(timeout_s=120)),
+    )
+    restarted = Brain(
+        env.settings.model_copy(update={"instance_id": "code-restart"}),
+        env.store,
+        env.kb,
+        env.brain.llm,
+        env.brain.router,
+        env.brain.guard,
+        retry_runner,
+        env.brain.bus,
+        tmp_path / "artifacts",
+        code=restarted_code,
+    )
+    restarted.start()
+    approvals = []
+    async with asyncio.timeout(60):
+        while True:
+            event = await events.get()
+            if event["type"] == "approval":
+                approvals.append(event["approval"])
+                restarted.answer(ana, event["approval"]["id"], True)
+            if event["type"] == "done" and event["goalId"] == goal_id:
+                break
+
+    resumed = restarted.goal(ana, goal_id).task("c1")
+    assert env.store.pending_item(first_approval["id"]).status == "cancelled"
+    if remove_worktree:
+        assert resumed.state == "failed"
+        assert "recorded worktree is missing" in resumed.error
+        assert retry_runner.attempts == 0 and approvals == []
+        assert not worktree.exists()
+    else:
+        assert resumed.state == "done", resumed.error
+        assert resumed.attempts == 2
+        assert retry_runner.attempts == 1
+        assert len(approvals) == 1 and approvals[0]["kind"] == "apply"
+        assert approvals[0]["id"] != first_approval["id"]
+        assert restarted_code.git.worktree_path(goal_id, "c1") == worktree
+        assert (worktree / "calc.py").read_text(encoding="utf-8") == FIXED
+    assert git(origin, "show", "main:calc.py") + "\n" == BUGGY
+    await restarted.stop()
+
+
 async def test_denied_diff_is_not_committed(code_env):
     env, _ = code_env
     _, ana = await setup_people(env)
@@ -560,6 +822,84 @@ async def test_approved_team_runs_real_tests_and_requires_apply(code_env, revoke
         assert git(worktree, "show", "HEAD:calc.py") + "\n" == FIXED
     stored = env.store.load_goal(gid)
     assert [t.template_id for t in stored.tasks if t.kind == "planned"] == ["architect", "backend", "qa"]
+
+
+async def test_parallel_team_recovers_after_merge_commit_before_persisting_evidence(code_env, monkeypatch):
+    env, origin = code_env
+    _, ana = await setup_people(env)
+    env.settings.agent_factory_enabled = True
+    env.settings.team_writer_handoff_enabled = True
+    env.brain.code.repos.repos["calc"].push = False
+    original_merge = env.brain.code.git.merge_commits
+    interrupted = False
+
+    async def interrupt_once(path, commits, *, expected_head):
+        nonlocal interrupted
+        merged = await original_merge(path, commits, expected_head=expected_head)
+        if not interrupted:
+            interrupted = True
+            raise RuntimeError("simulated interruption after merge commit")
+        return merged
+
+    monkeypatch.setattr(env.brain.code.git, "merge_commits", interrupt_once)
+
+    class ParallelRunner:
+        async def run(self, spec, prompt, endpoint, tools, max_rounds, timeout_s):
+            from mad_api.agents import AgentRun
+            from mad_api.models import Usage
+
+            if spec.role_name == "code-reviewer":
+                return AgentRun('{"status":"approved","findings":[]}', Usage(input_tokens=10), endpoint.model)
+            if spec.id != "code":
+                return await env.brain.runner.run(spec, prompt, endpoint, tools, max_rounds, timeout_s)
+
+            by = {tool.name: tool for tool in tools}
+            if "writer-alpha" in prompt or "writer-beta" in prompt:
+                result = await by["repo_write"].run("calc.py", FIXED)
+                assert not result.startswith("Error"), result
+            assert (await by["repo_run"].run("test")).startswith("Tests ")
+            return AgentRun("Repository task completed.", Usage(input_tokens=10), endpoint.model)
+
+    env.brain.runner = ParallelRunner()
+    team = [
+        TeamTask(id="alpha", template_id="backend", title="writer-alpha", instructions="writer-alpha"),
+        TeamTask(id="beta", template_id="backend", title="writer-beta", instructions="writer-beta"),
+        TeamTask(
+            id="integrate",
+            template_id="backend",
+            title="integrate",
+            instructions="integration",
+            depends_on=["alpha", "beta"],
+        ),
+    ]
+    events = env.brain.bus.subscribe(ana.id)
+    goal_id = await env.brain.submit(ana, "Implement parallel changes", [], None, "en", repo="calc", team=team)
+    approvals = []
+    async with asyncio.timeout(60):
+        while True:
+            event = await events.get()
+            if event["type"] == "approval":
+                approval = event["approval"]
+                approvals.append(approval)
+                env.brain.answer(ana, approval["id"], True)
+            if event["type"] == "done":
+                break
+
+    goal = env.brain.goal(ana, goal_id)
+    integration = goal.task("integrate")
+    assert interrupted, [(task.id, task.state, task.error) for task in goal.tasks]
+    assert goal.state == "done", integration.error
+    assert integration.state == "done"
+    assert integration.attempts == 2
+    assert integration.repository_merge_parents == [
+        goal.task("alpha").repository_result_commit,
+        goal.task("beta").repository_result_commit,
+    ]
+    assert integration.repository_base_commit == integration.repository_result_commit
+    assert len([approval for approval in approvals if approval["kind"] == "apply"]) == 2
+    audit = env.store.audit_of(goal_id)
+    assert any("recovered parallel writer integration alpha,beta" in item["detail"] for item in audit)
+    assert git(origin, "show", "main:calc.py") + "\n" == BUGGY
 
 
 @pytest.mark.parametrize("omit_readme", [False, True])

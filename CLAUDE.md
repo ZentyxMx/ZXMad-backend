@@ -107,10 +107,12 @@ y límites persistentes de instancia `MAD_TEAM_TASK_TTL_S`, `MAD_TEAM_TASK_TOKEN
 nuevas operaciones sobre consumo reportado, sin garantizar reserva exacta de gasto externo.
 
 `MAD_TEAM_WRITER_HANDOFF_ENABLED=false` mantiene un escritor por equipo por defecto.
-Al habilitarlo, los escritores forman una cadena y heredan commits de etapas terminadas;
-no se comparten cambios sin commit ni se integran escritores paralelos. La recuperación
-comprueba repositorio, rama y último commit conservado; un worktree perdido requiere un
-nuevo plan. Detalles y validaciones pospuestas en `docs/roadmap-mad-madi-2.md`.
+Al habilitarlo, los escritores pueden formar una cadena o ramas paralelas que convergen en
+una tarea final de integración. Esta exige commits aprobados y base común, usa merge-tree
+sin resolución automática de conflictos y preserva las ramas de origen. Checks, revisión y
+aprobación siguen siendo obligatorios; no se integra a main ni se hace push implícito.
+La recuperación comprueba repositorio, rama y último commit conservado; un worktree perdido
+requiere un nuevo plan. Detalles y validaciones pospuestas en el roadmap.
 
 Readiness también consulta ping de sesiones MCP abiertas y tarjetas A2A, sin ejecutar
 herramientas ni enviar tareas. Imagen/video exponen observaciones de invocaciones reales,

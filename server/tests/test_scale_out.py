@@ -102,7 +102,7 @@ async def test_a_dead_runner_s_goal_moves_to_another_process(env, tmp_path, risk
     b = other(env, tmp_path, "process-b")
     b.start()
     assert gid in b.runs
-    assert env.store.pending_item(ev["approval"]["id"]).status == "expired"
+    assert env.store.pending_item(ev["approval"]["id"]).status == "cancelled"
     ev = None
     while ev is None or ev["type"] != "approval":
         ev = await asyncio.wait_for(q.get(), 10)

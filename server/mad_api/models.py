@@ -6,7 +6,7 @@ from __future__ import annotations
 import time
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 GoalState = Literal[
@@ -77,7 +77,9 @@ class Task(Camel):
     template_version: int | None = None
     skills: list[SkillRef] = Field(default_factory=list, max_length=3)
     repository_parent_task_id: str | None = None
+    repository_parent_task_ids: list[str] = Field(default_factory=list, max_length=30)
     repository_base_commit: str | None = None
+    repository_merge_parents: list[str] = Field(default_factory=list, max_length=30)
     repository_result_commit: str | None = None
     instance_created_at: int | None = None
     expires_at: int | None = None
@@ -97,6 +99,7 @@ class Task(Camel):
     usage: Usage = Field(default_factory=Usage)
     result: str | None = None
     error: str | None = None
+    retry_context: str | None = None
     artifacts: list[str] = Field(default_factory=list)
     evidence: list[str] = Field(default_factory=list)
     log: list[LogLine] = Field(default_factory=list)
@@ -112,6 +115,12 @@ class Task(Camel):
     execution_environment: Literal["mad-runner", "mad-process", "unknown"] = "unknown"
     workflow_steps: list[WorkflowStep] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def normalize_repository_parents(self) -> Task:
+        if not self.repository_parent_task_ids and self.repository_parent_task_id:
+            self.repository_parent_task_ids = [self.repository_parent_task_id]
+        return self
+
     def push_log(self, kind: LogKind, text: str) -> LogLine:
         line = LogLine(
             at=now_ms(), kind=kind, text=text if len(text) <= MAX_LOG_CHARS else text[: MAX_LOG_CHARS - 1] + "…"
@@ -123,6 +132,7 @@ class Task(Camel):
         """Task as sent in events: without its log (logs travel as `log` events)."""
         data = self.dump()
         data["log"] = []
+        data.pop("retryContext", None)
         return data
 
 
@@ -314,6 +324,7 @@ class Goal(Camel):
             if t is None or t.state not in ("failed", "cancelled"):
                 continue
             dependents = [x.id for x in self.tasks if current in x.depends_on and x.state == "cancelled"]
+            t.retry_context = t.error[:1_000] if t.error else None
             t.state, t.error, t.ended_at, t.attempts = "queued", None, None, 0
             t.workflow_steps = []
             reset.append(current)

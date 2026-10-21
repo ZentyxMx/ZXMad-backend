@@ -193,7 +193,7 @@ que el cliente solo recarga su estado entonces. Sin ese campo, recarga en cada r
 | `GET` · `POST /v1/admin/employees` | `{name, email?, role?}` | empleados del departamento; al crear devuelve el token una vez |
 | `POST /v1/admin/employees/{id}/rotate` · `/revoke` · `/activate` · `PUT …/role` | | gestión de empleados del propio departamento (nunca a uno mismo, salvo rotar) |
 | `GET /v1/admin/usage` · `GET /v1/admin/audit?scope=admin\|kb` | — | uso del día y cadenas de auditoría del departamento |
-| `GET /v1/repos` | — | repositorios del departamento para el agente `code`: `[{name, branch, commands, testCommand, verify, push, claudeCode, cloudCode}]` (`cloudCode`: el operador permite el modelo de código en la nube en ese repo) |
+| `GET /v1/repos` | — | repositorios del departamento para el agente `code`: `[{name, branch, commands, testCommand, verify, push, claudeCode, cloudCode}]` (`cloudCode`: el operador permite el modelo de código en la nube en ese repo). `environments` es configuración interna declarativa; todavía no se expone ni habilita despliegues |
 | `POST /v1/repos/import` | `{name, branch, commit?: SHA, files:[{path, content}]}` | `{repo, branch, commit, files}`: copia inmutable de texto elegida desde MADI, registrada para el departamento. Requiere código y `MAD_PROJECTS_ROOT`; máximo 3000 archivos, 1 millón de caracteres por archivo, 8 MB totales. Rechaza rutas privadas, Git interno y recorridos fuera del proyecto. Sin comandos ejecutables ni push. No cambia la carpeta local. |
 | `GET /v1/architectures` | — | plantillas para proyectos nuevos `[{id, name, description, stack, custom, commands}]` (`custom`: la arquitectura la escribe el empleado); `[]` sin `MAD_PROJECTS_ROOT` |
 | `POST /v1/projects` | `{name, architecture, customArchitecture?}` | `{repo, branch, architecture, commands}`: crea la carpeta en `MAD_PROJECTS_ROOT` con la plantilla, `ARCHITECTURE.md` y git en `main`, y la registra como repositorio del departamento; 409 sin `MAD_PROJECTS_ROOT`, 422 nombre inválido o repetido o bloqueado por el Safety Guard |
@@ -367,7 +367,8 @@ dependsOn?, timeoutS?}`. Los campos de cada miembro son estrictos; no se aceptan
 modelos, scopes, identidades o permisos personalizados. Requiere `MAD_AGENT_FACTORY_ENABLED=true`
 y modo `documents`; el repositorio es el `repo` autorizado del objetivo. Sin `team` ni `teamMode: "auto"` se conserva
 el planificador habitual. Por defecto el equipo admite un solo escritor de repositorio;
-`MAD_TEAM_WRITER_HANDOFF_ENABLED=true` permite una cadena secuencial (ver abajo). Los rechazos de
+`MAD_TEAM_WRITER_HANDOFF_ENABLED=true` permite traspasos secuenciales y paralelismo con una
+tarea final explícita de integración (ver abajo). Los rechazos de
 validación son 422; no crean objetivos parciales.
 
 Las tareas añaden `templateId` y `templateVersion` (null en tareas anteriores). Las instancias
@@ -436,49 +437,59 @@ por indicación del usuario; el fixture conservado corresponde al incremento ant
 ## Contexto de código AST (2026-10-20, parcial)
 
 En tareas de repositorio, el agente dispone de `repo_symbols`, además de listar, leer y buscar.
-La herramienta ofrece un índice estructural de solo lectura para archivos Python: clases,
-funciones y métodos con firmas y líneas de origen. Analiza AST sin importar ni ejecutar los
-módulos, limita archivos/símbolos/tamaño de salida, omite carpetas excluidas por las herramientas
-de worktree y reporta errores de sintaxis por archivo. Opcionalmente acepta `symbol` para listar
-definiciones, usos de nombres/atributos e imports con ese identificador en el ámbito analizado.
-Estos son ocurrencias sintácticas: no prueba que un uso se resuelva a una definición concreta y
-puede incluir elementos homónimos o alias. Solo admite Python; no infiere tipos ni implementa
-LSP. Por ello es contexto auxiliar, no una validación semántica ni sustituto de leer el código
-y ejecutar checks.
+La herramienta ofrece un índice estructural de solo lectura para Python, JavaScript y TypeScript.
+Para Python usa AST y muestra clases, funciones y métodos con firmas y líneas de origen. Para
+JavaScript/TypeScript usa patrones sintácticos limitados para declaraciones de clases,
+interfaces, enums, tipos, funciones y funciones flecha asignadas a variables; no es un parser
+completo y no garantiza detectar todas las construcciones válidas. Opcionalmente acepta `symbol`
+para listar ocurrencias del identificador; en JavaScript/TypeScript son coincidencias de tokens
+por línea y pueden incluir comentarios o cadenas. En todos los lenguajes son coincidencias
+sintácticas: no prueban que un uso se resuelva a una definición concreta ni manejan identidad
+semántica, scopes o alias. La herramienta no importa ni ejecuta módulos, limita archivos,
+tamaño y salida, omite carpetas excluidas por las herramientas de worktree y reporta errores
+de sintaxis Python por archivo. No infiere tipos ni implementa LSP; es contexto auxiliar, no una
+validación semántica ni sustituto de leer código y ejecutar checks.
 
 ## Análisis estático defensivo inicial (2026-10-20, parcial)
 
-`repo_security_scan` realiza un análisis local, de solo lectura y acotado de archivos Python
-del worktree. Busca heurísticas `PYSEC001`–`PYSEC005`: `subprocess` con `shell=True`, llamadas
-`eval`/`exec`, deserialización `pickle`, `yaml.load` sin un Loader reconocido como seguro y
-`tempfile.mktemp`. Cada hallazgo es potencial y debe revisarse en contexto. Informa errores de
-análisis (por ejemplo, sintaxis inválida y archivos que exceden los límites) y marca resultados
-limitados; no ejecuta el repositorio, no instala dependencias ni contacta servicios.
+`repo_security_scan` realiza un análisis local, de solo lectura y acotado del worktree. En Python
+usa AST y busca heurísticas `PYSEC001`–`PYSEC007`: `subprocess` con `shell=True`, llamadas
+`eval`/`exec`, deserialización `pickle`, `yaml.load` sin un Loader reconocido como seguro,
+`tempfile.mktemp` y ejecución de comandos mediante `os.system`/`os.popen` (también reconoce
+alias de importación). Para JavaScript/TypeScript usa patrones textuales `JSSEC001` (`eval`) y
+`JSSEC002` (`new Function`); estos últimos pueden coincidir dentro de comentarios o cadenas y no
+representan análisis semántico. Cada hallazgo es potencial y debe revisarse en contexto. Informa
+errores de análisis (por ejemplo, sintaxis inválida y archivos que exceden los límites) y marca
+resultados limitados; no ejecuta el repositorio, no instala dependencias ni contacta servicios.
 
 No encontrar patrones no certifica seguridad. Estas reglas no detectan todas las fuentes de
-entrada, flujos de datos, dependencias vulnerables, secretos ni problemas en otros lenguajes.
-La herramienta no sustituye un scanner dedicado aprobado ni checks del proyecto; el soporte
-multi-lenguaje, dependencias y artefactos verificables siguen pendientes.
+entrada, flujos de datos, dependencias vulnerables, secretos ni problemas en otros lenguajes. La herramienta
+no sustituye un scanner dedicado aprobado ni checks del proyecto; soporte semántico adicional,
+dependencias y artefactos verificables siguen pendientes.
 
-## Continuidad entre escritores (2026-10-19, pendiente de validación funcional)
+## Continuidad e integración entre escritores (2026-10-20, pendiente de validación funcional)
 
 Requiere `MAD_AGENT_FACTORY_ENABLED=true` y `MAD_TEAM_WRITER_HANDOFF_ENABLED=true`;
 ambos están apagados por defecto. `writerHandoff` en `/v1/capabilities` indica configuración
 y autorización de al menos una plantilla escritora, no disponibilidad del modelo o del repo.
-Cada escritor debe depender, directa o transitivamente, del anterior. Los escritores paralelos
-se rechazan; el DAG y el lease existentes coordinan las etapas de un mismo objetivo.
+Los equipos pueden usar traspasos secuenciales o ramas escritoras paralelas; estas últimas solo
+se aceptan si una única tarea escritora final depende de todas las ramas y las integra.
 
-Cada etapa conserva su rama `mad/<goal>/<task>` y su worktree. El siguiente escritor parte
-del commit de resultado del anterior únicamente cuando este está `done`. No hereda archivos
-sin commit, cambios rechazados ni tareas fallidas. Una etapa sin cambios puede transmitir su
-base sin convertir el contenido previo del repositorio en código certificado. Cada nuevo diff
-conserva comprobaciones, guard, revisión independiente y aprobación de apply propias. La rama
-final contiene los commits heredados; no se fusiona automáticamente con la rama principal.
+Cada tarea conserva su rama `mad/<goal>/<task>` y su worktree. El escritor secuencial parte
+del commit de resultado anterior únicamente cuando está `done`. En paralelo, cada rama parte
+de una base independiente; la tarea final espera los commits aprobados, exige la misma base y
+los integra con `git merge-tree` limpio en su propia rama. Conflictos, resultados cambiados,
+bases divergentes o worktrees sucios bloquean la integración sin modificar las ramas escritoras.
+No se resuelven conflictos automáticamente. Cada diff se mantiene sujeto al guard, revisión
+independiente y aprobación de apply. La tarea de integración ejecuta sus checks y revisión
+habituales sobre el árbol combinado; no se fusiona a la rama principal ni se hace push implícito.
 
 Las tareas, instancias y evidencias añaden campos opcionales, persistidos en el JSON existente:
 
 - `repositoryParentTaskId`: escritor anterior o null.
+- `repositoryParentTaskIds`: tareas escritoras cuyos resultados aprobados forman la base; lista vacía para una rama paralela inicial.
 - `repositoryBaseCommit`: base inicial fijada para esta etapa o null.
+- `repositoryMergeParents`: commits paralelos incluidos en la base integrada.
 - `repositoryResultCommit`: commit conservado para continuidad o null; solo puede heredarse
   cuando la tarea está `done`. Puede existir antes, por ejemplo si falló el push posterior.
 
@@ -490,15 +501,15 @@ sin revisión. Si el reintento no añade cambios al commit previo, conserva su d
 un push pendiente vuelve a pedir aprobación crítica. El push de equipos usa el SHA aprobado
 como origen del refspec, sin force. Los cambios posteriores no se incluyen en ese push.
 
-MADI muestra base, escritor anterior y resultado conservado. Distingue fin del proceso de
+MADI muestra base, escritores predecesores y resultado conservado. Distingue fin del proceso de
 verificación documental, tareas fallidas/canceladas y cambios propuestos sin aplicar.
 Un resumen documental inválido se muestra sin verificación concluyente.
 
 Reversión: desactivar `MAD_TEAM_WRITER_HANDOFF_ENABLED` en todos los procesos impide nuevas
-cadenas y bloquea las existentes en el siguiente control de permisos. No interrumpe por sí
+cadenas/integraciones y bloquea las existentes en el siguiente control de permisos. No interrumpe por sí
 solo comandos externos en curso. Antes de volver a una versión que ignore estos campos,
-finalizar o cancelar los equipos y aprobaciones. No hay integración de escritores paralelos,
-bloqueo global entre objetivos, PR automático ni almacenamiento compartido entre hosts.
+finalizar o cancelar los equipos y aprobaciones. No hay bloqueo global entre objetivos,
+PR automático ni almacenamiento compartido entre hosts.
 
 ## Skills de equipos (2026-10-19, pendiente de validación funcional)
 

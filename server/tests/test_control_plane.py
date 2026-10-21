@@ -306,6 +306,42 @@ async def test_goals_resume_after_a_restart(env, tmp_path):
     assert any("resumed after a restart" in e["detail"] for e in env.store.audit_of("g-resume"))
 
 
+async def test_restart_opt_out_fails_interrupted_goals(env, tmp_path):
+    _, ana = await setup_people(env)
+    goal = Goal(
+        id="g-no-resume",
+        title="No reanudar",
+        text="Terminar de forma segura",
+        owner_id=ana.id,
+        department_id=ana.department_id,
+        token_budget=env.settings.goal_token_budget,
+        state="running",
+        tasks=[Task(id="a1", agent="analyst", title="Analizar", state="running")],
+    )
+    env.store.save_goal(goal)
+    assert env.store.claim_goal(goal.id, "old-process", ttl_ms=-1) == (True, None)
+    settings = env.settings.model_copy(update={"instance_id": "no-resume", "resume_on_restart": False})
+    fresh = Brain(
+        settings,
+        env.store,
+        env.kb,
+        env.brain.llm,
+        env.brain.router,
+        env.brain.guard,
+        env.runner,
+        EventBus(),
+        tmp_path / "artifacts",
+    )
+
+    fresh.start()
+
+    interrupted = env.store.load_goal(goal.id)
+    assert interrupted is not None
+    assert interrupted.state == "failed"
+    assert interrupted.task("a1").state == "cancelled"
+    assert env.store.lease_of(goal.id) is None
+
+
 # ---- sandbox and seal -------------------------------------------------------------------------
 
 

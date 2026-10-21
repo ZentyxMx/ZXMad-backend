@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from qdrant_client import AsyncQdrantClient
 
+from mad_api.brain.base import Run
 from mad_api.config import Endpoint, Settings
 from mad_api.main import build_services, create_app
 
@@ -31,6 +32,7 @@ def client(tmp_path):
         runner=FakeRunner(),
     )
     with TestClient(create_app(svc)) as c:
+        c.mad_services = svc
         dept = svc.store.create_department("Ventas")
         _, ana = svc.store.create_employee(dept.id, "Ana")
         _, luis = svc.store.create_employee(dept.id, "Luis")
@@ -150,6 +152,49 @@ def test_goal_flow_over_http_and_sse(client):
     assert "[S1]" in c.get(f"/v1/goals/{gid}/artifacts/{art}", headers=auth(t["ana"])).json()["text"]
     assert c.post(f"/v1/goals/{gid}/execute", headers=auth(t["ana"])).status_code == 409
     assert c.delete(f"/v1/goals/{gid}", headers=auth(t["ana"])).status_code == 200
+
+
+def test_parallel_merge_receipts_are_exposed_over_http_and_sse(client):
+    c, tokens = client
+    services = c.mad_services
+    headers = auth(tokens["ana"])
+    response = c.post(
+        "/v1/goals",
+        headers=headers,
+        json={"text": "Plan parallel changes", "autonomy": "advisor"},
+    )
+    assert response.status_code == 200
+    goal_id = response.json()["id"]
+    wait_state(c, headers, goal_id, {"proposed"})
+
+    run = Run(goal=services.store.load_goal(goal_id))
+    task = run.goal.tasks[0]
+    task.template_id = "backend"
+    task.template_version = 1
+    task.repository_parent_task_ids = ["writer-a", "writer-b"]
+    task.repository_merge_parents = ["a" * 40, "b" * 40]
+    services.brain._save(run)
+    after = services.bus._seq
+    services.brain._emit_task(run, task)
+    services.bus.publish(run.goal.owner_id, {"type": "done", "goalId": goal_id, "state": "done"})
+
+    evidence = c.get(f"/v1/goals/{goal_id}/execution-evidence", headers=headers)
+    assert evidence.status_code == 200
+    evidence_task = evidence.json()["items"][0]
+    assert evidence_task["repositoryParentTaskIds"] == ["writer-a", "writer-b"]
+    assert evidence_task["repositoryMergeParents"] == ["a" * 40, "b" * 40]
+
+    instances = c.get(f"/v1/goals/{goal_id}/agent-instances", headers=headers)
+    assert instances.status_code == 200
+    assert instances.json()[0]["repositoryMergeParents"] == evidence_task["repositoryMergeParents"]
+
+    stream = c.get(f"/v1/events?goal={goal_id}&after={after}", headers=headers)
+    assert stream.status_code == 200
+    events = [json.loads(line[6:]) for line in stream.text.splitlines() if line.startswith("data: ")]
+    task_event = next(event["task"] for event in events if event["type"] == "task")
+    assert task_event["repositoryParentTaskIds"] == ["writer-a", "writer-b"]
+    assert task_event["repositoryMergeParents"] == evidence_task["repositoryMergeParents"]
+    assert events[-1]["type"] == "done"
 
 
 def test_validation(client):

@@ -159,6 +159,15 @@ async def test_file_tools_run_off_the_event_loop(tmp_path):
     )
     (tmp_path / "broken.py").write_text("def invalid(:\n", encoding="utf-8")
     (tmp_path / "readme.txt").write_text("not python", encoding="utf-8")
+    (tmp_path / "service.ts").write_text(
+        "export interface User { id: string }\n"
+        "export class UserService {\n"
+        "  async findUser(id: string): Promise<User> { return this.lookup(id); }\n"
+        "}\n"
+        "export const createUser = (id: string) => ({ id });\n"
+        "const displayName = 'UserService';\n",
+        encoding="utf-8",
+    )
 
     async def named(command: str) -> str:
         return f"ran {command}"
@@ -174,7 +183,7 @@ async def test_file_tools_run_off_the_event_loop(tmp_path):
     assert "readme.txt" not in symbols
     assert "repo_symbols" in {tool.name for tool in by.values()}
     assert "Python AST outline" in by["repo_symbols"].description
-    assert "supports Python files only" in await by["repo_symbols"].run(path="readme.txt")
+    assert "supports Python, JavaScript, and TypeScript" in await by["repo_symbols"].run(path="readme.txt")
     (tmp_path / "consumer.py").write_text(
         "from a import Service as Worker\n"
         "def call(worker):\n"
@@ -185,10 +194,18 @@ async def test_file_tools_run_off_the_event_loop(tmp_path):
     references = await by["repo_symbols"].run(path=".", symbol="run")
     assert "a.py:2: definition run" in references
     assert "consumer.py:3: attribute run" in references
-    assert "syntactic matches, not semantic resolution" in references
+    assert "Syntactic matches for 'run' (not semantic resolution)" in references
     assert "is documentation" not in references
     assert "consumer.py:1: import Service" in await by["repo_symbols"].run(path=".", symbol="Service")
     assert "identifier" in await by["repo_symbols"].run(path=".", symbol="not-valid")
+    ts_outline = await by["repo_symbols"].run(path="service.ts")
+    assert "service.ts:1: interface User" in ts_outline
+    assert "service.ts:2: class UserService" in ts_outline
+    assert "service.ts:5: function createUser" in ts_outline
+    ts_references = await by["repo_symbols"].run(path="service.ts", symbol="UserService")
+    assert "service.ts:2: token UserService" in ts_references
+    assert "service.ts:6: token UserService" in ts_references
+    assert "not semantic resolution" in ts_references
     assert await by["repo_run"].run("test") == "ran test"
     assert "Available: test." in by["repo_run"].description
 
@@ -201,6 +218,8 @@ async def test_python_security_scan_reports_risky_patterns_without_flagging_safe
         "from pickle import loads as decode\n"
         "import yaml\n"
         "import tempfile\n"
+        "import os as operating_system\n"
+        "from os import popen as open_pipe\n"
         "sp.run('echo ' + value, shell=True)\n"
         "decode(payload)\n"
         "yaml.load(payload)\n"
@@ -209,6 +228,9 @@ async def test_python_security_scan_reports_risky_patterns_without_flagging_safe
         "sp.run(['echo', value], shell=False)\n"
         "yaml.load(payload, Loader=yaml.SafeLoader)\n"
         "yaml.safe_load(payload)\n"
+        "operating_system.system(command)\n"
+        "open_pipe(command)\n"
+        "operating_system.getpid()\n"
         "open('scanner-executed.txt', 'w').write('should not run')\n",
         encoding="utf-8",
     )
@@ -222,20 +244,46 @@ async def test_python_security_scan_reports_risky_patterns_without_flagging_safe
 
     tools = {tool.name: tool for tool in worktree_tools(Worktree(tmp_path, 10_000), named, [])}
     scan = await tools["repo_security_scan"].run(path=".")
-    assert "PYSEC001 review.py:5" in scan
-    assert "PYSEC002 review.py:9" in scan
-    assert "PYSEC003 review.py:6" in scan
-    assert "PYSEC004 review.py:7" in scan
-    assert "PYSEC005 review.py:8" in scan
-    assert "PYSEC001 review.py:10" not in scan
-    assert "PYSEC004 review.py:11" not in scan
+    assert "PYSEC001 review.py:7" in scan
+    assert "PYSEC002 review.py:11" in scan
+    assert "PYSEC003 review.py:8" in scan
+    assert "PYSEC004 review.py:9" in scan
+    assert "PYSEC005 review.py:10" in scan
+    assert "PYSEC006 review.py:15" in scan
+    assert "PYSEC007 review.py:16" in scan
+    assert "PYSEC001 review.py:12" not in scan
+    assert "PYSEC004 review.py:13" not in scan
     assert "vendor.py" not in scan
     assert "ANALYSIS_ERROR broken.py:1" in scan
     assert "1 analysis errors" in scan
     assert "does not certify safety" in scan
     assert not (tmp_path / "scanner-executed.txt").exists()
 
-    assert "supports Python files only" in await tools["repo_security_scan"].run(path="README.md")
+    assert "supports Python, JavaScript, and TypeScript" in await tools["repo_security_scan"].run(path="README.md")
+
+
+async def test_script_security_scan_reports_dynamic_code_patterns(tmp_path):
+    from mad_api.code.tools import Worktree, worktree_tools
+
+    (tmp_path / "review.ts").write_text(
+        "eval(userInput);\n"
+        "const compile = new Function(source);\n"
+        "object.eval(value);\n"
+        "// eval(userInput) is mentioned in a comment\n",
+        encoding="utf-8",
+    )
+
+    async def named(command: str) -> str:
+        return command
+
+    tools = {tool.name: tool for tool in worktree_tools(Worktree(tmp_path, 10_000), named, [])}
+    scan = await tools["repo_security_scan"].run(path="review.ts")
+    assert "1 files analyzed, 3 potential findings" in scan
+    assert "JSSEC001 review.ts:1" in scan
+    assert "JSSEC002 review.ts:2" in scan
+    assert "JSSEC001 review.ts:4" in scan
+    assert "JSSEC001 review.ts:3" not in scan
+    assert "Heuristics only" in scan
 
 
 def test_security_scan_reports_file_and_result_limits(tmp_path, monkeypatch):

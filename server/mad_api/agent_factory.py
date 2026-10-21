@@ -157,28 +157,51 @@ def compile_team(
         max_depth,
         timeout_s,
     )
-    writer_parents(plan)  # Every writer must transitively depend on the preceding writer.
+    writer_parents(plan)
     by_id = {request.id: request for request in requests}
     for task in plan.tasks:
         task.skills = list(by_id[task.id].skills)
     return plan
 
 
-def writer_parents(plan: Plan) -> dict[str, str | None]:
+def writer_parents(plan: Plan) -> dict[str, list[str]]:
     ancestors: dict[str, set[str]] = {}
-    parents: dict[str, str | None] = {}
-    previous: str | None = None
+    writers: list[str] = []
     for task in plan.tasks:
         ancestors[task.id] = set(task.depends_on)
         for dep in task.depends_on:
             ancestors[task.id].update(ancestors[dep])
         if TEMPLATES[task.agent].resolve().repo:
-            if previous is not None and previous not in ancestors[task.id]:
-                raise PlanError(
-                    ["repository writers must form one dependency chain; parallel writers are not supported"]
-                )
-            parents[task.id] = previous
-            previous = task.id
+            writers.append(task.id)
+
+    def precedes(left: str, right: str) -> bool:
+        return left in ancestors[right]
+
+    parallel = any(
+        not precedes(left, right) and not precedes(right, left)
+        for index, left in enumerate(writers)
+        for right in writers[index + 1 :]
+    )
+    if parallel:
+        leaves = [
+            writer for writer in writers if not any(writer != other and precedes(writer, other) for other in writers)
+        ]
+        if len(leaves) != 1 or any(writer != leaves[0] and not precedes(writer, leaves[0]) for writer in writers):
+            raise PlanError(
+                [
+                    "parallel repository writers require one final writer task depending on "
+                    "every writer to integrate them"
+                ]
+            )
+
+    parents: dict[str, list[str]] = {}
+    for writer in writers:
+        candidates = [other for other in writers if precedes(other, writer)]
+        parents[writer] = [
+            candidate
+            for candidate in candidates
+            if not any(candidate != other and precedes(candidate, other) for other in candidates)
+        ]
     return parents
 
 
@@ -191,7 +214,8 @@ def instantiate(plan: Plan) -> list[Task]:
             template_id=t.agent,
             template_version=TEMPLATES[t.agent].version,
             skills=list(t.skills),
-            repository_parent_task_id=parents.get(t.id),
+            repository_parent_task_id=parents[t.id][0] if t.id in parents and len(parents[t.id]) == 1 else None,
+            repository_parent_task_ids=parents.get(t.id, []),
             instance_created_at=now_ms(),
             title=t.title,
             instructions=t.instructions,

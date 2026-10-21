@@ -279,43 +279,102 @@ class CodeFlow(BrainBase):
             task.workflow_steps = []
             if not self.s.coding_workflow_enabled or not repo.test_command:
                 raise Blocked("coding workflow requires its flag and a configured test command")
-        inherited = None
-        if task.repository_parent_task_id:
+        parent_ids = task.repository_parent_task_ids or (
+            [task.repository_parent_task_id] if task.repository_parent_task_id else []
+        )
+        inherited_commits: list[str] = []
+        if parent_ids:
             if not self.s.team_writer_handoff_enabled:
                 raise Blocked("repository writer handoff is disabled")
-            parent = g.task(task.repository_parent_task_id)
-            if parent is None or parent.state != "done" or not parent.repository_result_commit:
-                raise Blocked("the preceding writer has no completed, approved repository result to inherit")
-            inherited = parent.repository_result_commit
-            if task.repository_base_commit is not None and task.repository_base_commit != inherited:
+            for parent_id in parent_ids:
+                parent = g.task(parent_id)
+                if parent is None or parent.state != "done" or not parent.repository_result_commit:
+                    raise Blocked("a repository writer has no completed, approved result to integrate")
+                inherited_commits.append(parent.repository_result_commit)
+            if len(inherited_commits) > 1:
+                parent_bases = {
+                    parent.repository_base_commit
+                    for parent_id in parent_ids
+                    if (parent := g.task(parent_id)) is not None
+                }
+                if len(parent_bases) != 1 or None in parent_bases:
+                    raise Blocked("parallel writers do not share one recorded repository base")
+            if task.repository_merge_parents and task.repository_merge_parents != inherited_commits:
+                raise Blocked("a parallel writer result changed; this worktree requires a new plan")
+            if len(inherited_commits) == 1 and task.repository_base_commit not in (None, inherited_commits[0]):
                 raise Blocked("the preceding writer's result changed; this worktree requires a new plan")
+        inherited = inherited_commits[0] if len(inherited_commits) == 1 else None
         try:
             if task.template_id:
                 # Once a result was committed, accepting the original base would silently
                 # discard approved changes after an external reset of the worktree.
                 expected_head = task.repository_result_commit or task.repository_base_commit
-                expected_heads = {expected_head} if expected_head else None
+                recovery_candidate = (
+                    len(inherited_commits) > 1
+                    and not task.repository_merge_parents
+                    and not task.repository_result_commit
+                    and task.repository_base_commit in (None, inherited_commits[0])
+                )
+                expected_heads = None if recovery_candidate else ({expected_head} if expected_head else None)
                 path = await self.code.git.worktree(
                     g.repo or "",
                     repo,
                     g.id,
                     task.id,
-                    start_commit=inherited,
+                    start_commit=inherited_commits[0] if inherited_commits else None,
                     strict=True,
                     expected_heads=expected_heads,
+                    allow_unexpected_head=recovery_candidate,
                 )
                 initial_head = await self.code.git.head(path)
+                if recovery_candidate and initial_head != inherited_commits[0]:
+                    if not await self.code.git.is_recoverable_parallel_merge(
+                        path, inherited_commits[0], inherited_commits
+                    ):
+                        raise Blocked("the integration task worktree differs from its recorded merge commit")
+                    task.repository_merge_parents = inherited_commits
+                    task.repository_base_commit = initial_head
+                    self._save(run)
+                    await self._audit_async(
+                        run,
+                        "repository",
+                        task.id,
+                        f"recovered parallel writer integration {','.join(parent_ids)} at {initial_head}",
+                    )
+                elif expected_head and initial_head != expected_head:
+                    raise Blocked("the integration task worktree differs from its recorded merge commit")
                 if task.repository_base_commit is None:
-                    task.repository_base_commit = inherited or initial_head
+                    task.repository_base_commit = initial_head
+                if len(inherited_commits) > 1 and not task.repository_merge_parents:
+                    if initial_head != inherited_commits[0]:
+                        raise Blocked("parallel writers do not share the recorded integration base")
+                    initial_head = await self.code.git.merge_commits(
+                        path, inherited_commits[1:], expected_head=initial_head
+                    )
+                    task.repository_merge_parents = inherited_commits
+                    task.repository_base_commit = initial_head
+                    self._save(run)
+                    await self._audit_async(
+                        run,
+                        "repository",
+                        task.id,
+                        f"integrated parallel writers {','.join(parent_ids)} at {initial_head}",
+                    )
+                elif (
+                    len(inherited_commits) > 1
+                    and not task.repository_result_commit
+                    and task.repository_base_commit != initial_head
+                ):
+                    raise Blocked("the integration task worktree differs from its recorded merge commit")
                 self._save(run)
                 await self._audit_async(
                     run,
                     "repository",
                     task.id,
-                    f"worktree base={initial_head} parentTask={task.repository_parent_task_id or '-'}",
+                    f"worktree base={initial_head} parentTask={','.join(parent_ids) or '-'}",
                 )
             else:
-                path = await self.code.git.worktree(g.repo or "", repo, g.id, task.id)
+                path = await self.code.git.worktree(g.repo or "", repo, g.id, task.id, strict=True)
                 initial_head = None
         except GitError as e:
             raise Blocked(f"could not prepare the repository: {e}") from e
@@ -330,6 +389,11 @@ class CodeFlow(BrainBase):
             repository_context += (
                 f"The starting tree includes the completed preceding writer's commit {inherited}. "
                 "Preserve that work while implementing this task. "
+            )
+        elif len(inherited_commits) > 1:
+            repository_context += (
+                "The starting tree cleanly integrates these approved parallel writer commits: "
+                f"{', '.join(inherited_commits)}. Preserve all integrated changes. "
             )
         commands = sorted(repo.commands)
 
@@ -427,9 +491,11 @@ class CodeFlow(BrainBase):
             assert endpoint is not None
             task_text = (
                 f"{prompt}\n\n# Repository {g.repo}\n{repository_context}"
-                "Use repo_list, repo_symbols (read-only Python AST outline), repo_read and repo_search "
+                "Use repo_list, repo_symbols (Python AST plus bounded JavaScript/TypeScript syntax patterns), "
+                "repo_read and repo_search "
                 "to understand the code. For security-relevant changes, repo_security_scan provides "
-                "bounded Python heuristics only, not a security certification. Then "
+                "bounded Python AST and JavaScript/TypeScript text heuristics only, not a security certification. "
+                "Then "
                 "repo_edit (exact edits) or repo_write (new files). "
                 + (f"Run `{repo.test_command}` with repo_run to check your work. " if repo.test_command else "")
                 + "Nothing reaches the repository until the user approves your diff. When you finish, explain "
@@ -492,7 +558,9 @@ class CodeFlow(BrainBase):
             "commit": None,
             "pushed": False,
             "inheritedFromTaskId": task.repository_parent_task_id,
+            "inheritedFromTaskIds": parent_ids,
             "inheritedCommit": inherited,
+            "inheritedCommits": inherited_commits,
             "tree": diff.tree if task.template_id else None,
             "requiredChecks": list(dict.fromkeys([*([repo.test_command] if repo.test_command else []), *repo.verify])),
         }

@@ -43,7 +43,9 @@ class ExecutionEvidence(Camel):
     skills: list[SkillRef]
     workflow_steps: list[WorkflowStep]
     repository_parent_task_id: str | None
+    repository_parent_task_ids: list[str]
     repository_base_commit: str | None
+    repository_merge_parents: list[str]
     repository_result_commit: str | None
     expires_at: int | None
     token_budget: int | None
@@ -103,7 +105,9 @@ def task_evidence(goal: Goal, task: Task, approvals: list[PendingRow]) -> Execut
         skills=task.skills,
         workflow_steps=task.workflow_steps,
         repository_parent_task_id=task.repository_parent_task_id,
+        repository_parent_task_ids=task.repository_parent_task_ids,
         repository_base_commit=task.repository_base_commit,
+        repository_merge_parents=task.repository_merge_parents,
         repository_result_commit=task.repository_result_commit,
         expires_at=task.expires_at,
         token_budget=task.token_budget,

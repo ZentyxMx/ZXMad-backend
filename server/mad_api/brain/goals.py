@@ -77,14 +77,20 @@ class Goals(BrainBase):
     async def stop(self) -> None:
         """Stops this runner. Its goals keep their leases and last saved state: the same instance
         resumes them when it comes back, any other one once the leases expire."""
+        pending: list[asyncio.Future[Any]] = []
         if self._supervisor is not None:
             self._supervisor.cancel()
+            pending.append(self._supervisor)
         for run in self.runs.values():
             run.lost = True  # nothing more is saved: the stored state is the last good one
             for t in run.tasks.values():
                 t.cancel()
+                pending.append(t)
             if run.driver is not None:
                 run.driver.cancel()
+                pending.append(run.driver)
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
 
     async def _supervise(self) -> None:
         while True:
@@ -790,8 +796,10 @@ class Goals(BrainBase):
             "hyphens or underscores, at most 24 characters. Title at most 120, instructions at most 4000. "
             "Use dependencies for handoffs, no cycles. "
             + (
-                "Repository writers must form a single dependency chain. Each inherits only the preceding writer's "
-                "approved commit; prefer one writer unless separate stages are necessary. "
+                "Repository writers may form one dependency chain or independent parallel branches, but parallel "
+                "branches MUST converge at exactly one final repository writer that depends on every writer. "
+                "That final writer cleanly integrates the approved commits before implementing. Prefer one writer "
+                "unless parallel work is clearly independent. "
                 if self.s.team_writer_handoff_enabled
                 else "At most ONE repository writer; consolidate all code edits in that task. "
             )
@@ -1095,7 +1103,8 @@ class Goals(BrainBase):
             await self._audit_async(run, "task", task.id, task.error or "not approved")
             self._emit_task(run, task)
             return
-        previous_error = task.error
+        previous_error = task.retry_context or task.error
+        task.retry_context = None
         task.state, task.attempts, task.started_at, task.ended_at, task.error = (
             "running",
             task.attempts + 1,
