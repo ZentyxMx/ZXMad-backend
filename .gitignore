@@ -27,3 +27,7 @@ code/secrets.env
 
 # A2A tokens referenced as "env:NAME" in a2a/agents.json
 a2a/secrets.env
+
+# Operator-maintained local OSV feed
+/security/advisories/*
+!/security/advisories/.gitkeep

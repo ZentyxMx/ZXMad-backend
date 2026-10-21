@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import socket
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field, SecretStr
@@ -49,6 +50,7 @@ class Settings(BaseSettings):
     qdrant_collection: str = "mad_chunks"
     vllm_api_key: SecretStr | None = None
     artifacts_dir: str = "/data/artifacts"
+    advisory_dir: Path | None = None
 
     # The local model pool, one vLLM server per role.
     plan: Endpoint = Endpoint(url="http://vllm-plan:8000/v1", model="mad-plan", thinking_switch=True)

@@ -378,7 +378,7 @@ class CodeFlow(BrainBase):
                 initial_head = None
         except GitError as e:
             raise Blocked(f"could not prepare the repository: {e}") from e
-        worktree = Worktree(path, self.code.max_file_bytes)
+        worktree = Worktree(path, self.code.max_file_bytes, self.s.advisory_dir)
         task_branch = self.code.git.branch(g.id, task.id)
         approval_branch = task_branch if task.template_id else repo.branch
         base_description = f"commit {initial_head}" if initial_head else f"branch {repo.branch}"
@@ -494,9 +494,11 @@ class CodeFlow(BrainBase):
                 "Use repo_list, repo_symbols (Python AST plus bounded JavaScript/TypeScript syntax patterns), "
                 "repo_read and repo_search "
                 "to understand the code. For security-relevant changes, repo_security_scan provides "
-                "bounded Python AST and JavaScript/TypeScript text heuristics only, not a security certification; "
+                "bounded Python AST and JavaScript/TypeScript heuristics with limited source-to-sink flow tracking, "
+                "not a security certification; "
                 "repo_dependency_inventory lists supported Python, npm and Cargo manifests/lockfiles locally, "
-                "without vulnerability advisories or network access. "
+                "and repo_dependency_audit compares resolved lockfile versions to a configured local OSV feed, "
+                "without network access; local feed freshness and completeness are operator-managed. "
                 "Then "
                 "repo_edit (exact edits) or repo_write (new files). "
                 + (f"Run `{repo.test_command}` with repo_run to check your work. " if repo.test_command else "")

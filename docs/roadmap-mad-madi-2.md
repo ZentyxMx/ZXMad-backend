@@ -116,7 +116,7 @@ siendo necesaria según `CLAUDE.md`.
 | P2-04 | Integración Git y PR | PARTIAL: commits en worktrees y push opcional por SHA con aprobación explícita; por decisión del usuario, MAD no crea PR automáticamente, que queda a cargo del operador |
 | P2-05 | QA unitarias/integración/e2e | PARTIAL: runner y parsers pytest/Cargo/Jest-Vitest/Go/JUnit; conteo de omitidas corregido; QA real y cobertura funcional pendientes |
 | P2-06 | Auto-fix | PARTIAL: ciclo de corrección acotado por configuración, regresión tras cambios y conservación del diff si se agotan intentos; validación funcional amplia pendiente |
-| P2-07 | Scanners de seguridad | PARTIAL: heurísticas AST Python PYSEC001–007, JS/TS JSSEC001–003 e inventario local de manifests/lockfiles Python/npm/Cargo; scanner dedicado, advisories de vulnerabilidades con fuente aprobada y análisis semántico siguen pendientes |
+| P2-07 | Scanners de seguridad | PARTIAL: heurísticas y seguimiento acotado de fuentes a sumideros Python/JS/TS; inventario/auditoría OSV y actualizador manual; la cobertura queda limitada por análisis no interprocedimental y registros OSV incompatibles o incompletos |
 | P2-08 | Entregables completos | PARTIAL: manifiesto coteja paths únicos, blob IDs/tamaños Git y snapshot; evaluación QA cubre cada criterio con referencias al árbol y comprobaciones registradas, visible en MADI; es juicio del agente, no verificación objetiva, y falta validar calidad/cobertura funcional |
 | P3-01 | Modelo de entornos | PARTIAL: configuración declarativa por repositorio para development/staging/production, cadena de promoción y aprobación obligatoria en production; sin motor ni despliegues |
 | P3-02 | Motor de releases | PENDING |
@@ -932,12 +932,13 @@ resolución semántica y/o LSP.
 ## Incremento 32 — 2026-10-20: inventario local de dependencias
 
 - `repo_dependency_inventory` enumera declaraciones y versiones resueltas disponibles en
-  `pyproject.toml`, `requirements*.txt`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `package.json`,
-  `package-lock.json`, `Cargo.toml` y `Cargo.lock`. Excluye dependencias/cachés y limita
+  `pyproject.toml`, `requirements*.txt`, `Pipfile`, `Pipfile.lock`, `poetry.lock`, `uv.lock`,
+  `pylock.toml`, `package.json`, `package-lock.json`, `npm-shrinkwrap.json`, `Cargo.toml` y
+  `Cargo.lock`, además de `yarn.lock` v1/Berry. Excluye dependencias/cachés y limita
   directorios, archivos, entradas, bytes por archivo y salida; informa errores y truncamiento.
 - No consulta fuentes de advisories, no instala paquetes ni accede a la red, por lo que no
   afirma si una dependencia es vulnerable. URLs de fuentes no-registry se redactan/omiten;
-  includes/constraints de requirements no se expanden; Yarn, pnpm y otros formatos no están soportados.
+  Yarn, pnpm y otros formatos no están soportados.
 - Prueba con manifests/locks de los tres ecosistemas, lock npm v1/v3, requisitos no-registry,
   lock Pipenv, exclusión de `node_modules`, manifiesto inválido y ausencia de exposición de credenciales.
 
@@ -954,6 +955,86 @@ resolución semántica y/o LSP.
   de los casos en lugar de registrar cero omitidas.
 - La regresión cubre JUnit con contadores parciales; pass/fail sigue gobernado por fallos,
   errores y el código de salida.
+
+## Incremento 35 — 2026-10-20: expansión local acotada de requirements
+
+- El inventario sigue `-r`/`--requirement` y `-c`/`--constraint` solo a archivos relativos
+  dentro del worktree. Evita rutas absolutas, URLs, escapes mediante `..`/symlinks y duplicados
+  o ciclos; limita profundidad y cantidad de archivos incluidos.
+- No expande índices, opciones, referencias remotas ni credenciales; informa cuándo se omiten.
+- Regresión cubre subdirectorios, constraints, ciclo/duplicado y rutas fuera del worktree.
+
+## Incremento 36 — 2026-10-20: manifests Python y lock npm adicionales
+
+- Se amplía el inventario a `Pipfile`, `pylock.toml` y `npm-shrinkwrap.json`, además de los
+  formatos ya cubiertos. Las fuentes Git/path de Pipfile se informan sin URL ni credenciales.
+- La prueba verifica grupos runtime/dev, lock Python y shrinkwrap npm.
+
+## Incremento 37 — 2026-10-20: lockfile Yarn
+
+- Se añade lectura de `yarn.lock` v1/Berry para nombres y versiones, sin mostrar resoluciones
+  remotas. No se evalúa la seguridad de esas versiones ni se contacta el registry.
+- Regresión para selector scoped con varias restricciones y paquete sin scope.
+- Incluye la sintaxis de metadatos/versiones de Yarn Berry, además del formato clásico v1.
+
+## Incremento 38 — 2026-10-20: límites y validación del inventario
+
+- Se añade regresión para el límite de archivos de requirements incluidos; se mantienen
+  cubiertos los límites de profundidad, ciclos/duplicados, rutas externas y sanitización de datos.
+- Validación de MAD: **301 passed, 6 skipped**; Ruff y formato correctos; `git diff --check`
+  sin errores.
+- P2-07 continúa PARTIAL: faltan una fuente aprobada de advisories y la evaluación de versiones
+  vulnerables; el inventario no declara ni detecta vulnerabilidades.
+
+## Incremento 39 — 2026-10-20: auditoría contra feed OSV local
+
+- Se añade `repo_dependency_audit`, que compara versiones resueltas en lockfiles Python, npm y
+  Cargo con advisories OSV locales configurados por `MAD_ADVISORY_DIR`; no hace consultas de red
+  ni actualiza la fuente. Acepta JSON individual/bundle y ZIP OSV `all.zip` sin extraer sus
+  entradas. Los manifests sin versiones resueltas no generan comparaciones.
+- Feed y tareas analizadas quedan desacoplados: el directorio es configuración del operador y
+  debe montarse de solo lectura en API y workers. Se informan errores, límites y formatos/rangos
+  no compatibles; frescura y cobertura del feed siguen bajo responsabilidad del operador.
+- Compose monta `./security/advisories` en solo lectura y la excluye del control de versiones;
+  los datos reales no se incluyen en Git ni se actualizan automáticamente.
+- Validación de MAD: **308 passed, 6 skipped**; Ruff, formato y lockfile correctos. Docker Compose
+  no pudo validarse porque Docker no está instalado en este entorno.
+- P2-07 permanece PARTIAL: completar análisis semántico y definir mantenimiento/retención del feed.
+
+## Incremento 40 — 2026-10-21: snapshots OSV y remediación local
+
+- Se descargan los ZIP oficiales PyPI, npm y crates.io al directorio ignorado
+  `security/advisories`; total **259.984 advisories**, aproximadamente 247 MiB comprimidos. El
+  scanner procesa los ZIP sin extraerlos ni consultar la red durante una auditoría.
+- El primer escaneo real de MAD encontró versiones afectadas de Pillow, certifi y MCP. Se elevan
+  los mínimos de Pillow a `13.0.0` y MCP a `1.30.0`, y se actualiza el lock de certifi a
+  `2026.10.19`. El escaneo posterior comprobó 81 paquetes resueltos y **0 hallazgos potenciales**.
+- El escaneo informa 1 entrada OSV sin metadatos de paquete y 47 rangos/versiones no compatibles
+  para paquetes coincidentes; por ello no constituye una certificación completa. No se habilitó
+  actualización automática del feed.
+- P2-07 sigue PARTIAL hasta ampliar análisis estático semántico y definir/validar la operación de
+  actualización del dataset.
+
+## Incremento 41 — 2026-10-21: seguimiento de flujo y actualización explícita OSV
+
+- `repo_security_scan` incorpora seguimiento intraprocedimental Python desde entradas comunes
+  (`input`, argumentos/entorno y `request`) a evaluación dinámica, shell, SQL y rutas
+  (`PYFLOW001`–`PYFLOW004`). En JS/TS añade seguimiento léxico por asignaciones simples desde
+  `req`/`request`, `location`, cookies, `URLSearchParams` y `process` a ejecución, HTML y SQL
+  (`JSFLOW001`–`JSFLOW004`).
+- El seguimiento no es análisis completo: no cruza funciones/archivos, no modela sanitización ni
+  alias complejos, y JS/TS no usa parser; cada alerta es potencial y requiere revisión.
+- `python -m mad_api.code.osv_feed --destination <directorio>` descarga explícitamente los ZIP
+  OSV oficiales. Limita bytes/entradas, comprueba integridad ZIP/CRC y valida las tres descargas
+  antes de reemplazar snapshots. Solo conserva el snapshot actual; no hay tarea programada y la
+  auditoría sigue sin red.
+- Validación MAD: **312 passed, 6 skipped**; Ruff y formato correctos. Los tres ZIP actuales pasan
+  validación de estructura y CRC. La auditoría real sigue con 81 paquetes, 0 hallazgos potenciales,
+  1 registro sin metadatos de paquete y 47 coincidencias con rangos/versiones incompatibles. No es
+  certificación completa. Docker Compose sigue sin validar por falta de Docker en el entorno.
+- P2-07 permanece PARTIAL: el feed detecta y declara cobertura no evaluable; falta soporte de
+  esas variantes OSV y validación en despliegue con Docker, y las reglas estáticas son deliberadamente
+  acotadas.
 
 ## Decisión de alcance — P2-04
 

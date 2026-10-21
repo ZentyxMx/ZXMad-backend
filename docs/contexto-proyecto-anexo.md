@@ -145,6 +145,7 @@ Las variables de `Settings` usan `MAD_`; los campos de `Endpoint` se anidan, por
 | `MAD_MCP_WORKDIR` | `str` | `'/data/mcp'` |
 | `MAD_CODE_REPOS` | `str &#124; None` | `None` |
 | `MAD_CODE_WORKDIR` | `str` | `'/work'` |
+| `MAD_ADVISORY_DIR` | `Path &#124; None` | `None` |
 | `MAD_PROJECTS_ROOT` | `str &#124; None` | `None` |
 | `MAD_RUNNER_URL` | `str &#124; None` | `None` |
 | `MAD_RUNNER_TOKEN` | `SecretStr &#124; None` | `None` |

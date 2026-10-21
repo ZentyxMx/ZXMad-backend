@@ -464,28 +464,67 @@ validación semántica ni sustituto de leer código y ejecutar checks.
 usa AST y busca heurísticas `PYSEC001`–`PYSEC007`: `subprocess` con `shell=True`, llamadas
 `eval`/`exec`, deserialización `pickle`, `yaml.load` sin un Loader reconocido como seguro,
 `tempfile.mktemp` y ejecución de comandos mediante `os.system`/`os.popen` (también reconoce
-alias de importación). Para JavaScript/TypeScript usa patrones textuales `JSSEC001` (`eval`),
-`JSSEC002` (`new Function`) y `JSSEC003` (asignaciones a `innerHTML`/`outerHTML` y llamadas
-`insertAdjacentHTML`); pueden coincidir dentro de comentarios o cadenas y no representan análisis
-semántico. Cada hallazgo es potencial y debe revisarse en contexto. Informa
-errores de análisis (por ejemplo, sintaxis inválida y archivos que exceden los límites) y marca
-resultados limitados; no ejecuta el repositorio, no instala dependencias ni contacta servicios.
+alias de importación). Añade seguimiento intraprocedimental de asignaciones desde fuentes comunes
+(`input`, argumentos/entorno del proceso y valores de `request`) hacia evaluación dinámica,
+comandos shell, consultas SQL y rutas de archivos (`PYFLOW001`–`PYFLOW004`).
 
-No encontrar patrones no certifica seguridad. Estas reglas no detectan todas las fuentes de
-entrada, flujos de datos, dependencias vulnerables, secretos ni problemas en otros lenguajes. La herramienta
-no sustituye un scanner dedicado aprobado ni checks del proyecto; análisis semántico y consultas
-de vulnerabilidades con una fuente de avisos aprobada siguen pendientes.
+Para JavaScript/TypeScript conserva las heurísticas `JSSEC001` (`eval`), `JSSEC002` (`new Function`)
+y `JSSEC003` (HTML dinámico), y añade seguimiento léxico acotado desde `req`/`request`, `location`,
+`document.cookie`, `URLSearchParams` y `process` hacia evaluación dinámica, ejecución de procesos,
+HTML dinámico y consultas (`JSFLOW001`–`JSFLOW004`). El seguimiento JS/TS se limita a asignaciones
+simples del mismo archivo y no usa un parser de lenguaje; las reglas heurísticas pueden coincidir
+dentro de comentarios o cadenas.
+
+El seguimiento Python no cruza funciones ni archivos, ni modela sanitizadores, alias complejos,
+despachos dinámicos o todos los frameworks. Ninguna de estas reglas prueba que la entrada sea
+explotable; cada hallazgo es potencial y requiere revisión contextual. La herramienta informa
+errores de análisis y límites, no ejecuta el repositorio ni instala dependencias. No encontrar
+patrones no certifica seguridad, y el análisis no sustituye un scanner dedicado aprobado ni los
+checks del proyecto.
 
 `repo_dependency_inventory` complementa el scanner con un inventario local, de solo lectura y
-acotado para manifests/lockfiles Python (`pyproject.toml`, `requirements*.txt`, `poetry.lock`,
-`uv.lock`, `Pipfile.lock`), npm (`package.json`, `package-lock.json`) y Cargo (`Cargo.toml`,
-`Cargo.lock`).
+acotado para manifests/lockfiles Python (`pyproject.toml`, `requirements*.txt`, `Pipfile`,
+`Pipfile.lock`, `poetry.lock`, `uv.lock`, `pylock.toml`), npm (`package.json`, `package-lock.json`,
+`npm-shrinkwrap.json`, `yarn.lock` v1/Berry) y Cargo (`Cargo.toml`, `Cargo.lock`).
 Muestra declaraciones y versiones resueltas disponibles; no consulta avisos de seguridad, no
 instala paquetes ni accede a la red. Omite directorios de dependencias/caché, limita archivos,
 entradas, bytes y tamaño de salida, y reporta errores de análisis y truncamiento. Las fuentes
 directas no-registry en requisitos se indican sin imprimir URLs que pudieran incluir credenciales.
-Los includes/constraints `-r`/`-c` se reportan pero no se expanden. Yarn, pnpm y otros formatos
-no están cubiertos.
+Los includes/constraints locales `-r`/`-c` de requirements se expanden sin salir del worktree,
+con límite de profundidad y detección de referencias duplicadas/cíclicas; referencias remotas,
+absolutas, ausentes o fuera del worktree se omiten. Yarn, pnpm y otros formatos no están cubiertos.
+
+`repo_dependency_audit` compara versiones resueltas de lockfiles Python, npm y Cargo contra un
+feed OSV JSON local configurado por el operador mediante `MAD_ADVISORY_DIR` (directorio de JSON,
+advisories individuales, bundles con `vulnerabilities` o los ZIP `all.zip` publicados para cada
+ecosistema por OSV). Los ZIP se procesan en streaming, sin extraerlos. Solo se leen archivos
+locales; no se actualiza el feed ni se contacta la red. No se comparan rangos declarados sin
+versión resuelta.
+Admite los ecosistemas PyPI, npm y crates.io, versiones exactas y rangos OSV `SEMVER`/`ECOSYSTEM`;
+los rangos no soportados para paquetes coincidentes se informan.
+El informe explicita errores y límites, y avisa que la cobertura y vigencia del feed son
+responsabilidad del operador; ausencia de hallazgos no certifica que el repositorio sea seguro.
+En Docker Compose, `./security/advisories` se monta como `/advisories` de solo lectura para
+`mad-api` y los `mad-worker`; `MAD_ADVISORY_DIR` apunta allí. El operador mantiene ese feed fuera
+del control de versiones; puede cambiar la carpeta anfitriona con `MAD_ADVISORY_HOST_DIR`.
+Los ZIP públicos por ecosistema son
+[PyPI](https://osv-vulnerabilities.storage.googleapis.com/PyPI/all.zip),
+[npm](https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip) y
+[crates.io](https://osv-vulnerabilities.storage.googleapis.com/crates.io/all.zip). El comando
+manual siguiente descarga los tres snapshots, valida tamaños y CRC de los ZIP y solo empieza a
+reemplazar los ficheros después de validar todas las descargas:
+
+```powershell
+Set-Location server
+.\.venv\Scripts\python.exe -m mad_api.code.osv_feed --destination ..\security\advisories
+```
+
+El actualizador requiere red y solo corre cuando se invoca explícitamente; la auditoría continúa
+sin red y usa los ficheros locales. Mantiene un snapshot actual por ecosistema (sin historial ni
+programación); guarda copias aparte si necesitas retención. TLS y la integridad ZIP no equivalen
+a una firma del dataset. En Docker, `MAD_ADVISORY_HOST_DIR` debe apuntar al mismo directorio que
+se actualiza. Los datos descargados se excluyen de Git; evita colocar la carpeta dentro de un
+directorio sincronizado si no quieres subir los ZIP a OneDrive.
 
 ## Continuidad e integración entre escritores (2026-10-20, pendiente de validación funcional)
 

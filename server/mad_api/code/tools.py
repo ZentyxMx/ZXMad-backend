@@ -12,10 +12,14 @@ import keyword
 import os
 import re
 import tomllib
+import zipfile
+import zlib
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, Field
+from semantic_version import Version as SemVersion
 
 from ..agents import Tool
 
@@ -32,19 +36,53 @@ MAX_DEPENDENCY_FILES = 100
 MAX_DEPENDENCY_DIRECTORIES = 5_000
 MAX_DEPENDENCIES = 500
 MAX_DEPENDENCY_OUTPUT = 24_000
+MAX_REQUIREMENT_INCLUDE_DEPTH = 10
+MAX_ADVISORY_FILES = 200_000
+MAX_ADVISORY_FILE_BYTES = 2_000_000
+MAX_ADVISORY_ARCHIVE_BYTES = 512_000_000
+MAX_ADVISORY_TOTAL_BYTES = 512_000_000
+MAX_ADVISORY_ARCHIVE_ENTRIES = 250_000
+MAX_ADVISORY_UNCOMPRESSED_BYTES = 2_000_000_000
+MAX_ADVISORY_FINDINGS = 100
+MAX_ADVISORY_ERRORS = 20
 SYMBOL_EXTENSIONS = {".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}
 SECURITY_EXTENSIONS = SYMBOL_EXTENSIONS
 DEPENDENCY_FILES = {
     "Cargo.lock",
     "Cargo.toml",
+    "Pipfile",
     "Pipfile.lock",
+    "npm-shrinkwrap.json",
     "package-lock.json",
     "package.json",
+    "pylock.toml",
     "poetry.lock",
     "pyproject.toml",
     "uv.lock",
+    "yarn.lock",
 }
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".pytest_cache", ".ruff_cache", "target", "dist"}
+SKIP_DIRS = {
+    ".git",
+    ".test-runs",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".pytest_cache",
+    ".ruff_cache",
+    "target",
+    "dist",
+}
+LOCKFILE_ECOSYSTEMS = {
+    "Cargo.lock": "crates.io",
+    "Pipfile.lock": "PyPI",
+    "npm-shrinkwrap.json": "npm",
+    "package-lock.json": "npm",
+    "poetry.lock": "PyPI",
+    "pylock.toml": "PyPI",
+    "uv.lock": "PyPI",
+    "yarn.lock": "npm",
+}
 
 
 class WorktreeError(Exception):
@@ -68,7 +106,7 @@ def _dependency_entries(name: str, content: str) -> list[str]:
             return "<non-registry source>"
         return rendered
 
-    if name in ("pyproject.toml", "Cargo.toml", "poetry.lock", "uv.lock", "Cargo.lock"):
+    if name in ("pyproject.toml", "Cargo.toml", "Pipfile", "poetry.lock", "uv.lock", "Cargo.lock", "pylock.toml"):
         data = tomllib.loads(content)
         if name == "pyproject.toml":
             project = data.get("project", {})
@@ -107,7 +145,13 @@ def _dependency_entries(name: str, content: str) -> list[str]:
                 f"{package.get('name', '<unknown>')}=={package.get('version', '<unknown>')}"
                 for package in data.get("package", [])
             ]
-        packages = data.get("package", [])
+        if name == "Pipfile":
+            return [
+                f"{scope} {dependency} {safe_specification(specification)}"
+                for scope in ("packages", "dev-packages")
+                for dependency, specification in data.get(scope, {}).items()
+            ]
+        packages = data.get("packages", []) if name == "pylock.toml" else data.get("package", [])
         return [
             f"{package.get('name', '<unknown>')}=={package.get('version', '<unknown>')}"
             for package in packages
@@ -136,7 +180,30 @@ def _dependency_entries(name: str, content: str) -> list[str]:
             )
         return entries
 
-    if name == "package-lock.json":
+    if name == "yarn.lock":
+        packages: set[tuple[str, str]] = set()
+        current_names: set[str] = set()
+        current_version = "<version unavailable>"
+        for line in content.splitlines():
+            if line and not line[0].isspace() and not line.startswith(("#", "__metadata")) and line.endswith(":"):
+                if current_names:
+                    packages.update((package, current_version) for package in current_names)
+                current_names = set()
+                for descriptor in line[:-1].split(", "):
+                    descriptor = descriptor.strip("\"'")
+                    separator = descriptor.find("@", 1 if descriptor.startswith("@") else 0)
+                    if separator > 0:
+                        current_names.add(descriptor[:separator])
+                current_version = "<version unavailable>"
+                continue
+            match = re.match(r'^\s+version\s*:?\s*["\']?([^"\'\s]+)', line)
+            if match:
+                current_version = match.group(1)
+        if current_names:
+            packages.update((package, current_version) for package in current_names)
+        return [f"{package}=={version}" for package, version in sorted(packages)]
+
+    if name in ("package-lock.json", "npm-shrinkwrap.json"):
         data = json.loads(content)
         packages = data.get("packages")
         if isinstance(packages, dict):
@@ -166,8 +233,7 @@ def _dependency_entries(name: str, content: str) -> list[str]:
         requirement = line.split("#", 1)[0].strip()
         if not requirement:
             continue
-        if requirement.startswith(("-r ", "--requirement ", "-c ", "--constraint ")):
-            entries.append(f"line {line_number} requirements include/constraint not expanded")
+        if requirement.startswith(("-r", "--requirement", "-c", "--constraint")):
             continue
         if requirement.startswith(("-", "git+", "http:", "https:")):
             entries.append(f"line {line_number} non-registry requirement omitted")
@@ -180,10 +246,145 @@ def _dependency_entries(name: str, content: str) -> list[str]:
     return entries
 
 
+def _requirement_includes(content: str) -> tuple[list[tuple[int, str]], list[str]]:
+    includes: list[tuple[int, str]] = []
+    notes: list[str] = []
+    for line_number, line in enumerate(content.splitlines(), 1):
+        requirement = line.split("#", 1)[0].strip()
+        if not requirement.startswith(("-r", "--requirement", "-c", "--constraint")):
+            continue
+        match = re.match(r"^(?:-r|--requirement|-c|--constraint)(?:\s+|=)(.*?)\s*$", requirement)
+        if not match:
+            notes.append(f"line {line_number} requirements include/constraint not expanded")
+            continue
+        relative = match.group(1).strip("\"'")
+        if not relative or relative.startswith(("-", "http:", "https:", "git+", "file:")):
+            notes.append(f"line {line_number} non-local requirements include/constraint omitted")
+            continue
+        includes.append((line_number, relative))
+    return includes, notes
+
+
+def _safe_inventory_text(value: str) -> str:
+    value = re.sub(r"(?i)(?:https?|git|ssh|file)://[^\s\"'<>]+", "<non-registry source>", value)
+    return re.sub(r"[\x00-\x1f\x7f]", " ", value)
+
+
+def _resolved_dependency_packages(name: str, content: str) -> list[tuple[str, str, str]]:
+    ecosystem = LOCKFILE_ECOSYSTEMS.get(name)
+    if ecosystem is None:
+        return []
+    packages = []
+    for entry in _dependency_entries(name, content):
+        entry = re.sub(r"^(?:default|develop)\s+", "", entry)
+        entry = entry.rsplit(" > ", 1)[-1]
+        match = re.fullmatch(r"(.+?)\s*==\s*([^=\s]+)", entry)
+        if not match or match.group(2).lower() in {"<unknown>", "<version"}:
+            continue
+        package, version = match.groups()
+        packages.append((ecosystem, package, version))
+    return packages
+
+
+def _normalized_package_name(ecosystem: str, name: str) -> str:
+    normalized = name.strip().lower()
+    return re.sub(r"[-_.]+", "-", normalized) if ecosystem in {"PyPI", "crates.io"} else normalized
+
+
+def _advisory_version(value: str, ecosystem: str, range_type: str | None = None) -> Version | SemVersion:
+    if range_type == "SEMVER" or ecosystem in {"npm", "crates.io"}:
+        return SemVersion(value)
+    return Version(value)
+
+
+def _osv_version_affected(version: str, affected: dict, ecosystem: str) -> tuple[bool, bool]:
+    """Return (affected, unsupported_range) using OSV exact versions and bounded ranges."""
+    try:
+        installed = _advisory_version(version, ecosystem)
+    except (InvalidVersion, ValueError):
+        installed = None
+
+    exact_versions = affected.get("versions", [])
+    unsupported = installed is None or not isinstance(exact_versions, list)
+    if isinstance(exact_versions, list):
+        for exact in exact_versions:
+            if not isinstance(exact, str):
+                unsupported = True
+                continue
+            try:
+                if installed is not None and installed == _advisory_version(exact, ecosystem):
+                    return True, False
+            except (InvalidVersion, ValueError):
+                unsupported = True
+
+    ranges = affected.get("ranges", [])
+    if not isinstance(ranges, list):
+        return False, True
+    if not exact_versions and not ranges:
+        return False, True
+    for version_range in ranges:
+        if not isinstance(version_range, dict) or version_range.get("type") not in {"SEMVER", "ECOSYSTEM"}:
+            unsupported = True
+            continue
+        events = version_range.get("events")
+        if not isinstance(events, list) or not events:
+            unsupported = True
+            continue
+        try:
+            range_installed = _advisory_version(version, ecosystem, version_range["type"])
+        except (InvalidVersion, ValueError):
+            unsupported = True
+            continue
+
+        start: Version | SemVersion | None = None
+        range_open = False
+        for event in events:
+            if not isinstance(event, dict) or len(event) != 1:
+                unsupported = True
+                break
+            kind, boundary = next(iter(event.items()))
+            if kind == "introduced":
+                if range_open or not isinstance(boundary, str):
+                    unsupported = True
+                    break
+                try:
+                    start = None if boundary == "0" else _advisory_version(boundary, ecosystem, version_range["type"])
+                except (InvalidVersion, ValueError):
+                    unsupported = True
+                    break
+                range_open = True
+            elif kind in {"fixed", "last_affected", "limit"}:
+                if not range_open:
+                    unsupported = True
+                    break
+                if not isinstance(boundary, str):
+                    unsupported = True
+                    break
+                try:
+                    end = _advisory_version(boundary, ecosystem, version_range["type"])
+                except (InvalidVersion, ValueError):
+                    unsupported = True
+                    break
+                if (start is None or range_installed >= start) and (
+                    range_installed <= end if kind == "last_affected" else range_installed < end
+                ):
+                    return True, unsupported
+                start = None
+                range_open = False
+            else:
+                unsupported = True
+                break
+        else:
+            if range_open and (start is None or range_installed >= start):
+                return True, unsupported
+    return False, unsupported
+
+
 class Worktree:
-    def __init__(self, root: Path, max_file_bytes: int):
+    def __init__(self, root: Path, max_file_bytes: int, advisory_dir: Path | None = None):
         self.root = root.resolve()
         self.max_file_bytes = max_file_bytes
+        self.advisory_dir = advisory_dir
         self.changed: set[str] = set()
 
     def resolve(self, relative: str) -> Path:
@@ -431,11 +632,13 @@ class Worktree:
 
                 try:
                     findings.extend(_python_security_findings(tree, self.rel(path)))
+                    findings.extend(_python_flow_findings(tree, self.rel(path)))
                 except RecursionError:
                     errors += 1
                     findings.append(f"ANALYSIS_ERROR {self.rel(path)}: AST walk nesting limit reached")
             else:
                 findings.extend(_script_security_findings(source, self.rel(path)))
+                findings.extend(_script_flow_findings(source, self.rel(path)))
             if len(findings) >= MAX_SECURITY_FINDINGS:
                 findings = findings[:MAX_SECURITY_FINDINGS]
                 output_truncated = True
@@ -497,22 +700,65 @@ class Worktree:
 
         entries: list[str] = []
         errors: list[str] = []
+        notices: list[str] = []
+        pending = [
+            (path, 0, bool(re.fullmatch(r"requirements[^/\\]*\.txt", path.name)))
+            for path in candidates[:MAX_DEPENDENCY_FILES]
+        ]
+        visited: set[Path] = set()
         analyzed = 0
-        for path in candidates[:MAX_DEPENDENCY_FILES]:
+        while pending:
+            path, depth, is_requirements = pending.pop(0)
             relpath = self.rel(path)
             try:
                 resolved = path.resolve()
                 if not resolved.is_relative_to(self.root):
                     raise ValueError("resolved outside worktree")
+                if resolved in visited:
+                    notices.append(f"ANALYSIS_NOTICE {relpath}: include cycle or duplicate include skipped")
+                    continue
+                visited.add(resolved)
+                if depth > MAX_REQUIREMENT_INCLUDE_DEPTH:
+                    errors.append(f"ANALYSIS_ERROR {relpath}: requirements include depth limit reached")
+                    truncated = True
+                    continue
                 if resolved.stat().st_size > self.max_file_bytes:
                     raise ValueError("file exceeds configured size limit")
                 content = resolved.read_text(encoding="utf-8")
                 parsed = _dependency_entries(path.name, content)
+                includes, include_notes = _requirement_includes(content) if is_requirements else ([], [])
             except (OSError, UnicodeDecodeError, ValueError, TypeError, AttributeError, RecursionError) as error:
                 errors.append(f"ANALYSIS_ERROR {relpath}: {type(error).__name__}: {error}")
                 continue
             analyzed += 1
             entries.extend(f"{relpath}: {entry}" for entry in parsed)
+            notices.extend(f"ANALYSIS_NOTICE {relpath}:{note}" for note in include_notes)
+            for line_number, include in includes:
+                include_path = Path(include)
+                if include_path.is_absolute() or re.match(r"^[A-Za-z]:", include) or include.startswith("\\\\"):
+                    notices.append(f"ANALYSIS_NOTICE {relpath}:{line_number} external include omitted")
+                    continue
+                included_path = path.parent / include_path
+                try:
+                    resolved_include = included_path.resolve()
+                    if not resolved_include.is_relative_to(self.root):
+                        notices.append(f"ANALYSIS_NOTICE {relpath}:{line_number} include outside worktree omitted")
+                        continue
+                    if not resolved_include.is_file():
+                        notices.append(f"ANALYSIS_NOTICE {relpath}:{line_number} local include not found")
+                        continue
+                except OSError:
+                    notices.append(f"ANALYSIS_NOTICE {relpath}:{line_number} local include unavailable")
+                    continue
+                if depth >= MAX_REQUIREMENT_INCLUDE_DEPTH:
+                    errors.append(f"ANALYSIS_ERROR {relpath}:{line_number} requirements include depth limit reached")
+                    truncated = True
+                    continue
+                if len(visited) + len(pending) >= MAX_DEPENDENCY_FILES:
+                    notices.append("ANALYSIS_NOTICE requirements include file limit reached")
+                    truncated = True
+                    continue
+                pending.append((included_path, depth + 1, True))
             if len(entries) >= MAX_DEPENDENCIES:
                 entries = entries[:MAX_DEPENDENCIES]
                 truncated = True
@@ -525,6 +771,7 @@ class Worktree:
         ]
         lines.extend(entries)
         lines.extend(errors)
+        lines.extend(notices)
         if truncated:
             lines.append("… results are limited; inventory a narrower folder for complete output")
         lines.append(
@@ -534,8 +781,263 @@ class Worktree:
         output: list[str] = []
         size = 0
         for line in lines:
+            line = _safe_inventory_text(line)
             if size + len(line) + 1 > MAX_DEPENDENCY_OUTPUT - 120:
                 output.append("… output is limited; inventory a narrower folder")
+                break
+            output.append(line)
+            size += len(line) + 1
+        return "\n".join(output)
+
+    def dependency_audit(self, relative: str = ".") -> str:
+        if self.advisory_dir is None:
+            return (
+                "Local dependency audit unavailable: MAD_ADVISORY_DIR is not configured; no advisory lookup performed."
+            )
+
+        base = self.resolve(relative)
+        if not base.exists():
+            raise WorktreeError(f"no such path: {relative}")
+        if not base.is_file() and not base.is_dir():
+            raise WorktreeError(f"not a file or folder: {relative}")
+
+        candidates: list[Path] = []
+        errors: list[str] = []
+        error_count = 0
+        truncated = False
+
+        def add_error(message: str) -> None:
+            nonlocal error_count, truncated
+            error_count += 1
+            if len(errors) < MAX_ADVISORY_ERRORS:
+                errors.append(message)
+            else:
+                truncated = True
+
+        def report_walk_error(error: OSError) -> None:
+            directory = Path(error.filename).name if error.filename else "."
+            add_error(f"ANALYSIS_ERROR directory traversal {directory}: {type(error).__name__}")
+
+        if base.is_file():
+            candidates = [base] if base.name in LOCKFILE_ECOSYSTEMS else []
+        else:
+            for directory_count, (dirpath, dirnames, filenames) in enumerate(
+                os.walk(base, onerror=report_walk_error), 1
+            ):
+                if directory_count > MAX_DEPENDENCY_DIRECTORIES:
+                    truncated = True
+                    break
+                dirnames[:] = sorted(directory for directory in dirnames if directory not in SKIP_DIRS)
+                candidates.extend(
+                    Path(dirpath) / filename for filename in sorted(filenames) if filename in LOCKFILE_ECOSYSTEMS
+                )
+                if len(candidates) > MAX_DEPENDENCY_FILES:
+                    truncated = True
+                    break
+
+        dependencies: set[tuple[str, str, str]] = set()
+        for path in candidates[:MAX_DEPENDENCY_FILES]:
+            try:
+                resolved = path.resolve()
+                if not resolved.is_relative_to(self.root):
+                    raise ValueError("resolved outside worktree")
+                if resolved.stat().st_size > self.max_file_bytes:
+                    raise ValueError("file exceeds configured size limit")
+                dependencies.update(_resolved_dependency_packages(path.name, resolved.read_text(encoding="utf-8")))
+            except (OSError, UnicodeDecodeError, ValueError, TypeError, AttributeError, RecursionError) as error:
+                add_error(f"ANALYSIS_ERROR {self.rel(path)}: {type(error).__name__}: {error}")
+        if len(dependencies) > MAX_DEPENDENCIES:
+            dependencies = set(sorted(dependencies)[:MAX_DEPENDENCIES])
+            truncated = True
+        wanted_packages = {
+            (ecosystem, _normalized_package_name(ecosystem, package)) for ecosystem, package, _ in dependencies
+        }
+
+        try:
+            advisory_root = self.advisory_dir.resolve()
+        except (OSError, RuntimeError) as error:
+            return (
+                "Local dependency audit unavailable: ANALYSIS_ERROR MAD_ADVISORY_DIR "
+                f"could not be resolved ({type(error).__name__}); no advisory lookup performed."
+            )
+        if not advisory_root.exists() or not advisory_root.is_dir():
+            return (
+                "Local dependency audit unavailable: MAD_ADVISORY_DIR does not resolve to a directory; "
+                "no advisory lookup performed."
+            )
+        advisory_files: list[Path] = []
+        advisory_archives: list[Path] = []
+        for directory_count, (dirpath, dirnames, filenames) in enumerate(
+            os.walk(advisory_root, onerror=report_walk_error), 1
+        ):
+            if directory_count > MAX_DEPENDENCY_DIRECTORIES:
+                truncated = True
+                break
+            dirnames[:] = sorted(directory for directory in dirnames if directory not in SKIP_DIRS)
+            for filename in sorted(filenames):
+                path = Path(dirpath) / filename
+                if filename.lower().endswith(".json"):
+                    advisory_files.append(path)
+                elif filename.lower().endswith(".zip"):
+                    advisory_archives.append(path)
+            if len(advisory_files) + len(advisory_archives) > MAX_ADVISORY_FILES:
+                truncated = True
+                break
+
+        advisory_map: dict[tuple[str, str], list[dict]] = {}
+        advisory_count = 0
+        total_bytes = 0
+        total_uncompressed_bytes = 0
+
+        def index_osv_data(data: object, display_path: str) -> None:
+            nonlocal advisory_count
+            if isinstance(data, dict) and isinstance(data.get("vulnerabilities"), list):
+                records = data["vulnerabilities"]
+            elif isinstance(data, dict) and isinstance(data.get("id"), str):
+                records = [data]
+            else:
+                add_error(f"ANALYSIS_ERROR {display_path}: ValueError: invalid OSV document")
+                return
+            for advisory in records:
+                if not isinstance(advisory, dict) or not isinstance(advisory.get("id"), str):
+                    add_error(f"ANALYSIS_ERROR {display_path}: ValueError: OSV advisory is missing a string id")
+                    continue
+                advisory_count += 1
+                affected_list = advisory.get("affected", [])
+                if not isinstance(affected_list, list):
+                    add_error(f"ANALYSIS_ERROR {display_path}: ValueError: OSV affected field must be a list")
+                    continue
+                for affected in affected_list:
+                    if not isinstance(affected, dict):
+                        add_error(f"ANALYSIS_ERROR {display_path}: ValueError: OSV affected entry must be an object")
+                        continue
+                    package = affected.get("package")
+                    if not isinstance(package, dict):
+                        add_error(
+                            f"ANALYSIS_ERROR {display_path}: ValueError: OSV affected entry is missing package metadata"
+                        )
+                        continue
+                    ecosystem = package.get("ecosystem")
+                    package_name = package.get("name")
+                    if ecosystem not in {"PyPI", "npm", "crates.io"} or not isinstance(package_name, str):
+                        continue
+                    key = (ecosystem, _normalized_package_name(ecosystem, package_name))
+                    if key in wanted_packages:
+                        advisory_map.setdefault(key, []).append({"id": advisory["id"], "affected": affected})
+
+        def process_advisory_bytes(content: bytes, display_path: str) -> None:
+            try:
+                data = json.loads(content.decode("utf-8"))
+                index_osv_data(data, display_path)
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, RecursionError) as error:
+                add_error(f"ANALYSIS_ERROR {display_path}: {type(error).__name__}: {error}")
+
+        inputs = [(path, False) for path in advisory_files] + [(path, True) for path in advisory_archives]
+        for path, is_archive in inputs[:MAX_ADVISORY_FILES]:
+            try:
+                resolved = path.resolve()
+                if not resolved.is_relative_to(advisory_root):
+                    raise ValueError("advisory file resolves outside configured feed")
+                file_size = resolved.stat().st_size
+                file_limit = MAX_ADVISORY_ARCHIVE_BYTES if is_archive else MAX_ADVISORY_FILE_BYTES
+                if file_size > file_limit:
+                    raise ValueError("advisory file exceeds size limit")
+                total_bytes += file_size
+                if total_bytes > MAX_ADVISORY_TOTAL_BYTES:
+                    truncated = True
+                    break
+                if not is_archive:
+                    with resolved.open("rb") as stream:
+                        content = stream.read(MAX_ADVISORY_FILE_BYTES + 1)
+                    if len(content) > MAX_ADVISORY_FILE_BYTES:
+                        add_error(f"ANALYSIS_ERROR {path.name}: advisory file exceeds size limit")
+                        continue
+                    process_advisory_bytes(content, path.name)
+                    continue
+                with zipfile.ZipFile(resolved) as archive:
+                    entries = [
+                        entry
+                        for entry in archive.infolist()
+                        if not entry.is_dir() and entry.filename.lower().endswith(".json")
+                    ]
+                    if len(entries) > MAX_ADVISORY_ARCHIVE_ENTRIES:
+                        truncated = True
+                    for entry in entries[:MAX_ADVISORY_ARCHIVE_ENTRIES]:
+                        if entry.file_size > MAX_ADVISORY_FILE_BYTES:
+                            add_error(f"ANALYSIS_ERROR {path.name}:{entry.filename}: advisory entry exceeds size limit")
+                            continue
+                        if total_uncompressed_bytes + entry.file_size > MAX_ADVISORY_UNCOMPRESSED_BYTES:
+                            truncated = True
+                            break
+                        total_uncompressed_bytes += entry.file_size
+                        with archive.open(entry) as stream:
+                            content = stream.read(MAX_ADVISORY_FILE_BYTES + 1)
+                        if len(content) > MAX_ADVISORY_FILE_BYTES:
+                            add_error(f"ANALYSIS_ERROR {path.name}:{entry.filename}: advisory entry exceeds size limit")
+                            continue
+                        process_advisory_bytes(content, f"{path.name}:{Path(entry.filename).name}")
+            except (
+                OSError,
+                UnicodeDecodeError,
+                ValueError,
+                TypeError,
+                RuntimeError,
+                RecursionError,
+                zipfile.BadZipFile,
+                zipfile.LargeZipFile,
+                zlib.error,
+            ) as error:
+                add_error(f"ANALYSIS_ERROR {path.name}: {type(error).__name__}: {error}")
+
+        findings: set[str] = set()
+        unsupported_matches = 0
+        checked_packages: set[tuple[str, str, str]] = set()
+        for ecosystem, package, version in sorted(dependencies):
+            key = (ecosystem, _normalized_package_name(ecosystem, package))
+            advisories = advisory_map.get(key, [])
+            checked_packages.add((ecosystem, key[1], version))
+            for advisory in advisories:
+                affected, unsupported = _osv_version_affected(version, advisory["affected"], ecosystem)
+                if unsupported:
+                    unsupported_matches += 1
+                if affected:
+                    findings.add(f"VULNERABILITY {advisory['id']} {ecosystem}:{package}=={version}")
+                    if len(findings) >= MAX_ADVISORY_FINDINGS:
+                        truncated = True
+                        break
+            if len(findings) >= MAX_ADVISORY_FINDINGS:
+                break
+
+        status = (
+            f"Local OSV dependency audit: {len(checked_packages)} resolved lockfile packages checked against "
+            f"{advisory_count} local advisories, {len(findings)} potential findings, "
+            f"{error_count} analysis errors."
+        )
+        lines = [status]
+        if unsupported_matches:
+            lines.append(
+                f"ANALYSIS_NOTICE {unsupported_matches} matching package/advisory records used "
+                "unsupported or invalid versions/ranges; results may omit those records."
+            )
+        if advisory_count == 0:
+            lines.append("ANALYSIS_NOTICE no OSV advisory records found; no vulnerable status can be concluded.")
+        lines.append("Supported OSV ecosystems: PyPI, npm, and crates.io; other ecosystems are not matched.")
+        if truncated:
+            lines.append("ANALYSIS_NOTICE bounded result limit reached; additional findings may be omitted.")
+        lines.extend(errors)
+        if error_count > len(errors):
+            lines.append(f"ANALYSIS_NOTICE {error_count - len(errors)} additional analysis errors omitted.")
+        lines.extend(sorted(findings))
+        lines.append(
+            "Local feed only: advisory freshness and completeness are operator-managed; "
+            "no network access or package installation."
+        )
+        output: list[str] = []
+        size = 0
+        for line in lines:
+            line = _safe_inventory_text(line)
+            if size + len(line) + 1 > MAX_DEPENDENCY_OUTPUT - 120:
+                output.append("… output is limited; audit a narrower folder")
                 break
             output.append(line)
             size += len(line) + 1
@@ -608,6 +1110,10 @@ class _DependencyInventoryArgs(_PathArgs):
     pass
 
 
+class _DependencyAuditArgs(_PathArgs):
+    pass
+
+
 class _EditArgs(BaseModel):
     path: str = Field(..., description="File to edit, relative to the repository root.")
     old_text: str = Field(..., description="Exact text to replace (must appear exactly once).")
@@ -675,7 +1181,7 @@ class RepoSecurityScanTool(_WorktreeTool):
     name = "repo_security_scan"
     args_schema = _SecurityScanArgs
     default_description = (
-        "Read-only, bounded Python AST and JavaScript/TypeScript text heuristics for potential risky patterns. "
+        "Read-only, bounded Python AST and JavaScript/TypeScript heuristics plus limited source-to-sink flow tracking. "
         "Does not execute code, install scanners or make network calls; results are not a security certification."
     )
 
@@ -693,6 +1199,19 @@ class RepoDependencyInventoryTool(_WorktreeTool):
 
     def _call(self, path: str = ".") -> str:
         return _safe(lambda: self.worktree.dependency_inventory(path))
+
+
+class RepoDependencyAuditTool(_WorktreeTool):
+    name = "repo_dependency_audit"
+    args_schema = _DependencyAuditArgs
+    default_description = (
+        "Read-only audit of resolved Python, npm, and Cargo lockfile packages against a configured local OSV JSON/ZIP "
+        "feed. "
+        "Never accesses the network or installs packages; feed completeness and freshness are operator-managed."
+    )
+
+    def _call(self, path: str = ".") -> str:
+        return _safe(lambda: self.worktree.dependency_audit(path))
 
 
 class RepoEditTool(_WorktreeTool):
@@ -735,6 +1254,7 @@ def worktree_tools(worktree: Worktree, run_fn: Callable[[str], Awaitable[str]], 
         RepoSymbolsTool(worktree),
         RepoSecurityScanTool(worktree),
         RepoDependencyInventoryTool(worktree),
+        RepoDependencyAuditTool(worktree),
         RepoEditTool(worktree),
         RepoWriteTool(worktree),
         run,
@@ -893,6 +1413,146 @@ def _python_security_findings(tree: ast.Module, path: str) -> list[str]:
     return findings
 
 
+def _python_flow_findings(tree: ast.Module, path: str) -> list[str]:
+    modules: dict[str, str] = {}
+    imported_calls: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                modules[alias.asname or alias.name.split(".")[0]] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                imported_calls[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+
+    def dotted_name(node: ast.expr) -> str | None:
+        if isinstance(node, ast.Name):
+            return imported_calls.get(node.id, modules.get(node.id, node.id))
+        if isinstance(node, ast.Attribute):
+            parent = dotted_name(node.value)
+            return f"{parent}.{node.attr}" if parent else None
+        return None
+
+    def is_source(node: ast.expr) -> bool:
+        name = dotted_name(node)
+        if name in {"input", "builtins.input", "os.getenv", "os.environ.get"}:
+            return True
+        if isinstance(node, ast.Subscript) and dotted_name(node.value) in {"sys.argv", "os.environ", "os.environb"}:
+            return True
+        if name is None:
+            return False
+        parts = name.lower().split(".")
+        request_roots = {"request", "req", "flask.request", "django.http.request"}
+        source_members = {"args", "form", "values", "json", "data", "get", "post", "params", "query", "cookies"}
+        return any(".".join(parts[:index]) in request_roots for index in range(1, len(parts))) and any(
+            part in source_members for part in parts
+        )
+
+    def expression_is_tainted(node: ast.expr, tainted: set[str]) -> bool:
+        return any(
+            is_source(child) or (isinstance(child, ast.Name) and child.id in tainted) for child in ast.walk(node)
+        )
+
+    findings: list[str] = []
+
+    class FlowVisitor(ast.NodeVisitor):
+        def __init__(self) -> None:
+            self.tainted: set[str] = set()
+
+        @staticmethod
+        def target_names(target: ast.expr) -> list[str]:
+            if isinstance(target, ast.Name):
+                return [target.id]
+            if isinstance(target, (ast.Tuple, ast.List)):
+                return [name for item in target.elts for name in FlowVisitor.target_names(item)]
+            return []
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            previous = self.tainted
+            self.tainted = set()
+            for statement in node.body:
+                self.visit(statement)
+            self.tainted = previous
+
+        visit_AsyncFunctionDef = visit_FunctionDef
+
+        def visit_Lambda(self, node: ast.Lambda) -> None:
+            previous = self.tainted
+            self.tainted = set()
+            self.visit(node.body)
+            self.tainted = previous
+
+        def visit_Assign(self, node: ast.Assign) -> None:
+            self.visit(node.value)
+            tainted = expression_is_tainted(node.value, self.tainted)
+            for target in node.targets:
+                for name in self.target_names(target):
+                    if tainted:
+                        self.tainted.add(name)
+                    else:
+                        self.tainted.discard(name)
+                if not isinstance(target, ast.Name):
+                    self.visit(target)
+
+        def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+            if node.value is not None:
+                self.visit(node.value)
+            for name in self.target_names(node.target):
+                if node.value is not None and expression_is_tainted(node.value, self.tainted):
+                    self.tainted.add(name)
+                else:
+                    self.tainted.discard(name)
+
+        def visit_AugAssign(self, node: ast.AugAssign) -> None:
+            self.visit(node.value)
+            tainted = isinstance(node.target, ast.Name) and node.target.id in self.tainted
+            tainted = tainted or expression_is_tainted(node.value, self.tainted)
+            for name in self.target_names(node.target):
+                if tainted:
+                    self.tainted.add(name)
+            self.generic_visit(node.target)
+
+        def visit_Call(self, node: ast.Call) -> None:
+            name = dotted_name(node.func) or ""
+            args_tainted = any(expression_is_tainted(argument, self.tainted) for argument in node.args)
+            kwargs_tainted = any(expression_is_tainted(keyword.value, self.tainted) for keyword in node.keywords)
+            tainted_input = args_tainted or kwargs_tainted
+            if tainted_input:
+                if name in {"eval", "exec", "builtins.eval", "builtins.exec"}:
+                    findings.append(
+                        f"MEDIUM PYFLOW001 {path}:{node.lineno}: untrusted input reaches dynamic code evaluation"
+                    )
+                elif name in {"os.system", "os.popen"} or (
+                    name.startswith("subprocess.")
+                    and any(
+                        keyword.arg == "shell"
+                        and isinstance(keyword.value, ast.Constant)
+                        and keyword.value.value is True
+                        for keyword in node.keywords
+                    )
+                ):
+                    findings.append(
+                        f"MEDIUM PYFLOW002 {path}:{node.lineno}: untrusted input reaches shell command execution"
+                    )
+                elif (
+                    name.endswith((".execute", ".executemany"))
+                    and node.args
+                    and expression_is_tainted(node.args[0], self.tainted)
+                ):
+                    findings.append(
+                        f"MEDIUM PYFLOW003 {path}:{node.lineno}: untrusted input reaches a database query argument"
+                    )
+                elif (
+                    name in {"open", "io.open", "pathlib.Path"}
+                    and node.args
+                    and expression_is_tainted(node.args[0], self.tainted)
+                ):
+                    findings.append(f"MEDIUM PYFLOW004 {path}:{node.lineno}: untrusted input reaches a filesystem path")
+            self.generic_visit(node)
+
+    FlowVisitor().visit(tree)
+    return list(dict.fromkeys(findings))
+
+
 def _script_security_findings(source: str, path: str) -> list[str]:
     patterns = (
         (
@@ -919,3 +1579,104 @@ def _script_security_findings(source: str, path: str) -> list[str]:
                 if len(findings) >= MAX_SECURITY_FINDINGS:
                     return findings
     return findings
+
+
+def _script_flow_findings(source: str, path: str) -> list[str]:
+    source_patterns = (
+        re.compile(r"\b(?:req|request)\s*\.\s*(?:query|params|body|cookies)\b"),
+        re.compile(r"\b(?:window\s*\.\s*)?location\s*\.\s*(?:search|hash|href)\b"),
+        re.compile(r"\bdocument\s*\.\s*cookie\b"),
+        re.compile(r"\bnew\s+URLSearchParams\s*\([^)]*\)\s*\.\s*get\s*\("),
+        re.compile(r"\bprocess\s*\.\s*(?:argv|env)\b"),
+    )
+    assignments = re.compile(r"^\s*(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*=\s*(?!=)(.+)$")
+    sinks = (
+        (
+            re.compile(r"(?<![\w$.])(?:eval|Function)\s*\(|\bnew\s+Function\s*\("),
+            "JSFLOW001",
+            "untrusted input reaches dynamic code evaluation",
+        ),
+        (
+            re.compile(r"(?<![\w$])(?:child_process\s*\.\s*)?(?:exec|execSync)\s*\("),
+            "JSFLOW002",
+            "untrusted input reaches process execution",
+        ),
+        (
+            re.compile(r"\.(?:innerHTML|outerHTML)\s*(?:\+=|=(?!=|>))|\.insertAdjacentHTML\s*\("),
+            "JSFLOW003",
+            "untrusted input reaches a dynamic HTML sink",
+        ),
+        (
+            re.compile(r"\.(?:query|execute)\s*\("),
+            "JSFLOW004",
+            "untrusted input reaches a database query call",
+        ),
+    )
+    tainted: set[str] = set()
+    findings: list[str] = []
+    block_comment = False
+    for line_number, original in enumerate(source.splitlines(), 1):
+        visible: list[str] = []
+        index = 0
+        quote: str | None = None
+        escaped = False
+        while index < len(original):
+            char = original[index]
+            following = original[index + 1] if index + 1 < len(original) else ""
+            if block_comment:
+                if char == "*" and following == "/":
+                    block_comment = False
+                    visible.extend("  ")
+                    index += 2
+                else:
+                    visible.append(" ")
+                    index += 1
+                continue
+            if quote is not None:
+                visible.append(" ")
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == quote:
+                    quote = None
+                index += 1
+                continue
+            if char in {"'", '"', "`"}:
+                quote = char
+                visible.append(" ")
+                index += 1
+                continue
+            if char == "/" and following == "/":
+                visible.extend(" " * (len(original) - index))
+                break
+            if char == "/" and following == "*":
+                block_comment = True
+                visible.extend("  ")
+                index += 2
+                continue
+            visible.append(char)
+            index += 1
+
+        for statement in "".join(visible).split(";"):
+            contains_source = any(pattern.search(statement) for pattern in source_patterns)
+            contains_tainted_name = any(
+                re.search(rf"(?<![\w$.]){re.escape(name)}(?![\w$])", statement) for name in tainted
+            )
+            if contains_source or contains_tainted_name:
+                for pattern, rule, description in sinks:
+                    if pattern.search(statement):
+                        findings.append(f"MEDIUM {rule} {path}:{line_number}: {description}")
+
+            assignment = assignments.match(statement)
+            if assignment:
+                name, expression = assignment.groups()
+                expression_tainted = any(pattern.search(expression) for pattern in source_patterns) or any(
+                    re.search(rf"(?<![\w$.]){re.escape(existing)}(?![\w$])", expression) for existing in tainted
+                )
+                if expression_tainted:
+                    tainted.add(name)
+                else:
+                    tainted.discard(name)
+
+    return list(dict.fromkeys(findings))

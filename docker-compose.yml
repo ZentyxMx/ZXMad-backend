@@ -205,6 +205,8 @@ services:
       # code/secrets.env); commands run in mad-runner (profile gpu).
       MAD_CODE_REPOS: /app/repos.json
       MAD_CODE_WORKDIR: /work
+      # Read-only OSV advisories supplied by the operator (never synchronized by MAD).
+      MAD_ADVISORY_DIR: /advisories
       MAD_RUNNER_URL: http://mad-runner:8090
       MAD_RUNNER_TOKEN: ${MAD_RUNNER_TOKEN:-}
       # Delegation to Claude Code (`.\mad.ps1 up -Claude` sets the URL; repos opt in with claudeCode).
@@ -226,6 +228,7 @@ services:
       - mad-artifacts:/data/artifacts
       - mad-mcp:/data/mcp
       - mad-code:/work
+      - ${MAD_ADVISORY_HOST_DIR:-./security/advisories}:/advisories:ro
       - ./mcp/servers.json:/app/mcp.json:ro
       - ./code/repos.json:/app/repos.json:ro
       - ./a2a/agents.json:/app/a2a.json:ro
