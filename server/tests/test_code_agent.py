@@ -105,14 +105,20 @@ def result(stdout: str, code: int = 0) -> CommandResult:
 
 def test_parsers_and_exit_code_wins():
     py = testparse.parse(
-        result("FAILED test_calc.py::test_add - assert -1 == 5\n==== 1 failed, 2 passed in 0.12s ====", 1)
+        result("FAILED test_calc.py::test_add - assert -1 == 5\n==== 1 failed, 2 passed, 3 skipped in 0.12s ====", 1)
     )
-    assert (py.framework, py.passed, py.failed, py.total) == ("pytest", False, 1, 3)
+    assert (py.framework, py.passed, py.failed, py.total, py.skipped) == ("pytest", False, 1, 6, 3)
     assert py.failures == ["test_calc.py::test_add"]
     cargo = testparse.parse(
-        result("test a::b ... FAILED\ntest result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured", 101)
+        result("test a::b ... FAILED\ntest result: FAILED. 4 passed; 1 failed; 2 ignored; 0 measured", 101)
     )
-    assert (cargo.framework, cargo.failed, cargo.failures) == ("cargo", 1, ["a::b"])
+    assert (cargo.framework, cargo.failed, cargo.total, cargo.skipped, cargo.failures) == (
+        "cargo",
+        1,
+        7,
+        2,
+        ["a::b"],
+    )
     jest = testparse.parse(result("Tests:       1 failed, 9 passed, 10 total", 1))
     assert (jest.framework, jest.failed, jest.total) == ("jest", 1, 10)
     vitest = testparse.parse(
@@ -125,6 +131,8 @@ def test_parsers_and_exit_code_wins():
     )
     assert (vitest.failed, vitest.total, vitest.passed) == (2, 394, False)
     assert vitest.failures == ["src/a.test.ts > suma > da 4"]
+    vitest_skipped = testparse.parse(result("      Tests  392 passed | 3 skipped (395)"))
+    assert (vitest_skipped.passed, vitest_skipped.total, vitest_skipped.skipped) == (True, 395, 3)
     ok = testparse.parse(result("      Tests  394 passed (394)"))
     assert (ok.passed, ok.total, ok.summary) == (True, 394, "394 passed (394)")
     go = testparse.parse(result("--- FAIL: TestAdd (0.00s)\nFAIL\tpkg/calc\t0.01s", 1))
@@ -135,6 +143,11 @@ def test_parsers_and_exit_code_wins():
         '<testcase classname="c" name="bad"><failure/></testcase></testsuite>',
     )
     assert (junit.framework, junit.failed, junit.failures) == ("junit", 1, ["c::bad"])
+    malformed_junit = testparse.parse(
+        result("1 failed, 1 passed", 1),
+        '<testsuite tests="invalid" failures="0"><testcase name="x"/></testsuite>',
+    )
+    assert (malformed_junit.framework, malformed_junit.passed, malformed_junit.failed) == ("pytest", False, 1)
     # A "passed" summary never overrides a failing exit code.
     lying = testparse.parse(result("==== 3 passed in 0.1s ====", 2))
     assert lying.passed is False

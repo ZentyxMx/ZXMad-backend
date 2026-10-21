@@ -283,6 +283,10 @@ Las tareas del agente `code` con repositorio traen `tests` (cada corrida de prue
 (`{artifactId, branch, files, insertions, deletions, sha256, truncated, commit, pushed}`). Si las
 pruebas siguen fallando tras los intentos permitidos, la tarea falla con un error que empieza por
 `FAILED_AUTOFIX_LIMIT` y el diff queda como artefacto para revisión.
+El resumen `testResult.total` conserva el total publicado por Jest/Vitest, incluidos los omitidos;
+pytest y Cargo incluyen en el total sus pruebas omitidas/ignoradas. Si el runner no publica total,
+se calcula con las categorías disponibles, incluyendo los casos omitidos. Si el XML JUnit no se
+puede interpretar, MAD recurre al resumen de consola o al código de salida.
 
 En `mode: "chat"`, el asistente también puede llamar a `code_task` para programar, explicar o
 corregir código con el agente `code`. Usa el `repo` elegido al crear el objetivo; el modelo no
@@ -440,8 +444,9 @@ En tareas de repositorio, el agente dispone de `repo_symbols`, además de listar
 La herramienta ofrece un índice estructural de solo lectura para Python, JavaScript y TypeScript.
 Para Python usa AST y muestra clases, funciones y métodos con firmas y líneas de origen. Para
 JavaScript/TypeScript usa patrones sintácticos limitados para declaraciones de clases,
-interfaces, enums, tipos, funciones y funciones flecha asignadas a variables; no es un parser
-completo y no garantiza detectar todas las construcciones válidas. Opcionalmente acepta `symbol`
+interfaces, enums, tipos, funciones (incluidos generadores) y funciones flecha asignadas a
+variables, incluyendo funciones flecha genéricas como `<T,>(value: T) => value`; no es un parser completo
+y no garantiza detectar todas las construcciones válidas. Opcionalmente acepta `symbol`
 para listar ocurrencias del identificador; en JavaScript/TypeScript son coincidencias de tokens
 por línea y pueden incluir comentarios o cadenas. En todos los lenguajes son coincidencias
 sintácticas: no prueban que un uso se resuelva a una definición concreta ni manejan identidad
@@ -456,9 +461,10 @@ validación semántica ni sustituto de leer código y ejecutar checks.
 usa AST y busca heurísticas `PYSEC001`–`PYSEC007`: `subprocess` con `shell=True`, llamadas
 `eval`/`exec`, deserialización `pickle`, `yaml.load` sin un Loader reconocido como seguro,
 `tempfile.mktemp` y ejecución de comandos mediante `os.system`/`os.popen` (también reconoce
-alias de importación). Para JavaScript/TypeScript usa patrones textuales `JSSEC001` (`eval`) y
-`JSSEC002` (`new Function`); estos últimos pueden coincidir dentro de comentarios o cadenas y no
-representan análisis semántico. Cada hallazgo es potencial y debe revisarse en contexto. Informa
+alias de importación). Para JavaScript/TypeScript usa patrones textuales `JSSEC001` (`eval`),
+`JSSEC002` (`new Function`) y `JSSEC003` (asignaciones a `innerHTML`/`outerHTML` y llamadas
+`insertAdjacentHTML`); pueden coincidir dentro de comentarios o cadenas y no representan análisis
+semántico. Cada hallazgo es potencial y debe revisarse en contexto. Informa
 errores de análisis (por ejemplo, sintaxis inválida y archivos que exceden los límites) y marca
 resultados limitados; no ejecuta el repositorio, no instala dependencias ni contacta servicios.
 

@@ -165,7 +165,10 @@ async def test_file_tools_run_off_the_event_loop(tmp_path):
         "  async findUser(id: string): Promise<User> { return this.lookup(id); }\n"
         "}\n"
         "export const createUser = (id: string) => ({ id });\n"
-        "const displayName = 'UserService';\n",
+        "const displayName = 'UserService';\n"
+        "export const identity = <T,>(value: T): T => value;\n"
+        "const load = async <T extends User>(id: string): Promise<T> => fetchUser(id);\n"
+        "export async function* iterateUsers(): AsyncGenerator<User> {}\n",
         encoding="utf-8",
     )
 
@@ -202,6 +205,9 @@ async def test_file_tools_run_off_the_event_loop(tmp_path):
     assert "service.ts:1: interface User" in ts_outline
     assert "service.ts:2: class UserService" in ts_outline
     assert "service.ts:5: function createUser" in ts_outline
+    assert "service.ts:7: function identity" in ts_outline
+    assert "service.ts:8: function load" in ts_outline
+    assert "service.ts:9: function iterateUsers" in ts_outline
     ts_references = await by["repo_symbols"].run(path="service.ts", symbol="UserService")
     assert "service.ts:2: token UserService" in ts_references
     assert "service.ts:6: token UserService" in ts_references
@@ -269,7 +275,12 @@ async def test_script_security_scan_reports_dynamic_code_patterns(tmp_path):
         "eval(userInput);\n"
         "const compile = new Function(source);\n"
         "object.eval(value);\n"
-        "// eval(userInput) is mentioned in a comment\n",
+        "// eval(userInput) is mentioned in a comment\n"
+        "target.innerHTML = userInput;\n"
+        "target.textContent = userInput;\n"
+        "container.insertAdjacentHTML('beforeend', trustedMarkup);\n"
+        "const html = target.innerHTML;\n"
+        "// target.outerHTML = content; comment-only potential match\n",
         encoding="utf-8",
     )
 
@@ -278,10 +289,15 @@ async def test_script_security_scan_reports_dynamic_code_patterns(tmp_path):
 
     tools = {tool.name: tool for tool in worktree_tools(Worktree(tmp_path, 10_000), named, [])}
     scan = await tools["repo_security_scan"].run(path="review.ts")
-    assert "1 files analyzed, 3 potential findings" in scan
+    assert "1 files analyzed, 6 potential findings" in scan
     assert "JSSEC001 review.ts:1" in scan
     assert "JSSEC002 review.ts:2" in scan
     assert "JSSEC001 review.ts:4" in scan
+    assert "JSSEC003 review.ts:5" in scan
+    assert "JSSEC003 review.ts:7" in scan
+    assert "JSSEC003 review.ts:9" in scan
+    assert "JSSEC003 review.ts:6" not in scan
+    assert "JSSEC003 review.ts:8" not in scan
     assert "JSSEC001 review.ts:3" not in scan
     assert "Heuristics only" in scan
 

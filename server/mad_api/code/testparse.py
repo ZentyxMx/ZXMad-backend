@@ -71,7 +71,7 @@ def parse_pytest(text: str) -> TestReport | None:
     return TestReport(
         passed=failed == 0 and errors == 0,
         framework="pytest",
-        total=passed_n + failed + errors,
+        total=passed_n + failed + errors + (skipped or 0),
         failed=failed,
         errors=errors,
         skipped=skipped,
@@ -91,7 +91,7 @@ def parse_cargo(text: str) -> TestReport | None:
     return TestReport(
         passed=failed == 0 and all(r[0] == "ok" for r in results),
         framework="cargo",
-        total=passed_n + failed,
+        total=passed_n + failed + skipped,
         failed=failed,
         skipped=skipped,
         failures=failures,
@@ -110,11 +110,15 @@ def parse_jest(text: str) -> TestReport | None:
     passed_n = _count(r"(\d+) passed", line) or 0
     skipped = _count(r"(\d+) skipped", line)
     total = _count(r"(\d+) total", line)
+    if total is None:
+        total = _count(r"\((\d+)\)\s*$", line)
+    if total is None:
+        total = passed_n + failed + (skipped or 0)
     failures = re.findall(r"^\s*(?:✕|×|FAIL)\s+(.+)$", text, re.MULTILINE)[:MAX_FAILURES]
     return TestReport(
         passed=failed == 0,
         framework="jest",
-        total=total if total is not None else passed_n + failed,
+        total=total,
         failed=failed,
         skipped=skipped,
         failures=[f.strip() for f in failures],
@@ -147,10 +151,13 @@ def parse_junit(xml: str) -> TestReport | None:
     suites = [root] if root.tag == "testsuite" else root.findall(".//testsuite")
     if not suites:
         return None
-    total = sum(int(s.get("tests", 0)) for s in suites)
-    failed = sum(int(s.get("failures", 0)) for s in suites)
-    errors = sum(int(s.get("errors", 0)) for s in suites)
-    skipped = sum(int(s.get("skipped", 0)) for s in suites)
+    try:
+        total = sum(int(s.get("tests", 0)) for s in suites)
+        failed = sum(int(s.get("failures", 0)) for s in suites)
+        errors = sum(int(s.get("errors", 0)) for s in suites)
+        skipped = sum(int(s.get("skipped", 0)) for s in suites)
+    except ValueError:
+        return None
     failures = [
         f"{case.get('classname', '')}::{case.get('name', '')}".strip(":")
         for case in root.iter("testcase")

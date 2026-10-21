@@ -551,11 +551,14 @@ def _python_symbol_references(tree: ast.Module, symbol: str) -> list[tuple[int, 
 
 _SCRIPT_DECLARATION = re.compile(
     r"^\s*(?:(?:export|declare|default|abstract|async)\s+)*"
-    r"(class|interface|enum|type|function)\s+([A-Za-z_$][\w$]*)(.*)$"
+    r"(class|interface|enum|type|function)\s*\*?\s+([A-Za-z_$][\w$]*)(.*)$"
 )
 _SCRIPT_VARIABLE_FUNCTION = re.compile(
     r"^\s*(?:(?:export|declare|default)\s+)*(?:const|let|var)\s+"
     r"([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)"
+    r"|^\s*(?:(?:export|declare|default)\s+)*(?:const|let|var)\s+"
+    r"([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?<[^>\n]+>\s*\([^)]*\)"
+    r"\s*(?::[^=\n]+)?\s*=>"
 )
 
 
@@ -570,7 +573,7 @@ def _script_symbols(source: str) -> list[tuple[int, str, str, str]]:
             variable = _SCRIPT_VARIABLE_FUNCTION.match(line)
             if not variable:
                 continue
-            kind, name, signature = "function", variable.group(1), ""
+            kind, name, signature = "function", variable.group(1) or variable.group(2), ""
         found.append((line_number, kind, name, signature))
         if len(found) >= MAX_SYMBOLS:
             break
@@ -663,6 +666,11 @@ def _script_security_findings(source: str, path: str) -> list[str]:
             re.compile(r"\bnew\s+Function\s*\("),
             "JSSEC002",
             "Function constructor compiles dynamic code; review the origin of its input",
+        ),
+        (
+            re.compile(r"\.(?:innerHTML|outerHTML)\s*(?:\+=|=(?!=|>))|\.insertAdjacentHTML\s*\("),
+            "JSSEC003",
+            "dynamic HTML insertion sink; review whether inserted markup is safely encoded or sanitized",
         ),
     )
     findings: list[str] = []

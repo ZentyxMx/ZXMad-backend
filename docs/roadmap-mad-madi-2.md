@@ -112,11 +112,11 @@ siendo necesaria según `CLAUDE.md`.
 | P1-07 | Skills versionadas | PARTIAL: catálogo, ECC acotado, selección automática/manual y auditoría; ampliación y validación pendientes |
 | P2-01 | Project Architect | PARTIAL: blueprint y manifiesto Git, evaluación QA de criterios ligada al commit/tree y visible en MADI; demo, captura de objetivo completo y validación externa pendientes |
 | P2-02 | Equipos y coordinación de archivos | PARTIAL: escritores paralelos en worktrees separados convergen en un escritor final; inicialización/refresco de espejo Git serializado por repositorio; reintento integral probado y contrato HTTP/SSE cubierto; captura con servidor real y validación manual pendientes |
-| P2-03 | Contexto AST/LSP | PARTIAL: `repo_symbols` añade outline Python AST y patrones JS/TS, ocurrencias sintácticas multi-lenguaje; parser completo, resolución semántica y LSP pendientes |
-| P2-04 | Integración Git y PR | PARTIAL: worktrees y aprobaciones existentes |
-| P2-05 | QA unitarias/integración/e2e | PARTIAL: runner existente |
-| P2-06 | Auto-fix | PARTIAL: ciclo existente |
-| P2-07 | Scanners de seguridad | PARTIAL: `repo_security_scan` añade heurísticas AST Python PYSEC001–007 (incluidos `os.system`/`os.popen` con alias) y patrones textuales JS/TS JSSEC001–002; scanners dedicados, dependencias y análisis semántico siguen pendientes |
+| P2-03 | Contexto AST/LSP | PARTIAL: `repo_symbols` añade outline Python AST y patrones JS/TS (flechas genéricas y funciones generadoras), ocurrencias sintácticas multi-lenguaje; parser completo, resolución semántica y LSP pendientes |
+| P2-04 | Integración Git y PR | PARTIAL: commits en worktrees y push opcional por SHA con aprobación explícita; por decisión del usuario, MAD no crea PR automáticamente, que queda a cargo del operador |
+| P2-05 | QA unitarias/integración/e2e | PARTIAL: runner y parsers pytest/Cargo/Jest-Vitest/Go/JUnit; conteo de omitidas corregido; QA real y cobertura funcional pendientes |
+| P2-06 | Auto-fix | PARTIAL: ciclo de corrección acotado por configuración, regresión tras cambios y conservación del diff si se agotan intentos; validación funcional amplia pendiente |
+| P2-07 | Scanners de seguridad | PARTIAL: `repo_security_scan` añade heurísticas AST Python PYSEC001–007 (incluidos `os.system`/`os.popen` con alias) y patrones textuales JS/TS JSSEC001–003 (eval, Function y sinks HTML); scanners dedicados, dependencias y análisis semántico siguen pendientes |
 | P2-08 | Entregables completos | PARTIAL: manifiesto coteja paths únicos, blob IDs/tamaños Git y snapshot; evaluación QA cubre cada criterio con referencias al árbol y comprobaciones registradas, visible en MADI; es juicio del agente, no verificación objetiva, y falta validar calidad/cobertura funcional |
 | P3-01 | Modelo de entornos | PARTIAL: configuración declarativa por repositorio para development/staging/production, cadena de promoción y aprobación obligatoria en production; sin motor ni despliegues |
 | P3-02 | Motor de releases | PENDING |
@@ -891,3 +891,45 @@ resolución semántica y/o LSP.
   funciones del módulo `os` no se marcan.
 - Son hallazgos potenciales que requieren revisar el contexto y la fuente de los argumentos.
   El scanner sigue sin analizar flujo de datos y no es una certificación.
+- Validación: MAD **297 passed, 6 skipped**; Ruff/formato correctos. `git diff --check` correcto
+  con avisos preexistentes de normalización CRLF en dos archivos MAD.
+
+## Incremento 27 — 2026-10-20: funciones flecha genéricas TS en el outline
+
+- `repo_symbols` reconoce asignaciones de funciones flecha genéricas, incluidas formas con
+  `async` y parámetros de tipo con restricciones; se mantiene como patrón por línea, no parser.
+- Prueba focalizada para `<T,>` y `<T extends User>` en TypeScript. La resolución semántica,
+  declaraciones multilínea complejas y otras construcciones válidas siguen fuera de alcance.
+
+## Incremento 28 — 2026-10-20: totales de pruebas con casos omitidos
+
+- El parser de resultados Jest/Vitest ahora toma el total entre paréntesis de Vitest cuando
+  aparece; si falta, calcula `total` incluyendo pruebas omitidas. Los parsers de pytest y Cargo
+  también incluyen skips/ignored. Antes algunos totales subcontaban ejecuciones con casos omitidos.
+- Regresiones para Vitest, pytest y Cargo con pruebas omitidas; el estado de aprobación sigue
+  dependiendo del código de salida y de fallos reportados, no del número omitido.
+
+## Incremento 29 — 2026-10-20: fallback ante metadatos JUnit inválidos
+
+- El parser XML JUnit rechaza atributos de conteo que no sean enteros y continúa con el parser
+  de consola o el código de salida, en vez de lanzar una excepción durante la tarea.
+- La regresión comprueba que un JUnit malformado no oculta un fallo reportado por consola.
+
+## Incremento 30 — 2026-10-20: declaraciones de generadores JavaScript/TypeScript
+
+- El outline sintáctico reconoce funciones generadoras declaradas con `function*`, también
+  cuando llevan modificadores `export`/`async`.
+- Prueba focalizada para un generador TypeScript exportado y asíncrono; el reconocimiento sigue
+  limitado a patrones por línea y no resuelve scopes ni símbolos.
+
+## Incremento 31 — 2026-10-20: sinks de inserción HTML JS/TS
+
+- `repo_security_scan` añade `JSSEC003` para asignaciones a `innerHTML`/`outerHTML` y llamadas
+  `insertAdjacentHTML`. Son avisos heurísticos: no comprueban fuentes de datos ni sanitización,
+  y pueden coincidir dentro de comentarios o cadenas.
+- La regresión cubre sinks, lecturas de propiedades, `textContent` y coincidencias en comentarios.
+
+## Decisión de alcance — P2-04
+
+- No implementar creación automática de pull requests. MAD conserva commits en ramas de tarea
+  y, si está habilitado, push del SHA aprobado; el operador gestiona el PR en su forja.
