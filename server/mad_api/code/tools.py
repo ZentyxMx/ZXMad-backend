@@ -445,10 +445,12 @@ class Worktree:
             dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
             for f in sorted(filenames):
                 p = Path(dirpath) / f
-                if p.stat().st_size > self.max_file_bytes:
-                    continue
                 try:
-                    text = p.read_text(encoding="utf-8")
+                    # A link may point outside the worktree (e.g. /proc/self/environ): never follow it.
+                    resolved = p.resolve()
+                    if not resolved.is_relative_to(self.root) or resolved.stat().st_size > self.max_file_bytes:
+                        continue
+                    text = resolved.read_text(encoding="utf-8")
                 except (UnicodeDecodeError, OSError):
                     continue
                 for n, line in enumerate(text.splitlines(), start=1):

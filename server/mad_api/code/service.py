@@ -8,7 +8,7 @@ from typing import Any
 
 from .claude import Delegate
 from .exec import Limits
-from .projects import ProjectStore, load_registry, merged
+from .projects import ProjectStore, merged, seal_key
 from .repos import Git, RepoConfig, ReposConfig
 from .runner_client import HttpRunner, LocalRunner, Runner
 
@@ -28,7 +28,9 @@ class CodeService:
 
     def all(self) -> ReposConfig:
         """The operator's repositories plus the projects MAD created."""
-        return merged(self.repos, self.projects.registry if self.projects else None)
+        if self.projects is None:
+            return self.repos
+        return merged(self.repos, self.projects.registry, self.projects.key)
 
     @classmethod
     def build(
@@ -41,14 +43,21 @@ class CodeService:
         max_file_bytes: int,
         delegate: Delegate | None = None,
         projects_root: Path | None = None,
+        seal_key_path: Path | None = None,
     ) -> CodeService:
         git = Git(workdir)
-        projects = ProjectStore(projects_root, workdir / "projects.json", git) if projects_root else None
+        projects = None
+        if projects_root:
+            key, created = seal_key(seal_key_path) if seal_key_path else (None, False)
+            projects = ProjectStore(projects_root, workdir / "projects.json", git, key)
+            if created:
+                projects.adopt_unsealed()
         registry = projects.registry if projects else None
+        key = projects.key if projects else None
         runner: Runner = (
             HttpRunner(runner_url, runner_token or "")
             if runner_url
-            else LocalRunner(repos, workdir, limits, config_fn=lambda: merged(repos, registry))
+            else LocalRunner(repos, workdir, limits, config_fn=lambda: merged(repos, registry, key))
         )
         return cls(repos, git, runner, max_file_bytes, delegate, projects)
 
@@ -65,7 +74,7 @@ class CodeService:
         if not self.cloud:
             return False
         repos = self.all().for_department(department_id)
-        own = load_registry(self.projects.registry) if self.projects else {}
+        own = self.projects.projects() if self.projects else {}
 
         def allowed(name: str, cfg: RepoConfig) -> bool:
             return cfg.cloud_code or (self.cloud_projects and name in own)

@@ -97,7 +97,8 @@ class RepoConfig(BaseModel):
     branch: str = "main"
     auth: str | None = None
     auth_scheme: Literal["Bearer", "Basic"] = Field(default="Bearer", alias="authScheme")
-    departments: list[str] = Field(default_factory=lambda: ["*"])
+    # Departments that may use the repository; "*" = all. Unlisted means none (fail closed).
+    departments: list[str] = Field(default_factory=list)
     push: bool = False
     commands: dict[str, Command] = Field(default_factory=dict)
     environments: dict[EnvironmentTier, DeploymentEnvironmentConfig] = Field(default_factory=dict)
@@ -198,6 +199,30 @@ class DiffSummary:
 
 GIT_SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.file.allow=always"]
 
+# The work volume is shared with mad-runner, where repository code runs. Code there could add
+# config that makes MAD's own git run a command (filter drivers, diff.external, uploadpack,
+# sshCommand, include…), so git only runs while the repository and MAD's global config hold
+# nothing but the keys MAD, `git clone`, `git init` and `git worktree` write. The system config
+# (the image's) and `-c`/GIT_CONFIG_* (MAD's) are trusted.
+_LOCAL_CONFIG = re.compile(
+    r"core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)"
+    r"|remote\.origin\.(url|fetch)|branch\..+\.(remote|merge)|extensions\.(objectformat|worktreeconfig|refstorage)",
+    re.DOTALL,
+)
+_GLOBAL_CONFIG = re.compile(r"safe\.directory")
+
+
+def _same_origin(stored: str, configured: str) -> bool:
+    """`git clone` keeps a URL as given but stores a local path in its absolute form."""
+    if stored == configured:
+        return True
+    if "://" in configured or "://" in stored:
+        return False
+    try:
+        return Path(stored).resolve() == Path(configured).resolve()
+    except OSError:
+        return False
+
 
 class Git:
     """Git operations of the code agent, rooted at `workdir`."""
@@ -247,10 +272,33 @@ class Git:
         self, args: list[str], cwd: Path, repo: RepoConfig | None = None, timeout: float = 300
     ) -> CommandResult:
         env = repo.git_env() if repo else {"GIT_TERMINAL_PROMPT": "0"}
+        # MAD runs git at a repository's root (worktree, mirror, project) or where it creates one:
+        # never pick up a repository above it, such as a `.git` planted in the shared volume.
+        env = {**env, "GIT_CEILING_DIRECTORIES": str(cwd.resolve().parent)}
         home = self.workdir / "home" / "git"
         if repo is not None and (path := repo.local_path()):
             self._trust(home, path)
+        await self._check_config(cwd, env, home, repo)
         return await run_command(self.git, [*GIT_SAFE, *args], cwd, env, Limits(timeout_s=timeout), home=home)
+
+    async def _check_config(self, cwd: Path, env: dict[str, str], home: Path, repo: RepoConfig | None) -> None:
+        if not cwd.is_dir():
+            return
+        listed = await run_command(
+            self.git, [*GIT_SAFE, "config", "--list", "--show-scope", "-z"], cwd, env, Limits(timeout_s=30), home=home
+        )
+        if not listed.ok or listed.truncated:
+            raise GitError("could not read the git configuration; refusing to run git")
+        fields = listed.stdout.split("\0")
+        for scope, entry in zip(fields[0::2], fields[1::2], strict=False):
+            key, _, value = entry.partition("\n")
+            if scope in ("system", "command"):
+                continue
+            allowed = _GLOBAL_CONFIG if scope == "global" else _LOCAL_CONFIG
+            if not allowed.fullmatch(key):
+                raise GitError(f"unexpected git configuration {key!r} ({scope}); refusing to run git")
+            if key == "remote.origin.url" and repo is not None and not _same_origin(value, repo.url):
+                raise GitError("the repository's origin changed; refusing to run git")
 
     async def sync(self, name: str, repo: RepoConfig) -> Path:
         """Clones the repository once (bare) and refreshes `origin/*` before each task."""
@@ -331,7 +379,7 @@ class Git:
         await self._git(["add", "-A"], path)
         parent = await self.head(path)
         tree = (await self._git(["write-tree"], path)).stdout.strip()
-        stat = await self._git(["diff", "--numstat", parent, tree], path)
+        stat = await self._git(["diff", "--no-ext-diff", "--no-textconv", "--numstat", parent, tree], path)
         files, ins, dels = [], 0, 0
         for line in stat.stdout.splitlines():
             parts = line.split("\t")
@@ -340,7 +388,7 @@ class Git:
                 ins += int(parts[0]) if parts[0].isdigit() else 0
                 dels += int(parts[1]) if parts[1].isdigit() else 0
         output = await self._git(
-            ["diff", "--no-color", "--no-ext-diff", "--binary", "--full-index", parent, tree], path
+            ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary", "--full-index", parent, tree], path
         )
         full = output.stdout
         truncated = output.truncated or len(full) > MAX_DIFF_CHARS
@@ -368,6 +416,22 @@ class Git:
 
     async def head(self, path: Path) -> str:
         return (await self._git(["rev-parse", "HEAD"], path)).stdout.strip()
+
+    async def resolve_commit(self, name: str, commit: str) -> tuple[bool | None, list[str]]:
+        """Whether the local mirror has `commit` (None: never synced here) and which of its branches
+        contain it. Read-only: it never fetches."""
+        mirror = self.mirror(name)
+        if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", commit) or not (mirror / "HEAD").exists():
+            return None, []
+        found = await self._git_result(["rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}"], mirror)
+        if not found.ok:
+            return False, []
+        refs = await self._git(
+            ["for-each-ref", "--contains", commit, "--format=%(refname)", "refs/remotes/origin", "refs/heads/mad"],
+            mirror,
+        )
+        names = [r.removeprefix("refs/remotes/").removeprefix("refs/heads/") for r in refs.stdout.split()]
+        return True, [n for n in names if not n.endswith("/HEAD")][:50]
 
     async def merge_commits(self, path: Path, commits: list[str], *, expected_head: str) -> str:
         """Create a clean, deterministic merge commit on the task branch without touching other refs."""
@@ -503,7 +567,7 @@ class Git:
             if tree != expected_tree:
                 raise GitError("the tree changed after review; a new review and approval are required")
             output = await self._git(
-                ["diff", "--no-color", "--no-ext-diff", "--binary", "--full-index", parent, tree], path
+                ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary", "--full-index", parent, tree], path
             )
             if output.truncated or hashlib.sha256(output.stdout.encode()).hexdigest() != expected_diff:
                 raise GitError("the diff changed after review; a new review and approval are required")

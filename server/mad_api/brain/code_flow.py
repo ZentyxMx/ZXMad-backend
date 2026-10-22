@@ -649,7 +649,8 @@ class CodeFlow(BrainBase):
                 "diffSha256": diff.sha256,
                 "files": diff.files[:200],
                 "permissions": [f"repo:{g.repo}:commit"],
-                **({"baseCommit": base_commit, "tree": diff.tree} if task.template_id else {}),
+                "baseCommit": diff.base_commit,
+                "tree": diff.tree,
             },
         )
         card = {
@@ -682,13 +683,14 @@ class CodeFlow(BrainBase):
                 )
                 if not self._template_permitted(g, review_task):
                     raise Blocked("independent reviewer was revoked before apply")
+            # Every task commits exactly the tree the user approved (diff hash, base, branch).
             commit = await self.code.git.commit(
                 path,
                 f"MAD {g.id}/{task.id}: {task.title}",
-                expected_diff=diff.sha256 if task.template_id else None,
-                expected_parent=base_commit,
-                expected_tree=diff.tree if task.template_id else None,
-                expected_branch=branch if task.template_id else None,
+                expected_diff=diff.sha256,
+                expected_parent=diff.base_commit,
+                expected_tree=diff.tree,
+                expected_branch=branch,
             )
         except GitError as e:
             raise Blocked(f"could not commit: {e}") from e

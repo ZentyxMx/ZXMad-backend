@@ -155,6 +155,8 @@ def build_services(
                     else None
                 ),
                 projects_root=Path(settings.projects_root) if settings.projects_root else None,
+                # Out of the volume mad-runner shares (see code/projects.py).
+                seal_key_path=artifacts_dir / ".projects-key",
             )
             # The cloud code model (rule 3 exception, 2026-10-14): where the operator allows it.
             code.cloud = settings.code_cloud_enabled

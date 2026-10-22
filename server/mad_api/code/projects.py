@@ -9,14 +9,20 @@ department, so code goals can work on it like on the operator's repositories.
 The registry lives on the volume shared with mad-runner (`<workdir>/projects.json`). The runner
 resolves a project's commands from it, so both sides only accept the exact commands the templates
 generate: `node /opt/toolchains/run.mjs <toolchain> check|test` (dependencies are in the runner's
-image, which has no network).
+image, which has no network). Code that runs in the runner can write that file, so mad-api only
+trusts an entry (its department, its folder) when it carries MAD's seal: an HMAC with a key kept
+where the runner has no access (the artifacts volume).
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
+import logging
 import re
+import secrets
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,8 +39,29 @@ _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
 MAX_ARCHITECTURE_CHARS = 8_000
 
 
+log = logging.getLogger("mad.projects")
+
+
 class ProjectError(ValueError):
     pass
+
+
+def seal_key(path: Path) -> tuple[bytes, bool]:
+    """The registry's sealing key, created on first use (owner-only). Returns (key, created)."""
+    if path.is_file():
+        return path.read_bytes(), False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    key = secrets.token_bytes(32)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(key)
+    tmp.chmod(0o600)
+    tmp.replace(path)
+    return key, True
+
+
+def _seal(key: bytes, name: str, entry: dict[str, Any]) -> str:
+    body = json.dumps({"name": name, "entry": entry}, sort_keys=True, separators=(",", ":"))
+    return hmac.new(key, body.encode(), hashlib.sha256).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -116,15 +143,20 @@ def is_project_repo(cfg: RepoConfig) -> bool:
     return cfg.local_path() is not None
 
 
-def load_registry(path: Path) -> dict[str, RepoConfig]:
-    """The registered projects; a malformed file or entry is skipped, never half-trusted."""
+def load_registry(path: Path, key: bytes | None = None) -> dict[str, RepoConfig]:
+    """The registered projects; a malformed file or entry is skipped, never half-trusted. With
+    `key` (mad-api), only entries carrying MAD's seal count."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     out: dict[str, RepoConfig] = {}
     for name, entry in (raw.get("projects") or {}).items() if isinstance(raw, dict) else []:
-        if not isinstance(name, str) or not _NAME.match(name):
+        if not isinstance(name, str) or not _NAME.match(name) or not isinstance(entry, dict):
+            continue
+        entry = dict(entry)
+        seal = entry.pop("seal", None)
+        if key is not None and not (isinstance(seal, str) and hmac.compare_digest(seal, _seal(key, name, entry))):
             continue
         try:
             cfg = RepoConfig.model_validate(entry)
@@ -135,20 +167,34 @@ def load_registry(path: Path) -> dict[str, RepoConfig]:
     return out
 
 
-def merged(static: ReposConfig, registry: Path | None) -> ReposConfig:
+def merged(static: ReposConfig, registry: Path | None, key: bytes | None = None) -> ReposConfig:
     """The operator's repositories plus the registered projects (the operator's win on a name)."""
     if registry is None:
         return static
-    projects = {n: c for n, c in load_registry(registry).items() if n not in static.repos}
+    projects = {n: c for n, c in load_registry(registry, key).items() if n not in static.repos}
     return ReposConfig(repos={**static.repos, **projects}) if projects else static
 
 
 class ProjectStore:
-    def __init__(self, root: Path, registry: Path, git: Git):
+    def __init__(self, root: Path, registry: Path, git: Git, key: bytes | None = None):
         self.root = root
         self.registry = registry
         self.git = git
+        # None: entries are trusted as written (tests, setups without a separate runner).
+        self.key = key
         self._lock = asyncio.Lock()
+
+    def projects(self) -> dict[str, RepoConfig]:
+        return load_registry(self.registry, self.key)
+
+    def adopt_unsealed(self) -> None:
+        """First start with a sealing key: seals what the registry already holds (trust on first
+        use, logged) so projects created before sealing keep working."""
+        if self.key is None:
+            return
+        for name, cfg in load_registry(self.registry).items():
+            log.warning("sealing project %s registered before the registry was sealed", name)
+            self._register(name, cfg)
 
     async def create(
         self,
@@ -208,7 +254,8 @@ class ProjectStore:
         except (OSError, ValueError):
             raw = {}
         projects = raw.get("projects") if isinstance(raw, dict) and isinstance(raw.get("projects"), dict) else {}
-        projects[name] = cfg.model_dump(by_alias=True, exclude_none=True)
+        entry = cfg.model_dump(by_alias=True, exclude_none=True, mode="json")
+        projects[name] = {**entry, "seal": _seal(self.key, name, entry)} if self.key is not None else entry
         self.registry.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.registry.with_suffix(".tmp")
         tmp.write_text(json.dumps({"projects": projects}, indent=2), encoding="utf-8")

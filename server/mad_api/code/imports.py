@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 
 from pydantic import BaseModel, Field
 
-from .projects import ProjectError, ProjectStore, load_registry
+from .projects import ProjectError, ProjectStore
 from .repos import RepoConfig
 
 MAX_BYTES = 8_000_000
@@ -103,7 +103,7 @@ async def import_snapshot(store: ProjectStore, body: SnapshotIn, employee: str, 
     folder = store.git.workdir / "imports" / name
     cfg = RepoConfig(url=str(folder), branch=body.branch, departments=[department], push=False)
     async with store._lock:
-        existing = load_registry(store.registry).get(name)
+        existing = store.projects().get(name)
         if existing is None:
             # A failed import is never published; retry in a fresh staging directory.
             folder.parent.mkdir(parents=True, exist_ok=True)

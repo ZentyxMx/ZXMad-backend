@@ -16,6 +16,7 @@ from mad_api.code.projects import (
     load_registry,
     merged,
     project_repo,
+    seal_key,
 )
 from mad_api.code.repos import Git, RepoConfig, ReposConfig
 from mad_api.code.service import CodeService
@@ -98,6 +99,41 @@ def test_the_registry_only_trusts_template_commands(tmp_path):
     assert list(load_registry(path)) == ["ok"]
     path.write_text("{not json")
     assert load_registry(path) == {}
+
+
+def test_mad_only_trusts_registry_entries_it_sealed(tmp_path):
+    key, created = seal_key(tmp_path / "artifacts" / ".projects-key")
+    assert created and seal_key(tmp_path / "artifacts" / ".projects-key") == (key, False)
+    store = ProjectStore(tmp_path / "projects", tmp_path / "work" / "projects.json", Git(tmp_path / "work"), key)
+    store._register("ventas", project_repo("/projects/ventas", "node", "d-1", {"test": 900}, "test", ["test"]))
+    store._register("rrhh", project_repo("/projects/rrhh", "node", "d-2", {"test": 900}, "test", ["test"]))
+    assert set(store.projects()) == {"ventas", "rrhh"}
+    # Code in mad-runner moves another department's project to its own: mad-api drops it.
+    raw = json.loads(store.registry.read_text())
+    raw["projects"]["rrhh"]["departments"] = ["d-1"]
+    raw["projects"]["planted"] = {k: v for k, v in raw["projects"]["ventas"].items() if k != "seal"}
+    store.registry.write_text(json.dumps(raw))
+    assert set(store.projects()) == {"ventas"}
+    # The runner reads the registry without the key: it only needs the pinned template commands.
+    assert set(load_registry(store.registry)) == {"ventas", "rrhh", "planted"}
+
+
+def test_existing_projects_are_sealed_once_on_first_start(tmp_path):
+    registry = tmp_path / "work" / "projects.json"
+    ProjectStore(tmp_path / "projects", registry, Git(tmp_path / "work"))._register(
+        "viejo", project_repo("/projects/viejo", "node", "d-1", {"test": 900}, "test", ["test"])
+    )
+    code = CodeService.build(
+        ReposConfig(repos={}),
+        tmp_path / "work",
+        None,
+        None,
+        Limits(),
+        1_000,
+        projects_root=tmp_path / "projects",
+        seal_key_path=tmp_path / "artifacts" / ".projects-key",
+    )
+    assert "viejo" in code.all().repos and "seal" in json.loads(registry.read_text())["projects"]["viejo"]
 
 
 def test_the_operators_repository_wins_on_a_name(tmp_path):

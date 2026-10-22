@@ -65,6 +65,7 @@ def repo_config(origin: Path, **extra) -> RepoConfig:
             "commands": {"test": test, "lint": {"argv": [PY, "-c", "print('lint ok')"]}},
             "testCommand": "test",
             "verify": ["lint", "test"],
+            "departments": ["*"],
             **extra,
         }
     )
@@ -178,6 +179,9 @@ def test_repository_config_is_strict():
         RepoConfig.model_validate({"url": "https://user:pw@git.example/r.git"})
     with pytest.raises(ValueError, match="unknown command"):
         RepoConfig.model_validate({**base, "testCommand": "test"})
+    # Without `departments` nobody may use the repository; "*" has to be explicit.
+    assert not RepoConfig.model_validate({"url": "/r"}).allowed_for("d-1")
+    assert RepoConfig.model_validate({"url": "/r", "departments": ["*"]}).allowed_for("d-1")
     env = RepoConfig.model_validate({**base, "auth": "env:MAD_TEST_GIT_TOKEN"})
     os.environ["MAD_TEST_GIT_TOKEN"] = "tok"
     try:
@@ -259,6 +263,31 @@ async def test_worktree_diff_commit_and_push_to_a_task_branch(origin, tmp_path):
     assert not path.exists()
     with pytest.raises(GitError):
         g.worktree_path("../x", "c1")
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("filter.x.clean", "touch pwned"),
+        ("core.sshCommand", "touch pwned"),
+        ("remote.origin.uploadpack", "touch pwned"),
+        ("include.path", "evil.cfg"),
+    ],
+)
+async def test_git_refuses_to_run_with_config_written_from_the_runner(origin, tmp_path, key, value):
+    g = Git(tmp_path / "work")
+    cfg = repo_config(origin)
+    path = await g.worktree("calc", cfg, "g-1", "c1")
+    (path / ".gitattributes").write_text("* filter=x\n")
+    # Code in mad-runner shares the volume: it can write the mirror's config.
+    git(g.mirror("calc"), "config", key, value)
+    with pytest.raises(GitError, match="unexpected git configuration"):
+        await g.diff(path)
+    assert not (path / "pwned").exists()
+    git(g.mirror("calc"), "config", "--unset", key)
+    git(g.mirror("calc"), "config", "remote.origin.url", str(tmp_path / "elsewhere"))
+    with pytest.raises(GitError, match="origin changed"):
+        await g.sync("calc", cfg)
 
 
 @pytest.mark.parametrize("conflict", [False, True])
@@ -394,6 +423,23 @@ def test_worktree_tools_stay_inside(tmp_path):
         wt.write("b.py", "x" * 2_000)
     assert ".git" not in wt.list(".")
     assert "a.py:1: x = 1" in wt.search(r"x = \d")
+
+
+def test_worktree_search_does_not_follow_links_outside(tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("TOKEN=secret-value\n")
+    root = tmp_path / "wt"
+    root.mkdir()
+    (root / "a.py").write_text("TOKEN = None\n")
+    try:
+        (root / "leak").symlink_to(outside)
+        (root / "dangling").symlink_to(tmp_path / "missing")
+    except OSError:
+        pytest.skip("symbolic links are not available")
+    wt = Worktree(root, 1_000)
+    found = wt.search("TOKEN")
+    assert "a.py:1" in found
+    assert "secret-value" not in found and "leak" not in found
 
 
 async def test_runner_only_runs_named_commands_in_task_worktrees(origin, tmp_path):
@@ -675,6 +721,8 @@ async def test_failed_code_task_retry_reuses_worktree_and_requires_fresh_apply(c
             "diffSha256": retried.diff["sha256"],
             "files": files[:200],
             "permissions": ["repo:calc:commit"],
+            "baseCommit": branch_before,
+            "tree": git(worktree, "rev-parse", "HEAD^{tree}"),
         },
     )
     assert approvals[0]["actionHash"] == apply_action.hash(goal_id)
@@ -758,6 +806,29 @@ async def test_code_task_restart_reuses_worktree_and_reasks_for_apply(code_env, 
         assert (worktree / "calc.py").read_text(encoding="utf-8") == FIXED
     assert git(origin, "show", "main:calc.py") + "\n" == BUGGY
     await restarted.stop()
+
+
+async def test_a_change_after_apply_approval_is_never_committed(code_env):
+    env, origin = code_env
+    _, ana = await setup_people(env)
+    env.brain.runner = CodeRunner(env.brain.runner, fix_on=1)
+    q = env.brain.bus.subscribe(ana.id)
+    gid = await env.brain.submit(ana, "Arregla add", [], None, "es", repo="calc")
+    worktree = env.brain.code.git.worktree_path(gid, "c1")
+    while True:
+        ev = await asyncio.wait_for(q.get(), 60)
+        if ev["type"] == "approval" and ev["approval"]["kind"] == "apply":
+            # Something writes to the worktree while the card waits: the approval covers the old tree.
+            (worktree / "calc.py").write_text("def add(a, b):\n    return 42\n", encoding="utf-8")
+            env.brain.answer(ana, ev["approval"]["id"], True)
+        elif ev["type"] == "approval":
+            env.brain.answer(ana, ev["approval"]["id"], False)
+        if ev["type"] == "done":
+            break
+    task = env.brain.goal(ana, gid).task("c1")
+    assert task.state == "failed" and "changed after review" in task.error
+    assert task.diff["commit"] is None
+    assert git(origin, "show", "main:calc.py") + "\n" == BUGGY
 
 
 async def test_denied_diff_is_not_committed(code_env):
