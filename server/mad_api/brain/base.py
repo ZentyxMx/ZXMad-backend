@@ -45,6 +45,7 @@ from ..router import Router
 from ..sandbox import Workspace
 from ..skills import SkillError, resolve_skills
 from ..store import Store
+from ..web import WebResearch
 
 log = logging.getLogger("mad")
 
@@ -107,6 +108,12 @@ class BrainBase:
         self.workspace = Workspace(artifacts_dir, settings.max_artifact_bytes)
         self.budget = Budget(settings, store)
         self.approvals = Approvals(store, bus, settings)
+        # Web pages for the research agent (web.py), only when the operator enabled them.
+        self.web = (
+            WebResearch(settings.research_domains)
+            if settings.research_web_enabled and settings.research_domains
+            else None
+        )
         # Goals being driven by this process (finished ones leave; the store is the source of truth).
         self.runs: dict[str, Run] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -679,6 +686,7 @@ class BrainBase:
                     root="",
                     doc_id=h.doc_id,
                     trust=h.trust,
+                    retrieved_at=getattr(h, "retrieved_at", None),
                 )
                 g.evidence.append(existing)
                 fresh.append(existing)

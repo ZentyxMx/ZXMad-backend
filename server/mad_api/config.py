@@ -152,6 +152,11 @@ class Settings(BaseSettings):
     # Network seal: MAD only connects to the hosts of the configured endpoints plus these.
     seal_enabled: bool = True
     seal_extra_hosts: list[str] = Field(default_factory=list)
+    # Web pages for the research agent (web.py): off by default, only HTTPS hosts on this allowlist
+    # (exact host or "*.example.com"), at most `research_max_fetches` pages per task.
+    research_web_enabled: bool = False
+    research_domains: list[str] = Field(default_factory=list)
+    research_max_fetches: int = Field(default=5, ge=1, le=20)
 
     # MCP client: operator file with the servers (see mcp_config.py), limits per call and task.
     mcp_config: str | None = None

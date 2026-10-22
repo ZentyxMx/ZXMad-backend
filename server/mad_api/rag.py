@@ -55,6 +55,7 @@ class Hit:
     semantic: bool
     doc_id: str = ""
     trust: str = "member"
+    retrieved_at: int | None = None
 
     def dump(self) -> dict:
         return {

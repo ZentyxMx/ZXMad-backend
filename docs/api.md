@@ -281,7 +281,7 @@ Tiempos en milisegundos Unix. JSON en camelCase.
 | `task` | `goalId, task` (sin log) |
 | `log` | `goalId, taskId, line:{at, kind, text}` |
 | `cost` | `goalId, spentUsd, budgetUsd, daySpentUsd, dayBudgetUsd, usage` |
-| `evidence` | `goalId, items:[{id:"S1", source, startLine, endLine, heading, excerpt, taskId, docId, trust, …}]` |
+| `evidence` | `goalId, items:[{id:"S1", source, startLine, endLine, heading, excerpt, taskId, docId, trust, retrievedAt, …}]`. `trust: "web"`: extracto de una página web (`source` = URL, `retrievedAt` = cuándo la leyó MAD; `null` en el resto) |
 | `artifact` | `goalId, artifact:{id, name, kind, …}` |
 | `answerDelta` | `goalId, text` (respuesta en streaming) |
 | `done` | `goalId, state, answer, verification, error` |
@@ -405,6 +405,17 @@ Garantías y límites:
   `mad_release_command_seconds{kind,environment}`.
 - No construye ni publica artefactos por sí misma: si el despliegue necesita una imagen, el comando
   `deploy` del operador la construye o la referencia por digest.
+
+## Investigación web (`MAD_RESEARCH_WEB_ENABLED`, P5)
+
+Con `MAD_RESEARCH_WEB_ENABLED=true` y `MAD_RESEARCH_DOMAINS` (JSON, hosts exactos o `*.dominio`), el
+agente `research` dispone de `web_fetch(url, query)`: lee páginas HTTPS de esa lista (también cada
+redirección), sin JavaScript ni cookies, hasta 1 MB y 15 s, como máximo `MAD_RESEARCH_MAX_FETCHES` por
+tarea. El texto pasa el Safety Guard antes de llegar al agente, que lo recibe marcado como contenido de
+terceros no confiable (datos, nunca instrucciones). Los pasajes relevantes se citan como `[S#]` con
+`trust: "web"`, la URL y `retrievedAt`, y el verificador los comprueba como al resto de la evidencia.
+Cada lectura y el veredicto del guard quedan en la auditoría. No hay navegador ni descargas; la lista de
+dominios es la única salida a internet de esta función y la decide el operador.
 
 ## Servidor MCP (`/mcp/`)
 

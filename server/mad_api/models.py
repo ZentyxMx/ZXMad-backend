@@ -165,6 +165,8 @@ class Evidence(Camel):
     # Provenance of the excerpt's document: who uploaded it and how much it is trusted.
     doc_id: str = ""
     trust: str = "member"
+    # Web excerpts (trust "web"): when MAD read the page; the URL is `source`.
+    retrieved_at: int | None = None
 
 
 class ClaimCheck(Camel):

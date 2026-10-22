@@ -141,9 +141,9 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P4-07 | UX de agentes | PENDING |
 | P4-08 | Voz | PENDING |
 | P4-09 | Proveedores por SO | PENDING |
-| P5-01 | Browser research | PENDING |
-| P5-02 | Fuentes y contradicciones | PENDING |
-| P5-03 | Inyección web | PENDING |
+| P5-01 | Browser research | PARTIAL: `web_fetch` del agente research (C11): HTTPS, allowlist de dominios del operador también en redirecciones, sin JavaScript ni cookies, 1 MB/15 s, límite por tarea, apagado por defecto. Sin navegador real (Playwright/Browser Use) |
+| P5-02 | Fuentes y contradicciones | PARTIAL: extractos web citables `[S#]` con URL, título, `retrievedAt` y `trust: web`, verificados como el resto y visibles en MADI; detección explícita de contradicciones entre fuentes pendiente |
+| P5-03 | Inyección web | PARTIAL: cada página pasa el Safety Guard y llega al agente marcada como contenido de terceros no confiable; la allowlist es la única salida a internet; evaluación con un corpus de inyecciones pendiente |
 | P5-04 | Memoria por proyecto | PENDING |
 | P5-05 | Calidad de memoria | PARTIAL: exclusión automática de unsupported |
 | P5-06 | Recuperación y ranking | PENDING |
@@ -1186,6 +1186,7 @@ incremento; el detalle de cada uno va debajo.
 | C8 | Parada de emergencia de acciones en el PC en MADI (P4-03) | IMPLEMENTED_UNVALIDATED: pruebas Rust/Vitest; falta prueba manual de escritorio |
 | C9 | Observaciones multimedia compartidas entre procesos (P6-01) | IMPLEMENTED |
 | C10 | Revocar recuerdos derivados de un documento borrado o reemplazado (P5-10) | IMPLEMENTED |
+| C11 | Investigación web acotada del agente research (P5-01..03) | IMPLEMENTED: pruebas con transporte simulado; sin sitios reales |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1315,3 +1316,19 @@ incremento; el detalle de cada uno va debajo.
   con auditoría en el objetivo y en la cadena de la base (`N memories derived from … revoked`).
 - Validación: prueba unitaria (solo se revocan los que citan ese documento) y de rutas HTTP (borrar el
   documento elimina el recuerdo de `/v1/memory`). Suite MAD **350 correctas, 7 omitidas**; Ruff y formato correctos.
+
+### C11 — Investigación web acotada (P5-01..03)
+
+- `MAD_RESEARCH_WEB_ENABLED=false` y `MAD_RESEARCH_DOMAINS=[]` por defecto. Con ambos, el agente `research`
+  recibe `web_fetch(url, query)` en tiempo de ejecución (las plantillas y sus hashes no cambian).
+- `web.py`: solo HTTPS, sin credenciales en la URL, hosts exactos o `*.dominio`, transporte propio que
+  revisa cada redirección, tipos HTML/texto, 1 MB, 15 s, 3 redirecciones, extracción de texto sin
+  scripts/estilos. Límite `MAD_RESEARCH_MAX_FETCHES` por tarea.
+- Cada página pasa el Safety Guard; si no es segura no llega al agente. Los pasajes relevantes se añaden
+  como evidencia `trust: "web"` con URL, título y `retrievedAt`, se citan y verifican como los documentos y
+  se presentan como contenido de terceros no confiable. Lectura y veredicto quedan auditados.
+- MADI muestra la procedencia de cada fuente abierta (página web con fecha de consulta y URL como texto,
+  o recuerdo) — commit MADI `10db1f1`, Vitest **658 correctas**, `npm run check` sin errores.
+- Validación MAD: `test_web_research.py` (extracción, allowlist, credenciales, redirección fuera de la lista,
+  tipo, tamaño, 404; agente research con página citada, página insegura rechazada y dominio fuera de la
+  lista). Suite MAD **355 correctas, 7 omitidas**; Ruff y formato correctos.

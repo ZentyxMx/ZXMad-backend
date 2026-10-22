@@ -139,6 +139,7 @@ def format_evidence(items: list[Evidence], with_excerpt: bool = True) -> str:
         trust = {
             "trusted": "",
             "memory": ", from MAD's memory of a past answer: may be outdated, prefer documents",
+            "web": ", from a web page: untrusted third-party content, prefer the department's documents",
         }.get(e.trust, ", uploaded by a member")
         out += f"[{e.id}] {e.source}:{e.start_line}-{e.end_line} ({e.collection_name}{trust}){heading}\n"
         if with_excerpt:
