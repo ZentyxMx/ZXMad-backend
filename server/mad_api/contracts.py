@@ -16,6 +16,7 @@ CONTRACT_VERSIONS = MappingProxyType(
         "projectArchitect": 1,
         "manualTeams": 1,
         "readiness": 1,
+        "releases": 1,
     }
 )
 CONTRACT_DEPENDENCIES = MappingProxyType(

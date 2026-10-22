@@ -1,12 +1,47 @@
 {
+ "info": {
+  "name": "mad-api",
+  "version": "0.2.0",
+  "api": 1,
+  "contracts": {
+   "capabilities": 1,
+   "agentTeams": 1,
+   "agentSkills": 1,
+   "eccSkills": 1,
+   "executionEvidence": 1,
+   "verifiedLearning": 1,
+   "codingWorkflow": 1,
+   "projectArchitect": 1,
+   "manualTeams": 1,
+   "readiness": 1,
+   "releases": 1
+  },
+  "guard": true,
+  "semantic": false,
+  "roles": [
+   "plan",
+   "work",
+   "code"
+  ],
+  "events": "memory",
+  "resync": true,
+  "approvalTtlS": 3600,
+  "mcp": 0,
+  "repos": 0,
+  "media": {
+   "image": false,
+   "video": false,
+   "vision": false
+  }
+ },
  "repoImport": {
-  "repo": "pc-fixture-e973edd6061da4f72621",
+  "repo": "pc-fixture-e0013178110b5d6ecc02",
   "branch": "feature/demo",
   "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "files": 1
  },
  "goal": {
-  "id": "g-5510f6ed980c",
+  "id": "g-5aacee9b04e1",
   "title": "¿Cómo aprueba permisos MADI?",
   "text": "¿Cómo aprueba permisos MADI?",
   "attachments": [],
@@ -14,10 +49,12 @@
   "autonomy": "assistant",
   "budgetUsd": 0.0,
   "allowOverDaily": false,
+  "dailyTokenAllowance": 0,
+  "dailyUsdAllowance": 0.0,
   "locale": "es",
   "state": "done",
-  "createdAt": 1792523568968,
-  "updatedAt": 1792523569300,
+  "createdAt": 1792696056486,
+  "updatedAt": 1792696056871,
   "planSummary": "Buscar en paralelo y combinar",
   "tasks": [
    {
@@ -27,7 +64,9 @@
     "templateVersion": null,
     "skills": [],
     "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
     "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
     "repositoryResultCommit": null,
     "instanceCreatedAt": null,
     "expiresAt": null,
@@ -41,8 +80,8 @@
     "attempts": 1,
     "provider": "local",
     "model": "mad-work",
-    "startedAt": 1792523569137,
-    "endedAt": 1792523569186,
+    "startedAt": 1792696056616,
+    "endedAt": 1792696056706,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 50,
@@ -52,23 +91,24 @@
     },
     "result": "- Hallazgo [S1]",
     "error": null,
+    "retryContext": null,
     "artifacts": [],
     "evidence": [
      "S1"
     ],
     "log": [
      {
-      "at": 1792523569144,
+      "at": 1792696056625,
       "kind": "info",
       "text": "start: retriever · mad-work"
      },
      {
-      "at": 1792523569161,
+      "at": 1792696056640,
       "kind": "tool",
       "text": "kb_search \"aprobaciones permisos\""
      },
      {
-      "at": 1792523569186,
+      "at": 1792696056706,
       "kind": "info",
       "text": "done"
      }
@@ -88,7 +128,9 @@
     "templateVersion": null,
     "skills": [],
     "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
     "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
     "repositoryResultCommit": null,
     "instanceCreatedAt": null,
     "expiresAt": null,
@@ -102,8 +144,8 @@
     "attempts": 1,
     "provider": "local",
     "model": "mad-work",
-    "startedAt": 1792523569137,
-    "endedAt": 1792523569226,
+    "startedAt": 1792696056617,
+    "endedAt": 1792696056721,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 50,
@@ -113,23 +155,24 @@
     },
     "result": "- Hallazgo [S1]",
     "error": null,
+    "retryContext": null,
     "artifacts": [],
     "evidence": [
      "S1"
     ],
     "log": [
      {
-      "at": 1792523569162,
+      "at": 1792696056641,
       "kind": "info",
       "text": "start: retriever · mad-work"
      },
      {
-      "at": 1792523569164,
+      "at": 1792696056644,
       "kind": "tool",
       "text": "kb_search \"aprobaciones permisos\""
      },
      {
-      "at": 1792523569226,
+      "at": 1792696056721,
       "kind": "info",
       "text": "done"
      }
@@ -149,7 +192,9 @@
     "templateVersion": null,
     "skills": [],
     "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
     "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
     "repositoryResultCommit": null,
     "instanceCreatedAt": null,
     "expiresAt": null,
@@ -166,8 +211,8 @@
     "attempts": 1,
     "provider": "local",
     "model": "mad-plan",
-    "startedAt": 1792523569234,
-    "endedAt": 1792523569248,
+    "startedAt": 1792696056736,
+    "endedAt": 1792696056772,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 50,
@@ -177,16 +222,17 @@
     },
     "result": "Análisis combinado [S1].",
     "error": null,
+    "retryContext": null,
     "artifacts": [],
     "evidence": [],
     "log": [
      {
-      "at": 1792523569240,
+      "at": 1792696056752,
       "kind": "info",
       "text": "start: analyst · mad-plan"
      },
      {
-      "at": 1792523569248,
+      "at": 1792696056772,
       "kind": "info",
       "text": "done"
      }
@@ -206,7 +252,9 @@
     "templateVersion": null,
     "skills": [],
     "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
     "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
     "repositoryResultCommit": null,
     "instanceCreatedAt": null,
     "expiresAt": null,
@@ -224,8 +272,8 @@
     "attempts": 1,
     "provider": "local",
     "model": "mad-plan",
-    "startedAt": 1792523569261,
-    "endedAt": 1792523569271,
+    "startedAt": 1792696056791,
+    "endedAt": 1792696056814,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 100,
@@ -235,6 +283,7 @@
     },
     "result": "MADI aprueba permisos con Permitir o Denegar [S1].",
     "error": null,
+    "retryContext": null,
     "artifacts": [],
     "evidence": [],
     "log": [],
@@ -253,7 +302,9 @@
     "templateVersion": null,
     "skills": [],
     "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
     "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
     "repositoryResultCommit": null,
     "instanceCreatedAt": null,
     "expiresAt": null,
@@ -267,8 +318,8 @@
     "attempts": 1,
     "provider": "local",
     "model": "mad-plan",
-    "startedAt": 1792523569287,
-    "endedAt": 1792523569296,
+    "startedAt": 1792696056844,
+    "endedAt": 1792696056864,
     "costUsd": 0.0,
     "usage": {
      "inputTokens": 100,
@@ -278,11 +329,12 @@
     },
     "result": "Respaldado.",
     "error": null,
+    "retryContext": null,
     "artifacts": [],
     "evidence": [],
     "log": [
      {
-      "at": 1792523569296,
+      "at": 1792696056864,
       "kind": "info",
       "text": "supported=1 unsupported=0 contradicted=0"
      }
@@ -301,6 +353,7 @@
   "workflow": null,
   "projectBlueprint": {},
   "projectDelivery": {},
+  "projectAssessment": {},
   "answer": "MADI aprueba permisos con Permitir o Denegar [S1].",
   "verification": {
    "supported": 1,
@@ -322,7 +375,7 @@
   "evidence": [
    {
     "id": "S1",
-    "collection": "dept-d-ca43e2baab",
+    "collection": "dept-d-523be55326",
     "collectionName": "Demo",
     "source": "aprobaciones.md",
     "startLine": 2,
@@ -331,19 +384,19 @@
     "excerpt": "MADI aprueba permisos con una tarjeta: Denegar (N), Permitir (Y) o Siempre.\nSi nadie responde a tiempo, el hook no decide y Claude Code pregunta en la terminal.",
     "taskId": "r1",
     "root": "",
-    "docId": "doc-86cd1a29784b0319",
+    "docId": "doc-cb0ad0c3d504c3a9",
     "trust": "member"
    }
   ],
   "artifacts": [
    {
-    "id": "a-aaae458d34b547e4bec650f7470ba33f",
+    "id": "a-430f567a4e9245139c746a707f2be818",
     "taskId": "synthesis",
     "name": "respuesta-c-mo-aprueba-permisos-madi.md",
     "kind": "markdown",
     "size": 50,
-    "path": "g-5510f6ed980c/respuesta-c-mo-aprueba-permisos-madi.md",
-    "createdAt": 1792523569278,
+    "path": "g-5aacee9b04e1/respuesta-c-mo-aprueba-permisos-madi.md",
+    "createdAt": 1792696056826,
     "mimeType": "text/markdown",
     "meta": {}
    }
@@ -355,6 +408,111 @@
    "cacheReadTokens": 0,
    "cacheWriteTokens": 0
   },
+  "providerReceipts": [
+   {
+    "id": "811fbcbe7f6f4dd2b637ac51decc2c1e",
+    "taskId": null,
+    "attempt": null,
+    "provider": "local",
+    "model": "mad-plan",
+    "recordedAt": 1792696056564,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 100,
+     "outputTokens": 20,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "operation": "response",
+    "artifactId": null
+   },
+   {
+    "id": "995a7e8b38294fa891b96f9055c96259",
+    "taskId": "r1",
+    "attempt": 1,
+    "provider": "local",
+    "model": "mad-work",
+    "recordedAt": 1792696056691,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "operation": "response",
+    "artifactId": null
+   },
+   {
+    "id": "ee4cba1f06104573880b4708a3d6c665",
+    "taskId": "r2",
+    "attempt": 1,
+    "provider": "local",
+    "model": "mad-work",
+    "recordedAt": 1792696056707,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "operation": "response",
+    "artifactId": null
+   },
+   {
+    "id": "0580f983e4754498aa63fc1560e9639a",
+    "taskId": "a1",
+    "attempt": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "recordedAt": 1792696056767,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "operation": "response",
+    "artifactId": null
+   },
+   {
+    "id": "eff21d498c024a6e807b7104f51958d3",
+    "taskId": "synthesis",
+    "attempt": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "recordedAt": 1792696056808,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 100,
+     "outputTokens": 20,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "operation": "response",
+    "artifactId": null
+   },
+   {
+    "id": "fdf3470006be4cdf9914613f472d73ef",
+    "taskId": "verification",
+    "attempt": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "recordedAt": 1792696056859,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 100,
+     "outputTokens": 20,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "operation": "response",
+    "artifactId": null
+   }
+  ],
+  "providerReceiptsTotal": 6,
   "error": null,
   "repo": null,
   "localProject": null,
@@ -372,12 +530,12 @@
  },
  "goals": [
   {
-   "id": "g-5510f6ed980c",
+   "id": "g-5aacee9b04e1",
    "title": "¿Cómo aprueba permisos MADI?",
    "state": "done",
    "autonomy": "assistant",
-   "createdAt": 1792523568968,
-   "updatedAt": 1792523569300,
+   "createdAt": 1792696056486,
+   "updatedAt": 1792696056871,
    "spentUsd": 0.0,
    "budgetUsd": 0.0,
    "tasks": 3,
@@ -387,631 +545,6 @@
    "pauseReason": null
   }
  ],
- "executionEvidence": {
-  "project": null,
-  "schemaVersion": 1,
-  "goalId": "g-5510f6ed980c",
-  "total": 5,
-  "offset": 0,
-  "nextOffset": null,
-  "approvalsTruncated": false,
-  "learning": {
-   "schemaVersion": 1,
-   "eligible": true,
-   "reasons": [],
-   "answerSha256": "d86218b84d48a815e8fc72436c817267279ddb482b0d86e610ee17edb03b3a70",
-   "goalSha256": "64b41bcbdb9f37a422bf9a36b285bdaeefad83005b96042f8cb6f55464a9d7a9",
-   "evidenceRefs": [
-    "S1"
-   ],
-   "codeTaskIds": [],
-   "snapshotSha256": "a109a349089297060c67244e96635dc08111f66727aca4c355e1c2de5418ec53"
-  },
-  "workflow": null,
-  "items": [
-   {
-    "id": "g-5510f6ed980c:r1",
-    "goalId": "g-5510f6ed980c",
-    "taskId": "r1",
-    "agentId": "retriever",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "workflowSteps": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "environment": "unknown",
-    "timestamp": 1792523569186,
-    "status": "done",
-    "attempts": 1,
-    "artifactRefs": [],
-    "logRefs": [
-     "/v1/goals/g-5510f6ed980c/tasks/r1/logs"
-    ],
-    "commitSha": null,
-    "diffSha256": null,
-    "changeStatus": "none",
-    "testSummary": {
-     "recordedRuns": 0,
-     "latestCommands": 0,
-     "passedCommands": 0,
-     "failedCommands": 0,
-     "records": []
-    },
-    "approvals": [],
-    "review": null,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 50,
-     "outputTokens": 10,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "verification": "unverified",
-    "error": null,
-    "snapshotSha256": "1a72ace0bc983b398ed493db6f44384af4d55479eda13039643b3bd9a90a312f"
-   },
-   {
-    "id": "g-5510f6ed980c:r2",
-    "goalId": "g-5510f6ed980c",
-    "taskId": "r2",
-    "agentId": "retriever",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "workflowSteps": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "environment": "unknown",
-    "timestamp": 1792523569226,
-    "status": "done",
-    "attempts": 1,
-    "artifactRefs": [],
-    "logRefs": [
-     "/v1/goals/g-5510f6ed980c/tasks/r2/logs"
-    ],
-    "commitSha": null,
-    "diffSha256": null,
-    "changeStatus": "none",
-    "testSummary": {
-     "recordedRuns": 0,
-     "latestCommands": 0,
-     "passedCommands": 0,
-     "failedCommands": 0,
-     "records": []
-    },
-    "approvals": [],
-    "review": null,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 50,
-     "outputTokens": 10,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "verification": "unverified",
-    "error": null,
-    "snapshotSha256": "9524ffc042ff86cbc1f41d786823986e0d2b398dc2d0730c4cff5626c2f8858f"
-   },
-   {
-    "id": "g-5510f6ed980c:a1",
-    "goalId": "g-5510f6ed980c",
-    "taskId": "a1",
-    "agentId": "analyst",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "workflowSteps": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "environment": "unknown",
-    "timestamp": 1792523569248,
-    "status": "done",
-    "attempts": 1,
-    "artifactRefs": [],
-    "logRefs": [
-     "/v1/goals/g-5510f6ed980c/tasks/a1/logs"
-    ],
-    "commitSha": null,
-    "diffSha256": null,
-    "changeStatus": "none",
-    "testSummary": {
-     "recordedRuns": 0,
-     "latestCommands": 0,
-     "passedCommands": 0,
-     "failedCommands": 0,
-     "records": []
-    },
-    "approvals": [],
-    "review": null,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 50,
-     "outputTokens": 10,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "verification": "unverified",
-    "error": null,
-    "snapshotSha256": "973b73f0c9a316188bc18fd7baa2b7e2b1932c3cf355ca1013a0b72a80ae65f9"
-   },
-   {
-    "id": "g-5510f6ed980c:synthesis",
-    "goalId": "g-5510f6ed980c",
-    "taskId": "synthesis",
-    "agentId": "mad",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "workflowSteps": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "environment": "unknown",
-    "timestamp": 1792523569271,
-    "status": "done",
-    "attempts": 1,
-    "artifactRefs": [],
-    "logRefs": [
-     "/v1/goals/g-5510f6ed980c/tasks/synthesis/logs"
-    ],
-    "commitSha": null,
-    "diffSha256": null,
-    "changeStatus": "none",
-    "testSummary": {
-     "recordedRuns": 0,
-     "latestCommands": 0,
-     "passedCommands": 0,
-     "failedCommands": 0,
-     "records": []
-    },
-    "approvals": [],
-    "review": null,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 100,
-     "outputTokens": 20,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "verification": "unverified",
-    "error": null,
-    "snapshotSha256": "137469c20c07ee21801424662685cf4fde10c3fc0f78547ff6ab632a710390b5"
-   },
-   {
-    "id": "g-5510f6ed980c:verification",
-    "goalId": "g-5510f6ed980c",
-    "taskId": "verification",
-    "agentId": "verifier",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "workflowSteps": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "environment": "unknown",
-    "timestamp": 1792523569296,
-    "status": "done",
-    "attempts": 1,
-    "artifactRefs": [],
-    "logRefs": [
-     "/v1/goals/g-5510f6ed980c/tasks/verification/logs"
-    ],
-    "commitSha": null,
-    "diffSha256": null,
-    "changeStatus": "none",
-    "testSummary": {
-     "recordedRuns": 0,
-     "latestCommands": 0,
-     "passedCommands": 0,
-     "failedCommands": 0,
-     "records": []
-    },
-    "approvals": [],
-    "review": null,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 100,
-     "outputTokens": 20,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "verification": "unverified",
-    "error": null,
-    "snapshotSha256": "3a95e265d4c2e4ef6b8f31df52acfbd15b60520ea6320cd1067d74eba1a8ea1a"
-   }
-  ]
- },
- "teamOptions": {
-  "schemaVersion": 1,
-  "repo": null,
-  "enabled": false,
-  "maxMembers": 6,
-  "writerHandoff": false,
-  "templates": [
-   {
-    "id": "architect",
-    "version": 1,
-    "agent": "analyst",
-    "purpose": "Define interfaces, requirements and a small implementation plan.",
-    "modelRole": "plan",
-    "tools": [
-     "kb_search",
-     "ask_user"
-    ],
-    "permissions": [
-     "kb:read"
-    ],
-    "available": false,
-    "repositoryWriter": false
-   },
-   {
-    "id": "backend",
-    "version": 1,
-    "agent": "code",
-    "purpose": "Implement backend behavior and meaningful tests in the scoped repository.",
-    "modelRole": "code",
-    "tools": [
-     "kb_search",
-     "repo",
-     "artifact"
-    ],
-    "permissions": [
-     "kb:read",
-     "artifact:write",
-     "repo:worktree",
-     "repo:run"
-    ],
-    "available": false,
-    "repositoryWriter": true
-   },
-   {
-    "id": "frontend",
-    "version": 1,
-    "agent": "code",
-    "purpose": "Implement accessible frontend behavior and its tests.",
-    "modelRole": "code",
-    "tools": [
-     "kb_search",
-     "repo",
-     "artifact"
-    ],
-    "permissions": [
-     "kb:read",
-     "artifact:write",
-     "repo:worktree",
-     "repo:run"
-    ],
-    "available": false,
-    "repositoryWriter": true
-   },
-   {
-    "id": "mobile",
-    "version": 1,
-    "agent": "code",
-    "purpose": "Implement mobile behavior and tests using the project's existing stack.",
-    "modelRole": "code",
-    "tools": [
-     "kb_search",
-     "repo",
-     "artifact"
-    ],
-    "permissions": [
-     "kb:read",
-     "artifact:write",
-     "repo:worktree",
-     "repo:run"
-    ],
-    "available": false,
-    "repositoryWriter": true
-   },
-   {
-    "id": "database",
-    "version": 1,
-    "agent": "code",
-    "purpose": "Implement data changes with migration and rollback considerations.",
-    "modelRole": "code",
-    "tools": [
-     "kb_search",
-     "repo",
-     "artifact"
-    ],
-    "permissions": [
-     "kb:read",
-     "artifact:write",
-     "repo:worktree",
-     "repo:run"
-    ],
-    "available": false,
-    "repositoryWriter": true
-   },
-   {
-    "id": "qa",
-    "version": 1,
-    "agent": "analyst",
-    "purpose": "Assess recorded test results; distinguish executed checks from proposals.",
-    "modelRole": "plan",
-    "tools": [
-     "kb_search",
-     "ask_user"
-    ],
-    "permissions": [
-     "kb:read"
-    ],
-    "available": false,
-    "repositoryWriter": false
-   },
-   {
-    "id": "security",
-    "version": 1,
-    "agent": "analyst",
-    "purpose": "Review supplied evidence for security defects and missing checks.",
-    "modelRole": "plan",
-    "tools": [
-     "kb_search",
-     "ask_user"
-    ],
-    "permissions": [
-     "kb:read"
-    ],
-    "available": false,
-    "repositoryWriter": false
-   },
-   {
-    "id": "cicd",
-    "version": 1,
-    "agent": "code",
-    "purpose": "Prepare CI configuration and tests; publishing requires separate approval.",
-    "modelRole": "code",
-    "tools": [
-     "kb_search",
-     "repo",
-     "artifact"
-    ],
-    "permissions": [
-     "kb:read",
-     "artifact:write",
-     "repo:worktree",
-     "repo:run"
-    ],
-    "available": false,
-    "repositoryWriter": true
-   },
-   {
-    "id": "devops",
-    "version": 1,
-    "agent": "ops",
-    "purpose": "Inspect infrastructure only through the operator's approved tools.",
-    "modelRole": "plan",
-    "tools": [
-     "kb_search",
-     "mcp_call"
-    ],
-    "permissions": [
-     "kb:read",
-     "mcp:ops"
-    ],
-    "available": false,
-    "repositoryWriter": false
-   },
-   {
-    "id": "research",
-    "version": 1,
-    "agent": "research",
-    "purpose": "Investigate requirements with traceable sources and explicit gaps.",
-    "modelRole": "work",
-    "tools": [
-     "kb_search",
-     "ask_user"
-    ],
-    "permissions": [
-     "kb:read"
-    ],
-    "available": false,
-    "repositoryWriter": false
-   },
-   {
-    "id": "documents",
-    "version": 1,
-    "agent": "docs",
-    "purpose": "Write documentation grounded in the supplied evidence.",
-    "modelRole": "plan",
-    "tools": [
-     "kb_search",
-     "artifact"
-    ],
-    "permissions": [
-     "kb:read",
-     "artifact:write"
-    ],
-    "available": false,
-    "repositoryWriter": false
-   },
-   {
-    "id": "image",
-    "version": 1,
-    "agent": "image",
-    "purpose": "Create image artifacts through the configured provider.",
-    "modelRole": "plan",
-    "tools": [
-     "image_generate"
-    ],
-    "permissions": [
-     "media:image"
-    ],
-    "available": false,
-    "repositoryWriter": false
-   },
-   {
-    "id": "code-reviewer",
-    "version": 1,
-    "agent": "code",
-    "purpose": "Independently review the exact code diff before human approval.",
-    "modelRole": "code",
-    "tools": [],
-    "permissions": [],
-    "available": false,
-    "repositoryWriter": false
-   },
-   {
-    "id": "reviewer",
-    "version": 1,
-    "agent": "analyst",
-    "purpose": "Review changes and recorded checks independently; report limitations.",
-    "modelRole": "plan",
-    "tools": [
-     "kb_search",
-     "ask_user"
-    ],
-    "permissions": [
-     "kb:read"
-    ],
-    "available": false,
-    "repositoryWriter": false
-   }
-  ],
-  "skills": {
-   "schemaVersion": 1,
-   "skills": [
-    {
-     "schemaVersion": 1,
-     "id": "architecture-review",
-     "version": 1,
-     "title": "Review requirements and interfaces",
-     "instructions": "Identify requirements, existing interfaces, data boundaries and unresolved decisions. Propose small stages with explicit acceptance criteria. Separate observed repository facts from assumptions. Use the existing architecture unless a concrete requirement warrants a change.",
-     "templates": [
-      "architect"
-     ],
-     "requiredTools": [],
-     "requiredPermissions": [],
-     "origin": "builtin",
-     "sourcePath": "mad_api/skills.py",
-     "sourceRevision": "mad-skills-v1",
-     "license": "NOASSERTION",
-     "sha256": "050db2421af133ddba33bacb1eeb19cb533a340dbbf7686a48783641b8699036",
-     "available": false,
-     "availableTemplates": [],
-     "approvalKey": null
-    },
-    {
-     "schemaVersion": 1,
-     "id": "scoped-implementation",
-     "version": 1,
-     "title": "Implement a scoped repository change",
-     "instructions": "Read the affected code and repository conventions. Preserve earlier approved work. Implement the smallest complete change for this task. Use only configured commands for checks. Report actual command outcomes and unresolved gaps. Never substitute claims for execution evidence, weaken checks to hide a failure, or publish changes without the normal approval flow.",
-     "templates": [
-      "backend",
-      "frontend",
-      "mobile",
-      "database",
-      "cicd"
-     ],
-     "requiredTools": [
-      "repo"
-     ],
-     "requiredPermissions": [],
-     "origin": "builtin",
-     "sourcePath": "mad_api/skills.py",
-     "sourceRevision": "mad-skills-v1",
-     "license": "NOASSERTION",
-     "sha256": "6031e6b216d63eebee7b2806bc491855e14769f761ca9e9b64cf2a8b8a872a54",
-     "available": false,
-     "availableTemplates": [],
-     "approvalKey": null
-    },
-    {
-     "schemaVersion": 1,
-     "id": "evidence-review",
-     "version": 1,
-     "title": "Review recorded evidence and its limits",
-     "instructions": "Compare the request with recorded checks, diffs and artifacts. Distinguish proposals, executed actions and verified outcomes. Identify missing checks and unsupported conclusions. Do not claim to have run tools from another agent's narrative. Quote concrete evidence identifiers and explain what remains unverified.",
-     "templates": [
-      "qa",
-      "security",
-      "reviewer",
-      "documents"
-     ],
-     "requiredTools": [],
-     "requiredPermissions": [],
-     "origin": "builtin",
-     "sourcePath": "mad_api/skills.py",
-     "sourceRevision": "mad-skills-v1",
-     "license": "NOASSERTION",
-     "sha256": "217fe703740941737518abac9375fc6f8b627efce1c687a2ae7eb76ef92f4061",
-     "available": false,
-     "availableTemplates": [],
-     "approvalKey": null
-    },
-    {
-     "schemaVersion": 1,
-     "id": "ecc-verification-review",
-     "version": 1,
-     "title": "ECC: review verification evidence",
-     "instructions": "Organize supplied evidence into build, types, lint, tests, security and diff review. For each applicable area report recorded success, recorded failure, or missing evidence. Distinguish checks that ran from proposed commands and state any unmeasured coverage. Identify unexpected file changes and unresolved errors using evidence identifiers. Recommend only the repository's configured checks; never run upstream command examples, install tools, print secret matches, or assign an arbitrary coverage threshold. This review cannot approve a release or replace MAD's independent code reviewer and action approvals.",
-     "templates": [
-      "qa",
-      "reviewer"
-     ],
-     "requiredTools": [],
-     "requiredPermissions": [],
-     "origin": "ecc",
-     "sourcePath": "skills/verification-loop/SKILL.md",
-     "sourceRevision": "5af4395e5c52643b7f5ecc716079cd253504b354",
-     "license": "MIT",
-     "sourceRepository": "https://github.com/affaan-m/ECC",
-     "sourceSha256": "5b06be54d4852f60e6cf1b04c6e9a4748554334eb3e41af6c0959b544e6464ae",
-     "licenseSha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2",
-     "sha256": "c18fe221603a3ad74b1e7a3dfba6e2d8df4b6c64e9f32a64e528dbd0eed6c4dd",
-     "available": false,
-     "availableTemplates": [],
-     "approvalKey": "ecc-verification-review@1:c18fe221603a3ad74b1e7a3dfba6e2d8df4b6c64e9f32a64e528dbd0eed6c4dd"
-    },
-    {
-     "schemaVersion": 1,
-     "id": "ecc-security-review",
-     "version": 1,
-     "title": "ECC: review security evidence",
-     "instructions": "Review supplied changes for access checks, tenant boundaries, input validation, parameterized queries, browser injection defenses where applicable, sensitive data exposure, dependency findings and limits on expensive operations. Explain concrete risks with file or evidence references and distinguish findings from untested suspicions. Do not reproduce secret values in reports. Do not presume a browser authentication pattern applies to a desktop client. Propose checks using registered tools only; do not install scanners, update dependencies automatically or make external calls. A clean narrative is not a security certification or permission to deploy.",
-     "templates": [
-      "security",
-      "reviewer"
-     ],
-     "requiredTools": [],
-     "requiredPermissions": [],
-     "origin": "ecc",
-     "sourcePath": "skills/security-review/SKILL.md",
-     "sourceRevision": "5af4395e5c52643b7f5ecc716079cd253504b354",
-     "license": "MIT",
-     "sourceRepository": "https://github.com/affaan-m/ECC",
-     "sourceSha256": "b9eb6416eebc8dda046674f0a2dbb3be88aff526d182b60a0f55998d3d6d0d8d",
-     "licenseSha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2",
-     "sha256": "c23ceab6a99f3324652f6b57b0c4c1cd037093190d99c24f8047e48129c920fe",
-     "available": false,
-     "availableTemplates": [],
-     "approvalKey": "ecc-security-review@1:c23ceab6a99f3324652f6b57b0c4c1cd037093190d99c24f8047e48129c920fe"
-    }
-   ]
-  }
- },
  "agents": [
   {
    "id": "mad",
@@ -1379,9 +912,1457 @@
    "approval": "never"
   }
  ],
+ "audit": [
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 1,
+   "at": 1792696056498,
+   "kind": "goal",
+   "actor": "e-7b8c71ece2",
+   "model": null,
+   "taskId": null,
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "submitted autonomy=advisor origin=api",
+   "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+   "hash": "b6240f834805c1cbc9bd8a5fd498efc821686dbff367c9144c3bfd40bf7c91bd"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 2,
+   "at": 1792696056514,
+   "kind": "guard",
+   "actor": "mad",
+   "model": null,
+   "taskId": null,
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "input: ok",
+   "prevHash": "b6240f834805c1cbc9bd8a5fd498efc821686dbff367c9144c3bfd40bf7c91bd",
+   "hash": "fdcfd475f6e6bd2cd91b24a87b22f86926e6f41d3c6482c4b6b8b3b5b8f3a2b5"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 3,
+   "at": 1792696056559,
+   "kind": "model",
+   "actor": "mad",
+   "model": "mad-plan",
+   "taskId": null,
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "in=100 out=20 cached=0 usd=0.000000",
+   "prevHash": "fdcfd475f6e6bd2cd91b24a87b22f86926e6f41d3c6482c4b6b8b3b5b8f3a2b5",
+   "hash": "821e90c14e3541cda3a621d99ac398632415430f8e0960218460822192c64f55"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 4,
+   "at": 1792696056579,
+   "kind": "plan",
+   "actor": "mad",
+   "model": null,
+   "taskId": null,
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "plan c4a9d6b24e27477d6306977a75642792440d557a04730c2d26cdcb63e6c6e685 · 3 tasks: r1=retriever, r2=retriever, a1=analyst · estimate 130000 tokens $0.0000",
+   "prevHash": "821e90c14e3541cda3a621d99ac398632415430f8e0960218460822192c64f55",
+   "hash": "40e1eba84e19bd0e8816f0b5454db70565233fe8d1df2c3ea023f867d41b802e"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 5,
+   "at": 1792696056597,
+   "kind": "approval",
+   "actor": "e-7b8c71ece2",
+   "model": null,
+   "taskId": null,
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "plan approved by the employee (plan c4a9d6b24e27477d)",
+   "prevHash": "40e1eba84e19bd0e8816f0b5454db70565233fe8d1df2c3ea023f867d41b802e",
+   "hash": "eeb6bcd13d05d79578e8e1e5915bda5e0352eea20cb132f9a44d9625a4f08d1e"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 6,
+   "at": 1792696056619,
+   "kind": "task",
+   "actor": "retriever",
+   "model": null,
+   "taskId": "r1",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "start agent=retriever risk=low",
+   "prevHash": "eeb6bcd13d05d79578e8e1e5915bda5e0352eea20cb132f9a44d9625a4f08d1e",
+   "hash": "ffcb43da46b9cd448f3792fe8e5c9361688f2680f0392419e815f13610da74b9"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 7,
+   "at": 1792696056625,
+   "kind": "task",
+   "actor": "retriever",
+   "model": null,
+   "taskId": "r2",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "start agent=retriever risk=low",
+   "prevHash": "ffcb43da46b9cd448f3792fe8e5c9361688f2680f0392419e815f13610da74b9",
+   "hash": "4ef035efc3c1a535a3bf2a4781107e26e3b0cc2cd7112ca9c9cb6451abeeaaf4"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 8,
+   "at": 1792696056642,
+   "kind": "tool",
+   "actor": "retriever",
+   "model": null,
+   "taskId": "r1",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "kb_search \"aprobaciones permisos\"",
+   "prevHash": "4ef035efc3c1a535a3bf2a4781107e26e3b0cc2cd7112ca9c9cb6451abeeaaf4",
+   "hash": "e8f62d1df83fc951d3c8b9a1ad32d9878d9c7afedbc0e75f5ec56742723c048f"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 9,
+   "at": 1792696056650,
+   "kind": "tool",
+   "actor": "retriever",
+   "model": null,
+   "taskId": "r2",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "kb_search \"aprobaciones permisos\"",
+   "prevHash": "e8f62d1df83fc951d3c8b9a1ad32d9878d9c7afedbc0e75f5ec56742723c048f",
+   "hash": "541b4914ae6e47b45ce9c69b3bdad9392af745750c0ccdef8eb089f0b3b5e45b"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 10,
+   "at": 1792696056656,
+   "kind": "knowledge",
+   "actor": "retriever",
+   "model": null,
+   "taskId": "r1",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "1 new excerpts",
+   "prevHash": "541b4914ae6e47b45ce9c69b3bdad9392af745750c0ccdef8eb089f0b3b5e45b",
+   "hash": "9a152c016d84adf46e21a13763d7f562a7d381b0fa545397aae0d89bcca0a19c"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 11,
+   "at": 1792696056672,
+   "kind": "model",
+   "actor": "retriever",
+   "model": "mad-work",
+   "taskId": "r1",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "in=50 out=10 cached=0 usd=0.000000",
+   "prevHash": "9a152c016d84adf46e21a13763d7f562a7d381b0fa545397aae0d89bcca0a19c",
+   "hash": "9aea66648a19eaf203984fd502c1eb6dcc18a925c2b31536585053a07eb38b11"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 12,
+   "at": 1792696056692,
+   "kind": "model",
+   "actor": "retriever",
+   "model": "mad-work",
+   "taskId": "r2",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "in=50 out=10 cached=0 usd=0.000000",
+   "prevHash": "9aea66648a19eaf203984fd502c1eb6dcc18a925c2b31536585053a07eb38b11",
+   "hash": "556e660dff6fcd3d37908fd3419e92105d20bf4462fc297a845c26ad8728b19c"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 13,
+   "at": 1792696056708,
+   "kind": "task",
+   "actor": "retriever",
+   "model": "mad-work",
+   "taskId": "r1",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "done",
+   "prevHash": "556e660dff6fcd3d37908fd3419e92105d20bf4462fc297a845c26ad8728b19c",
+   "hash": "19e20fec193143bddfab5c710bf046f4a4037dfa60794ec767afd4def278f330"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 14,
+   "at": 1792696056724,
+   "kind": "task",
+   "actor": "retriever",
+   "model": "mad-work",
+   "taskId": "r2",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "done",
+   "prevHash": "19e20fec193143bddfab5c710bf046f4a4037dfa60794ec767afd4def278f330",
+   "hash": "ca7fbe59a2b27ba2d4ea950f7eb321303d46d42a2ba9a71c66626e7e7e728b11"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 15,
+   "at": 1792696056739,
+   "kind": "task",
+   "actor": "analyst",
+   "model": null,
+   "taskId": "a1",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "start agent=analyst risk=low",
+   "prevHash": "ca7fbe59a2b27ba2d4ea950f7eb321303d46d42a2ba9a71c66626e7e7e728b11",
+   "hash": "bc5601966426db28cde1c29a8d0c165bd160b34c59062c9725d3314d222e2f1a"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 16,
+   "at": 1792696056762,
+   "kind": "model",
+   "actor": "analyst",
+   "model": "mad-plan",
+   "taskId": "a1",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "in=50 out=10 cached=0 usd=0.000000",
+   "prevHash": "bc5601966426db28cde1c29a8d0c165bd160b34c59062c9725d3314d222e2f1a",
+   "hash": "a7b6e23a10903adb4a3cac4d33ca7b9bcb4e627c16114cf38d555de1539ebcb4"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 17,
+   "at": 1792696056774,
+   "kind": "task",
+   "actor": "analyst",
+   "model": "mad-plan",
+   "taskId": "a1",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "done",
+   "prevHash": "a7b6e23a10903adb4a3cac4d33ca7b9bcb4e627c16114cf38d555de1539ebcb4",
+   "hash": "c57ca0abcbbe3cc118454a0ee225dbde256a6d42d86f5cb1c33b28d21732032f"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 18,
+   "at": 1792696056803,
+   "kind": "model",
+   "actor": "mad",
+   "model": "mad-plan",
+   "taskId": "synthesis",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "in=100 out=20 cached=0 usd=0.000000",
+   "prevHash": "c57ca0abcbbe3cc118454a0ee225dbde256a6d42d86f5cb1c33b28d21732032f",
+   "hash": "56a30d217b245617c976eda16cd9d05b540f67761792e9a5c52cce1f154574a2"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 19,
+   "at": 1792696056817,
+   "kind": "guard",
+   "actor": "mad",
+   "model": null,
+   "taskId": null,
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "answer: ok",
+   "prevHash": "56a30d217b245617c976eda16cd9d05b540f67761792e9a5c52cce1f154574a2",
+   "hash": "53291c1a6e89475b59fe76742e8b69c65b87ddeafa85fa170d0bc17092fabb7a"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 20,
+   "at": 1792696056828,
+   "kind": "artifact",
+   "actor": "mad",
+   "model": null,
+   "taskId": "synthesis",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "answer g-5aacee9b04e1/respuesta-c-mo-aprueba-permisos-madi.md",
+   "prevHash": "53291c1a6e89475b59fe76742e8b69c65b87ddeafa85fa170d0bc17092fabb7a",
+   "hash": "1cb80eff5b78aa970ab863a1fa9dce1b72dea140c53532842195864eeef3fc1a"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 21,
+   "at": 1792696056855,
+   "kind": "model",
+   "actor": "verifier",
+   "model": "mad-plan",
+   "taskId": "verification",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "in=100 out=20 cached=0 usd=0.000000",
+   "prevHash": "1cb80eff5b78aa970ab863a1fa9dce1b72dea140c53532842195864eeef3fc1a",
+   "hash": "82697bf4b453cf29bc066fec75ae5ea52054a3edf7b51e637a2d1e96c2d5f0fe"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 22,
+   "at": 1792696056866,
+   "kind": "verify",
+   "actor": "verifier",
+   "model": null,
+   "taskId": "verification",
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "supported=1 unsupported=0 contradicted=0",
+   "prevHash": "82697bf4b453cf29bc066fec75ae5ea52054a3edf7b51e637a2d1e96c2d5f0fe",
+   "hash": "044616b35ff0bcdf418070c94050b50e4dac737c47d6e9ec71f46b4886b5db16"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 23,
+   "at": 1792696056879,
+   "kind": "goal",
+   "actor": "mad",
+   "model": null,
+   "taskId": null,
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "done; evidence=1 cited=1",
+   "prevHash": "044616b35ff0bcdf418070c94050b50e4dac737c47d6e9ec71f46b4886b5db16",
+   "hash": "ff9f4fd2485747d0c9a04f00ce580c13476fd6e0533e3ead60b546bcf405c7f9"
+  },
+  {
+   "scope": "g-5aacee9b04e1",
+   "seq": 24,
+   "at": 1792696056894,
+   "kind": "memory",
+   "actor": "mad",
+   "model": null,
+   "taskId": null,
+   "employeeId": "e-7b8c71ece2",
+   "departmentId": "d-523be55326",
+   "detail": "remembered for the employee (3 excerpts) receipt=0f9179e556aeed37fabbc9b39816d14ab7aee64da9a01f15a28847e2d7c63b23",
+   "prevHash": "ff9f4fd2485747d0c9a04f00ce580c13476fd6e0533e3ead60b546bcf405c7f9",
+   "hash": "5770361083a9f864a6cf117478920530809602062f41f39587cbb923b416a997"
+  }
+ ],
+ "kb": [
+  {
+   "id": "dept-d-523be55326",
+   "name": "Demo",
+   "kind": "project",
+   "root": "",
+   "files": 1,
+   "chunks": 1,
+   "semantic": false,
+   "embedModel": null,
+   "updatedAt": 1792696045125,
+   "skipped": 0,
+   "truncated": false,
+   "progress": null,
+   "canWrite": true
+  }
+ ],
+ "hits": [
+  {
+   "collection": "dept-d-523be55326",
+   "collectionName": "Demo",
+   "chunk": {
+    "source": "aprobaciones.md",
+    "startLine": 2,
+    "endLine": 4,
+    "heading": "Aprobaciones en MADI",
+    "text": "MADI aprueba permisos con una tarjeta: Denegar (N), Permitir (Y) o Siempre.\nSi nadie responde a tiempo, el hook no decide y Claude Code pregunta en la terminal."
+   },
+   "score": 0.5,
+   "lexical": true,
+   "semantic": false,
+   "docId": "doc-cb0ad0c3d504c3a9",
+   "trust": "member"
+  }
+ ],
+ "events": [
+  {
+   "type": "cost",
+   "goalId": "g-5aacee9b04e1",
+   "spentUsd": 0.0,
+   "budgetUsd": 0.0,
+   "daySpentUsd": 0.0,
+   "dayBudgetUsd": 0.0,
+   "usage": {
+    "inputTokens": 100,
+    "outputTokens": 20,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0
+   }
+  },
+  {
+   "type": "plan",
+   "goalId": "g-5aacee9b04e1",
+   "summary": "Buscar en paralelo y combinar",
+   "tasks": [
+    {
+     "id": "r1",
+     "agent": "retriever",
+     "templateId": null,
+     "templateVersion": null,
+     "skills": [],
+     "repositoryParentTaskId": null,
+     "repositoryParentTaskIds": [],
+     "repositoryBaseCommit": null,
+     "repositoryMergeParents": [],
+     "repositoryResultCommit": null,
+     "instanceCreatedAt": null,
+     "expiresAt": null,
+     "tokenBudget": null,
+     "budgetUsd": null,
+     "title": "Aprobaciones",
+     "instructions": "Busca cómo se aprueban permisos",
+     "dependsOn": [],
+     "kind": "planned",
+     "state": "queued",
+     "attempts": 0,
+     "provider": null,
+     "model": null,
+     "startedAt": null,
+     "endedAt": null,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "result": null,
+     "error": null,
+     "artifacts": [],
+     "evidence": [],
+     "log": [],
+     "risk": "low",
+     "requiresApproval": false,
+     "timeoutS": null,
+     "tests": [],
+     "diff": null,
+     "executionEnvironment": "unknown",
+     "workflowSteps": []
+    },
+    {
+     "id": "r2",
+     "agent": "retriever",
+     "templateId": null,
+     "templateVersion": null,
+     "skills": [],
+     "repositoryParentTaskId": null,
+     "repositoryParentTaskIds": [],
+     "repositoryBaseCommit": null,
+     "repositoryMergeParents": [],
+     "repositoryResultCommit": null,
+     "instanceCreatedAt": null,
+     "expiresAt": null,
+     "tokenBudget": null,
+     "budgetUsd": null,
+     "title": "Respuesta tardía",
+     "instructions": "Qué pasa si nadie responde",
+     "dependsOn": [],
+     "kind": "planned",
+     "state": "queued",
+     "attempts": 0,
+     "provider": null,
+     "model": null,
+     "startedAt": null,
+     "endedAt": null,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "result": null,
+     "error": null,
+     "artifacts": [],
+     "evidence": [],
+     "log": [],
+     "risk": "low",
+     "requiresApproval": false,
+     "timeoutS": null,
+     "tests": [],
+     "diff": null,
+     "executionEnvironment": "unknown",
+     "workflowSteps": []
+    },
+    {
+     "id": "a1",
+     "agent": "analyst",
+     "templateId": null,
+     "templateVersion": null,
+     "skills": [],
+     "repositoryParentTaskId": null,
+     "repositoryParentTaskIds": [],
+     "repositoryBaseCommit": null,
+     "repositoryMergeParents": [],
+     "repositoryResultCommit": null,
+     "instanceCreatedAt": null,
+     "expiresAt": null,
+     "tokenBudget": null,
+     "budgetUsd": null,
+     "title": "Combinar",
+     "instructions": "Combina",
+     "dependsOn": [
+      "r1",
+      "r2"
+     ],
+     "kind": "planned",
+     "state": "queued",
+     "attempts": 0,
+     "provider": null,
+     "model": null,
+     "startedAt": null,
+     "endedAt": null,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "result": null,
+     "error": null,
+     "artifacts": [],
+     "evidence": [],
+     "log": [],
+     "risk": "low",
+     "requiresApproval": false,
+     "timeoutS": null,
+     "tests": [],
+     "diff": null,
+     "executionEnvironment": "unknown",
+     "workflowSteps": []
+    }
+   ]
+  },
+  {
+   "type": "goal",
+   "goal": {
+    "id": "g-5aacee9b04e1",
+    "title": "¿Cómo aprueba permisos MADI?",
+    "state": "proposed",
+    "autonomy": "advisor",
+    "createdAt": 1792696056486,
+    "updatedAt": 1792696056583,
+    "spentUsd": 0.0,
+    "budgetUsd": 0.0,
+    "tasks": 3,
+    "done": 0,
+    "failed": 0,
+    "error": null,
+    "pauseReason": null
+   }
+  },
+  {
+   "type": "goal",
+   "goal": {
+    "id": "g-5aacee9b04e1",
+    "title": "¿Cómo aprueba permisos MADI?",
+    "state": "running",
+    "autonomy": "assistant",
+    "createdAt": 1792696056486,
+    "updatedAt": 1792696056607,
+    "spentUsd": 0.0,
+    "budgetUsd": 0.0,
+    "tasks": 3,
+    "done": 0,
+    "failed": 0,
+    "error": null,
+    "pauseReason": null
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5aacee9b04e1",
+   "task": {
+    "id": "r1",
+    "agent": "retriever",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "instanceCreatedAt": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "title": "Aprobaciones",
+    "instructions": "Busca cómo se aprueban permisos",
+    "dependsOn": [],
+    "kind": "planned",
+    "state": "running",
+    "attempts": 1,
+    "provider": null,
+    "model": null,
+    "startedAt": 1792696056616,
+    "endedAt": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": null,
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": [],
+    "risk": "low",
+    "requiresApproval": false,
+    "timeoutS": null,
+    "tests": [],
+    "diff": null,
+    "executionEnvironment": "unknown",
+    "workflowSteps": []
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5aacee9b04e1",
+   "task": {
+    "id": "r2",
+    "agent": "retriever",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "instanceCreatedAt": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "title": "Respuesta tardía",
+    "instructions": "Qué pasa si nadie responde",
+    "dependsOn": [],
+    "kind": "planned",
+    "state": "running",
+    "attempts": 1,
+    "provider": null,
+    "model": null,
+    "startedAt": 1792696056617,
+    "endedAt": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": null,
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": [],
+    "risk": "low",
+    "requiresApproval": false,
+    "timeoutS": null,
+    "tests": [],
+    "diff": null,
+    "executionEnvironment": "unknown",
+    "workflowSteps": []
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5aacee9b04e1",
+   "taskId": "r1",
+   "line": {
+    "at": 1792696056625,
+    "kind": "info",
+    "text": "start: retriever · mad-work"
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5aacee9b04e1",
+   "taskId": "r1",
+   "line": {
+    "at": 1792696056640,
+    "kind": "tool",
+    "text": "kb_search \"aprobaciones permisos\""
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5aacee9b04e1",
+   "taskId": "r2",
+   "line": {
+    "at": 1792696056641,
+    "kind": "info",
+    "text": "start: retriever · mad-work"
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5aacee9b04e1",
+   "taskId": "r2",
+   "line": {
+    "at": 1792696056644,
+    "kind": "tool",
+    "text": "kb_search \"aprobaciones permisos\""
+   }
+  },
+  {
+   "type": "evidence",
+   "goalId": "g-5aacee9b04e1",
+   "items": [
+    {
+     "id": "S1",
+     "collection": "dept-d-523be55326",
+     "collectionName": "Demo",
+     "source": "aprobaciones.md",
+     "startLine": 2,
+     "endLine": 4,
+     "heading": "Aprobaciones en MADI",
+     "excerpt": "MADI aprueba permisos con una tarjeta: Denegar (N), Permitir (Y) o Siempre.\nSi nadie responde a tiempo, el hook no decide y Claude Code pregunta en la terminal.",
+     "taskId": "r1",
+     "root": "",
+     "docId": "doc-cb0ad0c3d504c3a9",
+     "trust": "member"
+    }
+   ]
+  },
+  {
+   "type": "cost",
+   "goalId": "g-5aacee9b04e1",
+   "spentUsd": 0.0,
+   "budgetUsd": 0.0,
+   "daySpentUsd": 0.0,
+   "dayBudgetUsd": 0.0,
+   "usage": {
+    "inputTokens": 200,
+    "outputTokens": 40,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5aacee9b04e1",
+   "taskId": "r1",
+   "line": {
+    "at": 1792696056706,
+    "kind": "info",
+    "text": "done"
+   }
+  },
+  {
+   "type": "cost",
+   "goalId": "g-5aacee9b04e1",
+   "spentUsd": 0.0,
+   "budgetUsd": 0.0,
+   "daySpentUsd": 0.0,
+   "dayBudgetUsd": 0.0,
+   "usage": {
+    "inputTokens": 200,
+    "outputTokens": 40,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5aacee9b04e1",
+   "taskId": "r2",
+   "line": {
+    "at": 1792696056721,
+    "kind": "info",
+    "text": "done"
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5aacee9b04e1",
+   "task": {
+    "id": "r1",
+    "agent": "retriever",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "instanceCreatedAt": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "title": "Aprobaciones",
+    "instructions": "Busca cómo se aprueban permisos",
+    "dependsOn": [],
+    "kind": "planned",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-work",
+    "startedAt": 1792696056616,
+    "endedAt": 1792696056706,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "- Hallazgo [S1]",
+    "error": null,
+    "artifacts": [],
+    "evidence": [
+     "S1"
+    ],
+    "log": [],
+    "risk": "low",
+    "requiresApproval": false,
+    "timeoutS": null,
+    "tests": [],
+    "diff": null,
+    "executionEnvironment": "unknown",
+    "workflowSteps": []
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5aacee9b04e1",
+   "task": {
+    "id": "a1",
+    "agent": "analyst",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "instanceCreatedAt": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "title": "Combinar",
+    "instructions": "Combina",
+    "dependsOn": [
+     "r1",
+     "r2"
+    ],
+    "kind": "planned",
+    "state": "running",
+    "attempts": 1,
+    "provider": null,
+    "model": null,
+    "startedAt": 1792696056736,
+    "endedAt": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": null,
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": [],
+    "risk": "low",
+    "requiresApproval": false,
+    "timeoutS": null,
+    "tests": [],
+    "diff": null,
+    "executionEnvironment": "unknown",
+    "workflowSteps": []
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5aacee9b04e1",
+   "task": {
+    "id": "r2",
+    "agent": "retriever",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "instanceCreatedAt": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "title": "Respuesta tardía",
+    "instructions": "Qué pasa si nadie responde",
+    "dependsOn": [],
+    "kind": "planned",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-work",
+    "startedAt": 1792696056617,
+    "endedAt": 1792696056721,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "- Hallazgo [S1]",
+    "error": null,
+    "artifacts": [],
+    "evidence": [
+     "S1"
+    ],
+    "log": [],
+    "risk": "low",
+    "requiresApproval": false,
+    "timeoutS": null,
+    "tests": [],
+    "diff": null,
+    "executionEnvironment": "unknown",
+    "workflowSteps": []
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5aacee9b04e1",
+   "taskId": "a1",
+   "line": {
+    "at": 1792696056752,
+    "kind": "info",
+    "text": "start: analyst · mad-plan"
+   }
+  },
+  {
+   "type": "cost",
+   "goalId": "g-5aacee9b04e1",
+   "spentUsd": 0.0,
+   "budgetUsd": 0.0,
+   "daySpentUsd": 0.0,
+   "dayBudgetUsd": 0.0,
+   "usage": {
+    "inputTokens": 250,
+    "outputTokens": 50,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5aacee9b04e1",
+   "taskId": "a1",
+   "line": {
+    "at": 1792696056772,
+    "kind": "info",
+    "text": "done"
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5aacee9b04e1",
+   "task": {
+    "id": "a1",
+    "agent": "analyst",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "instanceCreatedAt": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "title": "Combinar",
+    "instructions": "Combina",
+    "dependsOn": [
+     "r1",
+     "r2"
+    ],
+    "kind": "planned",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "startedAt": 1792696056736,
+    "endedAt": 1792696056772,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "Análisis combinado [S1].",
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": [],
+    "risk": "low",
+    "requiresApproval": false,
+    "timeoutS": null,
+    "tests": [],
+    "diff": null,
+    "executionEnvironment": "unknown",
+    "workflowSteps": []
+   }
+  },
+  {
+   "type": "goal",
+   "goal": {
+    "id": "g-5aacee9b04e1",
+    "title": "¿Cómo aprueba permisos MADI?",
+    "state": "synthesizing",
+    "autonomy": "assistant",
+    "createdAt": 1792696056486,
+    "updatedAt": 1792696056787,
+    "spentUsd": 0.0,
+    "budgetUsd": 0.0,
+    "tasks": 3,
+    "done": 3,
+    "failed": 0,
+    "error": null,
+    "pauseReason": null
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5aacee9b04e1",
+   "task": {
+    "id": "synthesis",
+    "agent": "mad",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "instanceCreatedAt": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "title": "Respuesta final",
+    "instructions": "",
+    "dependsOn": [
+     "r1",
+     "r2",
+     "a1"
+    ],
+    "kind": "synthesis",
+    "state": "running",
+    "attempts": 1,
+    "provider": null,
+    "model": null,
+    "startedAt": 1792696056791,
+    "endedAt": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": null,
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": [],
+    "risk": "low",
+    "requiresApproval": false,
+    "timeoutS": null,
+    "tests": [],
+    "diff": null,
+    "executionEnvironment": "unknown",
+    "workflowSteps": []
+   }
+  },
+  {
+   "type": "cost",
+   "goalId": "g-5aacee9b04e1",
+   "spentUsd": 0.0,
+   "budgetUsd": 0.0,
+   "daySpentUsd": 0.0,
+   "dayBudgetUsd": 0.0,
+   "usage": {
+    "inputTokens": 350,
+    "outputTokens": 70,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5aacee9b04e1",
+   "task": {
+    "id": "synthesis",
+    "agent": "mad",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "instanceCreatedAt": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "title": "Respuesta final",
+    "instructions": "",
+    "dependsOn": [
+     "r1",
+     "r2",
+     "a1"
+    ],
+    "kind": "synthesis",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "startedAt": 1792696056791,
+    "endedAt": 1792696056814,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 100,
+     "outputTokens": 20,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "MADI aprueba permisos con Permitir o Denegar [S1].",
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": [],
+    "risk": "low",
+    "requiresApproval": false,
+    "timeoutS": null,
+    "tests": [],
+    "diff": null,
+    "executionEnvironment": "unknown",
+    "workflowSteps": []
+   }
+  },
+  {
+   "type": "artifact",
+   "goalId": "g-5aacee9b04e1",
+   "artifact": {
+    "id": "a-430f567a4e9245139c746a707f2be818",
+    "taskId": "synthesis",
+    "name": "respuesta-c-mo-aprueba-permisos-madi.md",
+    "kind": "markdown",
+    "size": 50,
+    "path": "g-5aacee9b04e1/respuesta-c-mo-aprueba-permisos-madi.md",
+    "createdAt": 1792696056826,
+    "mimeType": "text/markdown",
+    "meta": {}
+   }
+  },
+  {
+   "type": "goal",
+   "goal": {
+    "id": "g-5aacee9b04e1",
+    "title": "¿Cómo aprueba permisos MADI?",
+    "state": "verifying",
+    "autonomy": "assistant",
+    "createdAt": 1792696056486,
+    "updatedAt": 1792696056837,
+    "spentUsd": 0.0,
+    "budgetUsd": 0.0,
+    "tasks": 3,
+    "done": 3,
+    "failed": 0,
+    "error": null,
+    "pauseReason": null
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5aacee9b04e1",
+   "task": {
+    "id": "verification",
+    "agent": "verifier",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "instanceCreatedAt": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "title": "Verificar contra la evidencia",
+    "instructions": "",
+    "dependsOn": [],
+    "kind": "verification",
+    "state": "running",
+    "attempts": 1,
+    "provider": null,
+    "model": null,
+    "startedAt": 1792696056844,
+    "endedAt": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": null,
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": [],
+    "risk": "low",
+    "requiresApproval": false,
+    "timeoutS": null,
+    "tests": [],
+    "diff": null,
+    "executionEnvironment": "unknown",
+    "workflowSteps": []
+   }
+  },
+  {
+   "type": "cost",
+   "goalId": "g-5aacee9b04e1",
+   "spentUsd": 0.0,
+   "budgetUsd": 0.0,
+   "daySpentUsd": 0.0,
+   "dayBudgetUsd": 0.0,
+   "usage": {
+    "inputTokens": 450,
+    "outputTokens": 90,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0
+   }
+  },
+  {
+   "type": "log",
+   "goalId": "g-5aacee9b04e1",
+   "taskId": "verification",
+   "line": {
+    "at": 1792696056864,
+    "kind": "info",
+    "text": "supported=1 unsupported=0 contradicted=0"
+   }
+  },
+  {
+   "type": "task",
+   "goalId": "g-5aacee9b04e1",
+   "task": {
+    "id": "verification",
+    "agent": "verifier",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "instanceCreatedAt": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "title": "Verificar contra la evidencia",
+    "instructions": "",
+    "dependsOn": [],
+    "kind": "verification",
+    "state": "done",
+    "attempts": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "startedAt": 1792696056844,
+    "endedAt": 1792696056864,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 100,
+     "outputTokens": 20,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "result": "Respaldado.",
+    "error": null,
+    "artifacts": [],
+    "evidence": [],
+    "log": [],
+    "risk": "low",
+    "requiresApproval": false,
+    "timeoutS": null,
+    "tests": [],
+    "diff": null,
+    "executionEnvironment": "unknown",
+    "workflowSteps": []
+   }
+  },
+  {
+   "type": "answerDelta",
+   "goalId": "g-5aacee9b04e1",
+   "text": "MADI aprueba permisos con Permitir o Denegar [S1]."
+  },
+  {
+   "type": "goal",
+   "goal": {
+    "id": "g-5aacee9b04e1",
+    "title": "¿Cómo aprueba permisos MADI?",
+    "state": "done",
+    "autonomy": "assistant",
+    "createdAt": 1792696056486,
+    "updatedAt": 1792696056871,
+    "spentUsd": 0.0,
+    "budgetUsd": 0.0,
+    "tasks": 3,
+    "done": 3,
+    "failed": 0,
+    "error": null,
+    "pauseReason": null
+   }
+  },
+  {
+   "type": "done",
+   "goalId": "g-5aacee9b04e1",
+   "state": "done",
+   "answer": "MADI aprueba permisos con Permitir o Denegar [S1].",
+   "verification": {
+    "supported": 1,
+    "unsupported": 0,
+    "contradicted": 0,
+    "claims": [
+     {
+      "claim": "MADI aprueba permisos",
+      "status": "supported",
+      "sources": [
+       "S1"
+      ],
+      "note": ""
+     }
+    ],
+    "summary": "Respaldado."
+   },
+   "error": null
+  }
+ ],
+ "eventIds": [
+  "1792696044632131",
+  "1792696044632132",
+  "1792696044632133",
+  "1792696044632134",
+  "1792696044632135",
+  "1792696044632136",
+  "1792696044632137",
+  "1792696044632138",
+  "1792696044632139",
+  "1792696044632140",
+  "1792696044632141",
+  "1792696044632142",
+  "1792696044632143",
+  "1792696044632144",
+  "1792696044632145",
+  "1792696044632146",
+  "1792696044632147",
+  "1792696044632148",
+  "1792696044632149",
+  "1792696044632150",
+  "1792696044632151",
+  "1792696044632152",
+  "1792696044632153",
+  "1792696044632154",
+  "1792696044632155",
+  "1792696044632156",
+  "1792696044632157",
+  "1792696044632158",
+  "1792696044632159",
+  "1792696044632160",
+  "1792696044632161",
+  "1792696044632162",
+  "1792696044632163",
+  "1792696044632164",
+  "1792696044632165"
+ ],
+ "tokensApproval": {
+  "id": "ap-0",
+  "goalId": "g-5aacee9b04e1",
+  "taskId": null,
+  "createdAt": 1,
+  "expiresAt": 3600001,
+  "kind": "tokens",
+  "scope": "goal",
+  "unit": "tokens",
+  "spentTokens": 210,
+  "budgetTokens": 200,
+  "proposedTokens": 50210,
+  "spentUsd": 0.0,
+  "budgetUsd": 0.0,
+  "proposedUsd": null,
+  "daily": false,
+  "risk": "medium",
+  "actionHash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "action": "raise the goal tokens budget from 200 to 50210",
+  "actor": "mad",
+  "actionClass": "WRITE"
+ },
+ "taskApproval": {
+  "id": "ap-1",
+  "goalId": "g-5aacee9b04e1",
+  "taskId": "p1",
+  "createdAt": 1,
+  "expiresAt": 3600001,
+  "kind": "task",
+  "taskTitle": "Publicar el resumen",
+  "agent": "publisher",
+  "impact": "cited findings",
+  "risk": "high",
+  "actionHash": "1111111111111111111111111111111111111111111111111111111111111111",
+  "action": "publisher: Publicar el resumen",
+  "actor": "publisher",
+  "actionClass": "EXTERNAL_SIDE_EFFECT"
+ },
+ "auditVerify": {
+  "ok": true,
+  "entries": 24,
+  "brokenAt": null,
+  "head": "5770361083a9f864a6cf117478920530809602062f41f39587cbb923b416a997"
+ },
+ "documents": [
+  {
+   "id": "doc-cb0ad0c3d504c3a9",
+   "name": "aprobaciones.md",
+   "chunks": 1,
+   "updatedAt": 1792696045125,
+   "uploadedBy": "devserver",
+   "trust": "member",
+   "sha256": "",
+   "canDelete": false
+  }
+ ],
  "capabilities": {
   "schemaVersion": 1,
-  "generatedAt": 1792523570045,
+  "generatedAt": 1792696058075,
   "capabilities": [
    {
     "id": "retriever",
@@ -1758,1218 +2739,1509 @@
   }
  ],
  "agentInstances": [],
- "audit": [
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 1,
-   "at": 1792523568982,
-   "kind": "goal",
-   "actor": "e-415a38a558",
-   "model": null,
-   "taskId": null,
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "submitted autonomy=advisor origin=api",
-   "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
-   "hash": "2a73a1e0fa6879f762ec8e154449972608f6ac697ad995ce45858cbec796dbf2"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 2,
-   "at": 1792523568998,
-   "kind": "guard",
-   "actor": "mad",
-   "model": null,
-   "taskId": null,
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "input: ok",
-   "prevHash": "2a73a1e0fa6879f762ec8e154449972608f6ac697ad995ce45858cbec796dbf2",
-   "hash": "030335ee9af503dd3e196dacb2357129f4f3e1929b4bc4652ebd27768ab33ffe"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 3,
-   "at": 1792523569048,
-   "kind": "model",
-   "actor": "mad",
-   "model": "mad-plan",
-   "taskId": null,
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "in=100 out=20 cached=0 usd=0.000000",
-   "prevHash": "030335ee9af503dd3e196dacb2357129f4f3e1929b4bc4652ebd27768ab33ffe",
-   "hash": "4372fbd05be572eeb89a1661169b2037f214a94eac2ec418b0f75affd8cf1e85"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 4,
-   "at": 1792523569086,
-   "kind": "plan",
-   "actor": "mad",
-   "model": null,
-   "taskId": null,
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "plan c4a9d6b24e27477d6306977a75642792440d557a04730c2d26cdcb63e6c6e685 · 3 tasks: r1=retriever, r2=retriever, a1=analyst · estimate 130000 tokens $0.0000",
-   "prevHash": "4372fbd05be572eeb89a1661169b2037f214a94eac2ec418b0f75affd8cf1e85",
-   "hash": "36a183d516bc4335e96d7914adecdad99a5fc97a64b12223a3cab9be730cffce"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 5,
-   "at": 1792523569112,
-   "kind": "approval",
-   "actor": "e-415a38a558",
-   "model": null,
-   "taskId": null,
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "plan approved by the employee (plan c4a9d6b24e27477d)",
-   "prevHash": "36a183d516bc4335e96d7914adecdad99a5fc97a64b12223a3cab9be730cffce",
-   "hash": "5ce3c8ad2f6943f63a8625ff955af8d4cf97811055264a6e92f1207e425040a8"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 6,
-   "at": 1792523569139,
-   "kind": "task",
-   "actor": "retriever",
-   "model": null,
-   "taskId": "r1",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "start agent=retriever risk=low",
-   "prevHash": "5ce3c8ad2f6943f63a8625ff955af8d4cf97811055264a6e92f1207e425040a8",
-   "hash": "eccc9817063e07375dea83a18402ca7893e8ff39ddf13ec4c4526da619c32a7f"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 7,
-   "at": 1792523569144,
-   "kind": "task",
-   "actor": "retriever",
-   "model": null,
-   "taskId": "r2",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "start agent=retriever risk=low",
-   "prevHash": "eccc9817063e07375dea83a18402ca7893e8ff39ddf13ec4c4526da619c32a7f",
-   "hash": "2649b45237d3517ca059c1ff46e09ed45358cb5a88866fdd16975b191e8fceb7"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 8,
-   "at": 1792523569162,
-   "kind": "tool",
-   "actor": "retriever",
-   "model": null,
-   "taskId": "r1",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "kb_search \"aprobaciones permisos\"",
-   "prevHash": "2649b45237d3517ca059c1ff46e09ed45358cb5a88866fdd16975b191e8fceb7",
-   "hash": "36bcc4d345483084ed1dd7cd16eba43c2b50066e987b66d02f95a3ff3bc90d3a"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 9,
-   "at": 1792523569168,
-   "kind": "tool",
-   "actor": "retriever",
-   "model": null,
-   "taskId": "r2",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "kb_search \"aprobaciones permisos\"",
-   "prevHash": "36bcc4d345483084ed1dd7cd16eba43c2b50066e987b66d02f95a3ff3bc90d3a",
-   "hash": "946559602ab518dae2f6464edd4d196fd03b4490475ed3bee8d0c0881972e118"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 10,
-   "at": 1792523569174,
-   "kind": "knowledge",
-   "actor": "retriever",
-   "model": null,
-   "taskId": "r1",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "1 new excerpts",
-   "prevHash": "946559602ab518dae2f6464edd4d196fd03b4490475ed3bee8d0c0881972e118",
-   "hash": "1323392195e40802435a19dd3cd81088cf1360af4517b528e925755bc6005f33"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 11,
-   "at": 1792523569183,
-   "kind": "model",
-   "actor": "retriever",
-   "model": "mad-work",
-   "taskId": "r1",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "in=50 out=10 cached=0 usd=0.000000",
-   "prevHash": "1323392195e40802435a19dd3cd81088cf1360af4517b528e925755bc6005f33",
-   "hash": "28cf55bbc239784cc4dff061930bccc89701a75c293e63ccefeb3d56cdf8b41e"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 12,
-   "at": 1792523569188,
-   "kind": "task",
-   "actor": "retriever",
-   "model": "mad-work",
-   "taskId": "r1",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "done",
-   "prevHash": "28cf55bbc239784cc4dff061930bccc89701a75c293e63ccefeb3d56cdf8b41e",
-   "hash": "7bfcccf94feae4516db2d6863074337665057b497e0fb81b951fe276bdbd9c2b"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 13,
-   "at": 1792523569210,
-   "kind": "model",
-   "actor": "retriever",
-   "model": "mad-work",
-   "taskId": "r2",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "in=50 out=10 cached=0 usd=0.000000",
-   "prevHash": "7bfcccf94feae4516db2d6863074337665057b497e0fb81b951fe276bdbd9c2b",
-   "hash": "361eabd6c0843d0d49fc4b4ee51b7f019edf97b30252099992ad270d7a93e33b"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 14,
-   "at": 1792523569227,
-   "kind": "task",
-   "actor": "retriever",
-   "model": "mad-work",
-   "taskId": "r2",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "done",
-   "prevHash": "361eabd6c0843d0d49fc4b4ee51b7f019edf97b30252099992ad270d7a93e33b",
-   "hash": "f63118f5b71fd26e04cbf77bd71631524bac579b40c3cf013bc1443117949f9b"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 15,
-   "at": 1792523569235,
-   "kind": "task",
-   "actor": "analyst",
-   "model": null,
-   "taskId": "a1",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "start agent=analyst risk=low",
-   "prevHash": "f63118f5b71fd26e04cbf77bd71631524bac579b40c3cf013bc1443117949f9b",
-   "hash": "70b169115b3708f3536831df14bf6add3c0e3fe7b72e092fa578c8b9837925ff"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 16,
-   "at": 1792523569245,
-   "kind": "model",
-   "actor": "analyst",
-   "model": "mad-plan",
-   "taskId": "a1",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "in=50 out=10 cached=0 usd=0.000000",
-   "prevHash": "70b169115b3708f3536831df14bf6add3c0e3fe7b72e092fa578c8b9837925ff",
-   "hash": "839be0c6ac864daff2be1ac17eebb0b1acc807f0078281b0e340ba8278a0351e"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 17,
-   "at": 1792523569249,
-   "kind": "task",
-   "actor": "analyst",
-   "model": "mad-plan",
-   "taskId": "a1",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "done",
-   "prevHash": "839be0c6ac864daff2be1ac17eebb0b1acc807f0078281b0e340ba8278a0351e",
-   "hash": "fe2873876c628c25c4fafe1d835cdbc7cd72841635347f14e1ca822141a09bf3"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 18,
-   "at": 1792523569267,
-   "kind": "model",
-   "actor": "mad",
-   "model": "mad-plan",
-   "taskId": "synthesis",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "in=100 out=20 cached=0 usd=0.000000",
-   "prevHash": "fe2873876c628c25c4fafe1d835cdbc7cd72841635347f14e1ca822141a09bf3",
-   "hash": "6dfc14e8fdf87f6bbeab8925f422ae00385a39d171ddb8db53d28b72bb9f5bf9"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 19,
-   "at": 1792523569273,
-   "kind": "guard",
-   "actor": "mad",
-   "model": null,
-   "taskId": null,
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "answer: ok",
-   "prevHash": "6dfc14e8fdf87f6bbeab8925f422ae00385a39d171ddb8db53d28b72bb9f5bf9",
-   "hash": "0db42288a53f119f8beaf1c4c6500f9b93cb1febc6d2ddf9c7551bb744cd6820"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 20,
-   "at": 1792523569279,
-   "kind": "artifact",
-   "actor": "mad",
-   "model": null,
-   "taskId": "synthesis",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "answer g-5510f6ed980c/respuesta-c-mo-aprueba-permisos-madi.md",
-   "prevHash": "0db42288a53f119f8beaf1c4c6500f9b93cb1febc6d2ddf9c7551bb744cd6820",
-   "hash": "688accfa8c0b6aabb26f460b3b511dfbe341f4dc95e21722c545b9ab4f243e50"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 21,
-   "at": 1792523569293,
-   "kind": "model",
-   "actor": "verifier",
-   "model": "mad-plan",
-   "taskId": "verification",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "in=100 out=20 cached=0 usd=0.000000",
-   "prevHash": "688accfa8c0b6aabb26f460b3b511dfbe341f4dc95e21722c545b9ab4f243e50",
-   "hash": "50573e322c47417dec957d1a8bb0bc982147ea9c5617edda892565f7e642a40b"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 22,
-   "at": 1792523569297,
-   "kind": "verify",
-   "actor": "verifier",
-   "model": null,
-   "taskId": "verification",
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "supported=1 unsupported=0 contradicted=0",
-   "prevHash": "50573e322c47417dec957d1a8bb0bc982147ea9c5617edda892565f7e642a40b",
-   "hash": "dfb0c7964aa542fed3fe62281aa07f3fd6ee41e298bc2127d7113b906a77dff0"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 23,
-   "at": 1792523569305,
-   "kind": "goal",
-   "actor": "mad",
-   "model": null,
-   "taskId": null,
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "done; evidence=1 cited=1",
-   "prevHash": "dfb0c7964aa542fed3fe62281aa07f3fd6ee41e298bc2127d7113b906a77dff0",
-   "hash": "b89a7c4b4d32ce3721cd7ac4b8ea2ec2040ce63ae16c66a490037a99606ad31c"
-  },
-  {
-   "scope": "g-5510f6ed980c",
-   "seq": 24,
-   "at": 1792523569314,
-   "kind": "memory",
-   "actor": "mad",
-   "model": null,
-   "taskId": null,
-   "employeeId": "e-415a38a558",
-   "departmentId": "d-ca43e2baab",
-   "detail": "remembered for the employee (3 excerpts) receipt=a109a349089297060c67244e96635dc08111f66727aca4c355e1c2de5418ec53",
-   "prevHash": "b89a7c4b4d32ce3721cd7ac4b8ea2ec2040ce63ae16c66a490037a99606ad31c",
-   "hash": "efc52becd6d85e8813d7d92939f039942732f7f093edf08cd25723373f991ef6"
-  }
- ],
- "kb": [
-  {
-   "id": "dept-d-ca43e2baab",
-   "name": "Demo",
-   "kind": "project",
-   "root": "",
-   "files": 1,
-   "chunks": 1,
-   "semantic": false,
-   "embedModel": null,
-   "updatedAt": 1792523566037,
-   "skipped": 0,
-   "truncated": false,
-   "progress": null,
-   "canWrite": true
-  }
- ],
- "hits": [
-  {
-   "collection": "dept-d-ca43e2baab",
-   "collectionName": "Demo",
-   "chunk": {
-    "source": "aprobaciones.md",
-    "startLine": 2,
-    "endLine": 4,
-    "heading": "Aprobaciones en MADI",
-    "text": "MADI aprueba permisos con una tarjeta: Denegar (N), Permitir (Y) o Siempre.\nSi nadie responde a tiempo, el hook no decide y Claude Code pregunta en la terminal."
+ "teamOptions": {
+  "schemaVersion": 1,
+  "repo": null,
+  "enabled": false,
+  "maxMembers": 6,
+  "writerHandoff": false,
+  "templates": [
+   {
+    "id": "architect",
+    "version": 1,
+    "agent": "analyst",
+    "purpose": "Define interfaces, requirements and a small implementation plan.",
+    "modelRole": "plan",
+    "tools": [
+     "kb_search",
+     "ask_user"
+    ],
+    "permissions": [
+     "kb:read"
+    ],
+    "available": false,
+    "repositoryWriter": false
    },
-   "score": 0.5,
-   "lexical": true,
-   "semantic": false,
-   "docId": "doc-86cd1a29784b0319",
-   "trust": "member"
-  }
- ],
- "events": [
-  {
-   "type": "goal",
-   "goal": {
-    "id": "g-5510f6ed980c",
-    "title": "¿Cómo aprueba permisos MADI?",
-    "state": "running",
-    "autonomy": "assistant",
-    "createdAt": 1792523568968,
-    "updatedAt": 1792523569126,
-    "spentUsd": 0.0,
-    "budgetUsd": 0.0,
-    "tasks": 3,
-    "done": 0,
-    "failed": 0,
-    "error": null,
-    "pauseReason": null
+   {
+    "id": "backend",
+    "version": 1,
+    "agent": "code",
+    "purpose": "Implement backend behavior and meaningful tests in the scoped repository.",
+    "modelRole": "code",
+    "tools": [
+     "kb_search",
+     "repo",
+     "artifact"
+    ],
+    "permissions": [
+     "kb:read",
+     "artifact:write",
+     "repo:worktree",
+     "repo:run"
+    ],
+    "available": false,
+    "repositoryWriter": true
+   },
+   {
+    "id": "frontend",
+    "version": 1,
+    "agent": "code",
+    "purpose": "Implement accessible frontend behavior and its tests.",
+    "modelRole": "code",
+    "tools": [
+     "kb_search",
+     "repo",
+     "artifact"
+    ],
+    "permissions": [
+     "kb:read",
+     "artifact:write",
+     "repo:worktree",
+     "repo:run"
+    ],
+    "available": false,
+    "repositoryWriter": true
+   },
+   {
+    "id": "mobile",
+    "version": 1,
+    "agent": "code",
+    "purpose": "Implement mobile behavior and tests using the project's existing stack.",
+    "modelRole": "code",
+    "tools": [
+     "kb_search",
+     "repo",
+     "artifact"
+    ],
+    "permissions": [
+     "kb:read",
+     "artifact:write",
+     "repo:worktree",
+     "repo:run"
+    ],
+    "available": false,
+    "repositoryWriter": true
+   },
+   {
+    "id": "database",
+    "version": 1,
+    "agent": "code",
+    "purpose": "Implement data changes with migration and rollback considerations.",
+    "modelRole": "code",
+    "tools": [
+     "kb_search",
+     "repo",
+     "artifact"
+    ],
+    "permissions": [
+     "kb:read",
+     "artifact:write",
+     "repo:worktree",
+     "repo:run"
+    ],
+    "available": false,
+    "repositoryWriter": true
+   },
+   {
+    "id": "qa",
+    "version": 1,
+    "agent": "analyst",
+    "purpose": "Assess recorded test results; distinguish executed checks from proposals.",
+    "modelRole": "plan",
+    "tools": [
+     "kb_search",
+     "ask_user"
+    ],
+    "permissions": [
+     "kb:read"
+    ],
+    "available": false,
+    "repositoryWriter": false
+   },
+   {
+    "id": "security",
+    "version": 1,
+    "agent": "analyst",
+    "purpose": "Review supplied evidence for security defects and missing checks.",
+    "modelRole": "plan",
+    "tools": [
+     "kb_search",
+     "ask_user"
+    ],
+    "permissions": [
+     "kb:read"
+    ],
+    "available": false,
+    "repositoryWriter": false
+   },
+   {
+    "id": "cicd",
+    "version": 1,
+    "agent": "code",
+    "purpose": "Prepare CI configuration and tests; publishing requires separate approval.",
+    "modelRole": "code",
+    "tools": [
+     "kb_search",
+     "repo",
+     "artifact"
+    ],
+    "permissions": [
+     "kb:read",
+     "artifact:write",
+     "repo:worktree",
+     "repo:run"
+    ],
+    "available": false,
+    "repositoryWriter": true
+   },
+   {
+    "id": "devops",
+    "version": 1,
+    "agent": "ops",
+    "purpose": "Inspect infrastructure only through the operator's approved tools.",
+    "modelRole": "plan",
+    "tools": [
+     "kb_search",
+     "mcp_call"
+    ],
+    "permissions": [
+     "kb:read",
+     "mcp:ops"
+    ],
+    "available": false,
+    "repositoryWriter": false
+   },
+   {
+    "id": "research",
+    "version": 1,
+    "agent": "research",
+    "purpose": "Investigate requirements with traceable sources and explicit gaps.",
+    "modelRole": "work",
+    "tools": [
+     "kb_search",
+     "ask_user"
+    ],
+    "permissions": [
+     "kb:read"
+    ],
+    "available": false,
+    "repositoryWriter": false
+   },
+   {
+    "id": "documents",
+    "version": 1,
+    "agent": "docs",
+    "purpose": "Write documentation grounded in the supplied evidence.",
+    "modelRole": "plan",
+    "tools": [
+     "kb_search",
+     "artifact"
+    ],
+    "permissions": [
+     "kb:read",
+     "artifact:write"
+    ],
+    "available": false,
+    "repositoryWriter": false
+   },
+   {
+    "id": "image",
+    "version": 1,
+    "agent": "image",
+    "purpose": "Create image artifacts through the configured provider.",
+    "modelRole": "plan",
+    "tools": [
+     "image_generate"
+    ],
+    "permissions": [
+     "media:image"
+    ],
+    "available": false,
+    "repositoryWriter": false
+   },
+   {
+    "id": "code-reviewer",
+    "version": 1,
+    "agent": "code",
+    "purpose": "Independently review the exact code diff before human approval.",
+    "modelRole": "code",
+    "tools": [],
+    "permissions": [],
+    "available": false,
+    "repositoryWriter": false
+   },
+   {
+    "id": "reviewer",
+    "version": 1,
+    "agent": "analyst",
+    "purpose": "Review changes and recorded checks independently; report limitations.",
+    "modelRole": "plan",
+    "tools": [
+     "kb_search",
+     "ask_user"
+    ],
+    "permissions": [
+     "kb:read"
+    ],
+    "available": false,
+    "repositoryWriter": false
    }
-  },
-  {
-   "type": "task",
-   "goalId": "g-5510f6ed980c",
-   "task": {
-    "id": "r1",
-    "agent": "retriever",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "instanceCreatedAt": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "title": "Aprobaciones",
-    "instructions": "Busca cómo se aprueban permisos",
-    "dependsOn": [],
-    "kind": "planned",
-    "state": "running",
-    "attempts": 1,
-    "provider": null,
-    "model": null,
-    "startedAt": 1792523569137,
-    "endedAt": null,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 0,
-     "outputTokens": 0,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "result": null,
-    "error": null,
-    "artifacts": [],
-    "evidence": [],
-    "log": [],
-    "risk": "low",
-    "requiresApproval": false,
-    "timeoutS": null,
-    "tests": [],
-    "diff": null,
-    "executionEnvironment": "unknown",
-    "workflowSteps": []
-   }
-  },
-  {
-   "type": "task",
-   "goalId": "g-5510f6ed980c",
-   "task": {
-    "id": "r2",
-    "agent": "retriever",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "instanceCreatedAt": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "title": "Respuesta tardía",
-    "instructions": "Qué pasa si nadie responde",
-    "dependsOn": [],
-    "kind": "planned",
-    "state": "running",
-    "attempts": 1,
-    "provider": null,
-    "model": null,
-    "startedAt": 1792523569137,
-    "endedAt": null,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 0,
-     "outputTokens": 0,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "result": null,
-    "error": null,
-    "artifacts": [],
-    "evidence": [],
-    "log": [],
-    "risk": "low",
-    "requiresApproval": false,
-    "timeoutS": null,
-    "tests": [],
-    "diff": null,
-    "executionEnvironment": "unknown",
-    "workflowSteps": []
-   }
-  },
-  {
-   "type": "log",
-   "goalId": "g-5510f6ed980c",
-   "taskId": "r1",
-   "line": {
-    "at": 1792523569144,
-    "kind": "info",
-    "text": "start: retriever · mad-work"
-   }
-  },
-  {
-   "type": "log",
-   "goalId": "g-5510f6ed980c",
-   "taskId": "r1",
-   "line": {
-    "at": 1792523569161,
-    "kind": "tool",
-    "text": "kb_search \"aprobaciones permisos\""
-   }
-  },
-  {
-   "type": "log",
-   "goalId": "g-5510f6ed980c",
-   "taskId": "r2",
-   "line": {
-    "at": 1792523569162,
-    "kind": "info",
-    "text": "start: retriever · mad-work"
-   }
-  },
-  {
-   "type": "log",
-   "goalId": "g-5510f6ed980c",
-   "taskId": "r2",
-   "line": {
-    "at": 1792523569164,
-    "kind": "tool",
-    "text": "kb_search \"aprobaciones permisos\""
-   }
-  },
-  {
-   "type": "evidence",
-   "goalId": "g-5510f6ed980c",
-   "items": [
+  ],
+  "skills": {
+   "schemaVersion": 1,
+   "skills": [
     {
-     "id": "S1",
-     "collection": "dept-d-ca43e2baab",
-     "collectionName": "Demo",
-     "source": "aprobaciones.md",
-     "startLine": 2,
-     "endLine": 4,
-     "heading": "Aprobaciones en MADI",
-     "excerpt": "MADI aprueba permisos con una tarjeta: Denegar (N), Permitir (Y) o Siempre.\nSi nadie responde a tiempo, el hook no decide y Claude Code pregunta en la terminal.",
-     "taskId": "r1",
-     "root": "",
-     "docId": "doc-86cd1a29784b0319",
-     "trust": "member"
+     "schemaVersion": 1,
+     "id": "architecture-review",
+     "version": 1,
+     "title": "Review requirements and interfaces",
+     "instructions": "Identify requirements, existing interfaces, data boundaries and unresolved decisions. Propose small stages with explicit acceptance criteria. Separate observed repository facts from assumptions. Use the existing architecture unless a concrete requirement warrants a change.",
+     "templates": [
+      "architect"
+     ],
+     "requiredTools": [],
+     "requiredPermissions": [],
+     "origin": "builtin",
+     "sourcePath": "mad_api/skills.py",
+     "sourceRevision": "mad-skills-v1",
+     "license": "NOASSERTION",
+     "sha256": "050db2421af133ddba33bacb1eeb19cb533a340dbbf7686a48783641b8699036",
+     "available": false,
+     "availableTemplates": [],
+     "approvalKey": null
+    },
+    {
+     "schemaVersion": 1,
+     "id": "scoped-implementation",
+     "version": 1,
+     "title": "Implement a scoped repository change",
+     "instructions": "Read the affected code and repository conventions. Preserve earlier approved work. Implement the smallest complete change for this task. Use only configured commands for checks. Report actual command outcomes and unresolved gaps. Never substitute claims for execution evidence, weaken checks to hide a failure, or publish changes without the normal approval flow.",
+     "templates": [
+      "backend",
+      "frontend",
+      "mobile",
+      "database",
+      "cicd"
+     ],
+     "requiredTools": [
+      "repo"
+     ],
+     "requiredPermissions": [],
+     "origin": "builtin",
+     "sourcePath": "mad_api/skills.py",
+     "sourceRevision": "mad-skills-v1",
+     "license": "NOASSERTION",
+     "sha256": "6031e6b216d63eebee7b2806bc491855e14769f761ca9e9b64cf2a8b8a872a54",
+     "available": false,
+     "availableTemplates": [],
+     "approvalKey": null
+    },
+    {
+     "schemaVersion": 1,
+     "id": "evidence-review",
+     "version": 1,
+     "title": "Review recorded evidence and its limits",
+     "instructions": "Compare the request with recorded checks, diffs and artifacts. Distinguish proposals, executed actions and verified outcomes. Identify missing checks and unsupported conclusions. Do not claim to have run tools from another agent's narrative. Quote concrete evidence identifiers and explain what remains unverified.",
+     "templates": [
+      "qa",
+      "security",
+      "reviewer",
+      "documents"
+     ],
+     "requiredTools": [],
+     "requiredPermissions": [],
+     "origin": "builtin",
+     "sourcePath": "mad_api/skills.py",
+     "sourceRevision": "mad-skills-v1",
+     "license": "NOASSERTION",
+     "sha256": "217fe703740941737518abac9375fc6f8b627efce1c687a2ae7eb76ef92f4061",
+     "available": false,
+     "availableTemplates": [],
+     "approvalKey": null
+    },
+    {
+     "schemaVersion": 1,
+     "id": "ecc-verification-review",
+     "version": 1,
+     "title": "ECC: review verification evidence",
+     "instructions": "Organize supplied evidence into build, types, lint, tests, security and diff review. For each applicable area report recorded success, recorded failure, or missing evidence. Distinguish checks that ran from proposed commands and state any unmeasured coverage. Identify unexpected file changes and unresolved errors using evidence identifiers. Recommend only the repository's configured checks; never run upstream command examples, install tools, print secret matches, or assign an arbitrary coverage threshold. This review cannot approve a release or replace MAD's independent code reviewer and action approvals.",
+     "templates": [
+      "qa",
+      "reviewer"
+     ],
+     "requiredTools": [],
+     "requiredPermissions": [],
+     "origin": "ecc",
+     "sourcePath": "skills/verification-loop/SKILL.md",
+     "sourceRevision": "5af4395e5c52643b7f5ecc716079cd253504b354",
+     "license": "MIT",
+     "sourceRepository": "https://github.com/affaan-m/ECC",
+     "sourceSha256": "5b06be54d4852f60e6cf1b04c6e9a4748554334eb3e41af6c0959b544e6464ae",
+     "licenseSha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2",
+     "sha256": "c18fe221603a3ad74b1e7a3dfba6e2d8df4b6c64e9f32a64e528dbd0eed6c4dd",
+     "available": false,
+     "availableTemplates": [],
+     "approvalKey": "ecc-verification-review@1:c18fe221603a3ad74b1e7a3dfba6e2d8df4b6c64e9f32a64e528dbd0eed6c4dd"
+    },
+    {
+     "schemaVersion": 1,
+     "id": "ecc-security-review",
+     "version": 1,
+     "title": "ECC: review security evidence",
+     "instructions": "Review supplied changes for access checks, tenant boundaries, input validation, parameterized queries, browser injection defenses where applicable, sensitive data exposure, dependency findings and limits on expensive operations. Explain concrete risks with file or evidence references and distinguish findings from untested suspicions. Do not reproduce secret values in reports. Do not presume a browser authentication pattern applies to a desktop client. Propose checks using registered tools only; do not install scanners, update dependencies automatically or make external calls. A clean narrative is not a security certification or permission to deploy.",
+     "templates": [
+      "security",
+      "reviewer"
+     ],
+     "requiredTools": [],
+     "requiredPermissions": [],
+     "origin": "ecc",
+     "sourcePath": "skills/security-review/SKILL.md",
+     "sourceRevision": "5af4395e5c52643b7f5ecc716079cd253504b354",
+     "license": "MIT",
+     "sourceRepository": "https://github.com/affaan-m/ECC",
+     "sourceSha256": "b9eb6416eebc8dda046674f0a2dbb3be88aff526d182b60a0f55998d3d6d0d8d",
+     "licenseSha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2",
+     "sha256": "c23ceab6a99f3324652f6b57b0c4c1cd037093190d99c24f8047e48129c920fe",
+     "available": false,
+     "availableTemplates": [],
+     "approvalKey": "ecc-security-review@1:c23ceab6a99f3324652f6b57b0c4c1cd037093190d99c24f8047e48129c920fe"
     }
    ]
-  },
-  {
-   "type": "cost",
-   "goalId": "g-5510f6ed980c",
-   "spentUsd": 0.0,
-   "budgetUsd": 0.0,
-   "daySpentUsd": 0.0,
-   "dayBudgetUsd": 0.0,
-   "usage": {
-    "inputTokens": 200,
-    "outputTokens": 40,
-    "cacheReadTokens": 0,
-    "cacheWriteTokens": 0
-   }
-  },
-  {
-   "type": "log",
-   "goalId": "g-5510f6ed980c",
-   "taskId": "r1",
-   "line": {
-    "at": 1792523569186,
-    "kind": "info",
-    "text": "done"
-   }
-  },
-  {
-   "type": "task",
-   "goalId": "g-5510f6ed980c",
-   "task": {
-    "id": "r1",
-    "agent": "retriever",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "instanceCreatedAt": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "title": "Aprobaciones",
-    "instructions": "Busca cómo se aprueban permisos",
-    "dependsOn": [],
-    "kind": "planned",
-    "state": "done",
-    "attempts": 1,
-    "provider": "local",
-    "model": "mad-work",
-    "startedAt": 1792523569137,
-    "endedAt": 1792523569186,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 50,
-     "outputTokens": 10,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "result": "- Hallazgo [S1]",
-    "error": null,
-    "artifacts": [],
-    "evidence": [
-     "S1"
-    ],
-    "log": [],
-    "risk": "low",
-    "requiresApproval": false,
-    "timeoutS": null,
-    "tests": [],
-    "diff": null,
-    "executionEnvironment": "unknown",
-    "workflowSteps": []
-   }
-  },
-  {
-   "type": "cost",
-   "goalId": "g-5510f6ed980c",
-   "spentUsd": 0.0,
-   "budgetUsd": 0.0,
-   "daySpentUsd": 0.0,
-   "dayBudgetUsd": 0.0,
-   "usage": {
-    "inputTokens": 200,
-    "outputTokens": 40,
-    "cacheReadTokens": 0,
-    "cacheWriteTokens": 0
-   }
-  },
-  {
-   "type": "log",
-   "goalId": "g-5510f6ed980c",
-   "taskId": "r2",
-   "line": {
-    "at": 1792523569226,
-    "kind": "info",
-    "text": "done"
-   }
-  },
-  {
-   "type": "task",
-   "goalId": "g-5510f6ed980c",
-   "task": {
-    "id": "r2",
-    "agent": "retriever",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "instanceCreatedAt": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "title": "Respuesta tardía",
-    "instructions": "Qué pasa si nadie responde",
-    "dependsOn": [],
-    "kind": "planned",
-    "state": "done",
-    "attempts": 1,
-    "provider": "local",
-    "model": "mad-work",
-    "startedAt": 1792523569137,
-    "endedAt": 1792523569226,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 50,
-     "outputTokens": 10,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "result": "- Hallazgo [S1]",
-    "error": null,
-    "artifacts": [],
-    "evidence": [
-     "S1"
-    ],
-    "log": [],
-    "risk": "low",
-    "requiresApproval": false,
-    "timeoutS": null,
-    "tests": [],
-    "diff": null,
-    "executionEnvironment": "unknown",
-    "workflowSteps": []
-   }
-  },
-  {
-   "type": "task",
-   "goalId": "g-5510f6ed980c",
-   "task": {
-    "id": "a1",
-    "agent": "analyst",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "instanceCreatedAt": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "title": "Combinar",
-    "instructions": "Combina",
-    "dependsOn": [
-     "r1",
-     "r2"
-    ],
-    "kind": "planned",
-    "state": "running",
-    "attempts": 1,
-    "provider": null,
-    "model": null,
-    "startedAt": 1792523569234,
-    "endedAt": null,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 0,
-     "outputTokens": 0,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "result": null,
-    "error": null,
-    "artifacts": [],
-    "evidence": [],
-    "log": [],
-    "risk": "low",
-    "requiresApproval": false,
-    "timeoutS": null,
-    "tests": [],
-    "diff": null,
-    "executionEnvironment": "unknown",
-    "workflowSteps": []
-   }
-  },
-  {
-   "type": "log",
-   "goalId": "g-5510f6ed980c",
-   "taskId": "a1",
-   "line": {
-    "at": 1792523569240,
-    "kind": "info",
-    "text": "start: analyst · mad-plan"
-   }
-  },
-  {
-   "type": "cost",
-   "goalId": "g-5510f6ed980c",
-   "spentUsd": 0.0,
-   "budgetUsd": 0.0,
-   "daySpentUsd": 0.0,
-   "dayBudgetUsd": 0.0,
-   "usage": {
-    "inputTokens": 250,
-    "outputTokens": 50,
-    "cacheReadTokens": 0,
-    "cacheWriteTokens": 0
-   }
-  },
-  {
-   "type": "log",
-   "goalId": "g-5510f6ed980c",
-   "taskId": "a1",
-   "line": {
-    "at": 1792523569248,
-    "kind": "info",
-    "text": "done"
-   }
-  },
-  {
-   "type": "task",
-   "goalId": "g-5510f6ed980c",
-   "task": {
-    "id": "a1",
-    "agent": "analyst",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "instanceCreatedAt": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "title": "Combinar",
-    "instructions": "Combina",
-    "dependsOn": [
-     "r1",
-     "r2"
-    ],
-    "kind": "planned",
-    "state": "done",
-    "attempts": 1,
-    "provider": "local",
-    "model": "mad-plan",
-    "startedAt": 1792523569234,
-    "endedAt": 1792523569248,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 50,
-     "outputTokens": 10,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "result": "Análisis combinado [S1].",
-    "error": null,
-    "artifacts": [],
-    "evidence": [],
-    "log": [],
-    "risk": "low",
-    "requiresApproval": false,
-    "timeoutS": null,
-    "tests": [],
-    "diff": null,
-    "executionEnvironment": "unknown",
-    "workflowSteps": []
-   }
-  },
-  {
-   "type": "goal",
-   "goal": {
-    "id": "g-5510f6ed980c",
-    "title": "¿Cómo aprueba permisos MADI?",
-    "state": "synthesizing",
-    "autonomy": "assistant",
-    "createdAt": 1792523568968,
-    "updatedAt": 1792523569259,
-    "spentUsd": 0.0,
-    "budgetUsd": 0.0,
-    "tasks": 3,
-    "done": 3,
-    "failed": 0,
-    "error": null,
-    "pauseReason": null
-   }
-  },
-  {
-   "type": "task",
-   "goalId": "g-5510f6ed980c",
-   "task": {
-    "id": "synthesis",
-    "agent": "mad",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "instanceCreatedAt": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "title": "Respuesta final",
-    "instructions": "",
-    "dependsOn": [
-     "r1",
-     "r2",
-     "a1"
-    ],
-    "kind": "synthesis",
-    "state": "running",
-    "attempts": 1,
-    "provider": null,
-    "model": null,
-    "startedAt": 1792523569261,
-    "endedAt": null,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 0,
-     "outputTokens": 0,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "result": null,
-    "error": null,
-    "artifacts": [],
-    "evidence": [],
-    "log": [],
-    "risk": "low",
-    "requiresApproval": false,
-    "timeoutS": null,
-    "tests": [],
-    "diff": null,
-    "executionEnvironment": "unknown",
-    "workflowSteps": []
-   }
-  },
-  {
-   "type": "cost",
-   "goalId": "g-5510f6ed980c",
-   "spentUsd": 0.0,
-   "budgetUsd": 0.0,
-   "daySpentUsd": 0.0,
-   "dayBudgetUsd": 0.0,
-   "usage": {
-    "inputTokens": 350,
-    "outputTokens": 70,
-    "cacheReadTokens": 0,
-    "cacheWriteTokens": 0
-   }
-  },
-  {
-   "type": "task",
-   "goalId": "g-5510f6ed980c",
-   "task": {
-    "id": "synthesis",
-    "agent": "mad",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "instanceCreatedAt": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "title": "Respuesta final",
-    "instructions": "",
-    "dependsOn": [
-     "r1",
-     "r2",
-     "a1"
-    ],
-    "kind": "synthesis",
-    "state": "done",
-    "attempts": 1,
-    "provider": "local",
-    "model": "mad-plan",
-    "startedAt": 1792523569261,
-    "endedAt": 1792523569271,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 100,
-     "outputTokens": 20,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "result": "MADI aprueba permisos con Permitir o Denegar [S1].",
-    "error": null,
-    "artifacts": [],
-    "evidence": [],
-    "log": [],
-    "risk": "low",
-    "requiresApproval": false,
-    "timeoutS": null,
-    "tests": [],
-    "diff": null,
-    "executionEnvironment": "unknown",
-    "workflowSteps": []
-   }
-  },
-  {
-   "type": "artifact",
-   "goalId": "g-5510f6ed980c",
-   "artifact": {
-    "id": "a-aaae458d34b547e4bec650f7470ba33f",
-    "taskId": "synthesis",
-    "name": "respuesta-c-mo-aprueba-permisos-madi.md",
-    "kind": "markdown",
-    "size": 50,
-    "path": "g-5510f6ed980c/respuesta-c-mo-aprueba-permisos-madi.md",
-    "createdAt": 1792523569278,
-    "mimeType": "text/markdown",
-    "meta": {}
-   }
-  },
-  {
-   "type": "goal",
-   "goal": {
-    "id": "g-5510f6ed980c",
-    "title": "¿Cómo aprueba permisos MADI?",
-    "state": "verifying",
-    "autonomy": "assistant",
-    "createdAt": 1792523568968,
-    "updatedAt": 1792523569283,
-    "spentUsd": 0.0,
-    "budgetUsd": 0.0,
-    "tasks": 3,
-    "done": 3,
-    "failed": 0,
-    "error": null,
-    "pauseReason": null
-   }
-  },
-  {
-   "type": "task",
-   "goalId": "g-5510f6ed980c",
-   "task": {
-    "id": "verification",
-    "agent": "verifier",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "instanceCreatedAt": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "title": "Verificar contra la evidencia",
-    "instructions": "",
-    "dependsOn": [],
-    "kind": "verification",
-    "state": "running",
-    "attempts": 1,
-    "provider": null,
-    "model": null,
-    "startedAt": 1792523569287,
-    "endedAt": null,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 0,
-     "outputTokens": 0,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "result": null,
-    "error": null,
-    "artifacts": [],
-    "evidence": [],
-    "log": [],
-    "risk": "low",
-    "requiresApproval": false,
-    "timeoutS": null,
-    "tests": [],
-    "diff": null,
-    "executionEnvironment": "unknown",
-    "workflowSteps": []
-   }
-  },
-  {
-   "type": "cost",
-   "goalId": "g-5510f6ed980c",
-   "spentUsd": 0.0,
-   "budgetUsd": 0.0,
-   "daySpentUsd": 0.0,
-   "dayBudgetUsd": 0.0,
-   "usage": {
-    "inputTokens": 450,
-    "outputTokens": 90,
-    "cacheReadTokens": 0,
-    "cacheWriteTokens": 0
-   }
-  },
-  {
-   "type": "log",
-   "goalId": "g-5510f6ed980c",
-   "taskId": "verification",
-   "line": {
-    "at": 1792523569296,
-    "kind": "info",
-    "text": "supported=1 unsupported=0 contradicted=0"
-   }
-  },
-  {
-   "type": "task",
-   "goalId": "g-5510f6ed980c",
-   "task": {
-    "id": "verification",
-    "agent": "verifier",
-    "templateId": null,
-    "templateVersion": null,
-    "skills": [],
-    "repositoryParentTaskId": null,
-    "repositoryBaseCommit": null,
-    "repositoryResultCommit": null,
-    "instanceCreatedAt": null,
-    "expiresAt": null,
-    "tokenBudget": null,
-    "budgetUsd": null,
-    "title": "Verificar contra la evidencia",
-    "instructions": "",
-    "dependsOn": [],
-    "kind": "verification",
-    "state": "done",
-    "attempts": 1,
-    "provider": "local",
-    "model": "mad-plan",
-    "startedAt": 1792523569287,
-    "endedAt": 1792523569296,
-    "costUsd": 0.0,
-    "usage": {
-     "inputTokens": 100,
-     "outputTokens": 20,
-     "cacheReadTokens": 0,
-     "cacheWriteTokens": 0
-    },
-    "result": "Respaldado.",
-    "error": null,
-    "artifacts": [],
-    "evidence": [],
-    "log": [],
-    "risk": "low",
-    "requiresApproval": false,
-    "timeoutS": null,
-    "tests": [],
-    "diff": null,
-    "executionEnvironment": "unknown",
-    "workflowSteps": []
-   }
-  },
-  {
-   "type": "answerDelta",
-   "goalId": "g-5510f6ed980c",
-   "text": "MADI aprueba permisos con Permitir o Denegar [S1]."
-  },
-  {
-   "type": "goal",
-   "goal": {
-    "id": "g-5510f6ed980c",
-    "title": "¿Cómo aprueba permisos MADI?",
-    "state": "done",
-    "autonomy": "assistant",
-    "createdAt": 1792523568968,
-    "updatedAt": 1792523569300,
-    "spentUsd": 0.0,
-    "budgetUsd": 0.0,
-    "tasks": 3,
-    "done": 3,
-    "failed": 0,
-    "error": null,
-    "pauseReason": null
-   }
-  },
-  {
-   "type": "done",
-   "goalId": "g-5510f6ed980c",
-   "state": "done",
-   "answer": "MADI aprueba permisos con Permitir o Denegar [S1].",
-   "verification": {
-    "supported": 1,
-    "unsupported": 0,
-    "contradicted": 0,
-    "claims": [
-     {
-      "claim": "MADI aprueba permisos",
-      "status": "supported",
-      "sources": [
-       "S1"
-      ],
-      "note": ""
-     }
-    ],
-    "summary": "Respaldado."
-   },
-   "error": null
   }
- ],
- "tokensApproval": {
-  "id": "ap-0",
-  "goalId": "g-5510f6ed980c",
-  "taskId": null,
-  "createdAt": 1,
-  "expiresAt": 3600001,
-  "kind": "tokens",
-  "scope": "goal",
-  "unit": "tokens",
-  "spentTokens": 210,
-  "budgetTokens": 200,
-  "proposedTokens": 50210,
-  "spentUsd": 0.0,
-  "budgetUsd": 0.0,
-  "proposedUsd": null,
-  "daily": false,
-  "risk": "medium",
-  "actionHash": "0000000000000000000000000000000000000000000000000000000000000000",
-  "action": "raise the goal tokens budget from 200 to 50210",
-  "actor": "mad",
-  "actionClass": "WRITE"
  },
- "taskApproval": {
-  "id": "ap-1",
-  "goalId": "g-5510f6ed980c",
-  "taskId": "p1",
-  "createdAt": 1,
-  "expiresAt": 3600001,
-  "kind": "task",
-  "taskTitle": "Publicar el resumen",
-  "agent": "publisher",
-  "impact": "cited findings",
-  "risk": "high",
-  "actionHash": "1111111111111111111111111111111111111111111111111111111111111111",
-  "action": "publisher: Publicar el resumen",
-  "actor": "publisher",
-  "actionClass": "EXTERNAL_SIDE_EFFECT"
+ "readiness": {
+  "schemaVersion": 1,
+  "status": "ready",
+  "checkedAt": 1792696058109,
+  "validUntil": 1792696088110,
+  "checks": [
+   {
+    "id": "code",
+    "required": false,
+    "status": "ready",
+    "checkedAt": 1792696058110,
+    "method": "probe",
+    "validUntil": 1792696088110,
+    "reason": "available",
+    "durationMs": 0
+   },
+   {
+    "id": "code.cloud",
+    "required": false,
+    "status": "notConfigured",
+    "checkedAt": null,
+    "method": "none",
+    "validUntil": null,
+    "reason": "notConfigured",
+    "durationMs": null
+   },
+   {
+    "id": "database",
+    "required": true,
+    "status": "ready",
+    "checkedAt": 1792696058111,
+    "method": "probe",
+    "validUntil": 1792696088111,
+    "reason": "available",
+    "durationMs": 0
+   },
+   {
+    "id": "embed",
+    "required": false,
+    "status": "notConfigured",
+    "checkedAt": null,
+    "method": "none",
+    "validUntil": null,
+    "reason": "notConfigured",
+    "durationMs": null
+   },
+   {
+    "id": "events",
+    "required": true,
+    "status": "ready",
+    "checkedAt": 1792696058111,
+    "method": "observation",
+    "validUntil": 1792696088111,
+    "reason": "connectionObserved",
+    "durationMs": null
+   },
+   {
+    "id": "guard",
+    "required": true,
+    "status": "ready",
+    "checkedAt": 1792696058110,
+    "method": "probe",
+    "validUntil": 1792696088110,
+    "reason": "available",
+    "durationMs": 0
+   },
+   {
+    "id": "integrations",
+    "required": false,
+    "status": "notConfigured",
+    "checkedAt": null,
+    "method": "none",
+    "validUntil": null,
+    "reason": "notConfigured",
+    "durationMs": null
+   },
+   {
+    "id": "knowledge",
+    "required": true,
+    "status": "ready",
+    "checkedAt": 1792696058110,
+    "method": "probe",
+    "validUntil": 1792696088110,
+    "reason": "available",
+    "durationMs": 0
+   },
+   {
+    "id": "media",
+    "required": false,
+    "status": "notConfigured",
+    "checkedAt": null,
+    "method": "none",
+    "validUntil": null,
+    "reason": null,
+    "durationMs": null
+   },
+   {
+    "id": "media.image",
+    "required": false,
+    "status": "notConfigured",
+    "checkedAt": null,
+    "method": "none",
+    "validUntil": null,
+    "reason": "notConfigured",
+    "durationMs": null
+   },
+   {
+    "id": "media.video",
+    "required": false,
+    "status": "notConfigured",
+    "checkedAt": null,
+    "method": "none",
+    "validUntil": null,
+    "reason": "notConfigured",
+    "durationMs": null
+   },
+   {
+    "id": "plan",
+    "required": true,
+    "status": "ready",
+    "checkedAt": 1792696058110,
+    "method": "probe",
+    "validUntil": 1792696088110,
+    "reason": "available",
+    "durationMs": 0
+   },
+   {
+    "id": "remote",
+    "required": false,
+    "status": "notConfigured",
+    "checkedAt": null,
+    "method": "none",
+    "validUntil": null,
+    "reason": "notConfigured",
+    "durationMs": null
+   },
+   {
+    "id": "runner",
+    "required": false,
+    "status": "notConfigured",
+    "checkedAt": null,
+    "method": "none",
+    "validUntil": null,
+    "reason": "notConfigured",
+    "durationMs": null
+   },
+   {
+    "id": "vision",
+    "required": false,
+    "status": "notConfigured",
+    "checkedAt": null,
+    "method": "none",
+    "validUntil": null,
+    "reason": "notConfigured",
+    "durationMs": null
+   },
+   {
+    "id": "work",
+    "required": false,
+    "status": "ready",
+    "checkedAt": 1792696058110,
+    "method": "probe",
+    "validUntil": 1792696088110,
+    "reason": "available",
+    "durationMs": 0
+   }
+  ],
+  "scope": "process",
+  "processRole": "all"
  },
- "auditVerify": {
-  "ok": true,
-  "entries": 24,
-  "brokenAt": null,
-  "head": "efc52becd6d85e8813d7d92939f039942732f7f093edf08cd25723373f991ef6"
+ "skills": {
+  "schemaVersion": 1,
+  "skills": [
+   {
+    "schemaVersion": 1,
+    "id": "architecture-review",
+    "version": 1,
+    "title": "Review requirements and interfaces",
+    "instructions": "Identify requirements, existing interfaces, data boundaries and unresolved decisions. Propose small stages with explicit acceptance criteria. Separate observed repository facts from assumptions. Use the existing architecture unless a concrete requirement warrants a change.",
+    "templates": [
+     "architect"
+    ],
+    "requiredTools": [],
+    "requiredPermissions": [],
+    "origin": "builtin",
+    "sourcePath": "mad_api/skills.py",
+    "sourceRevision": "mad-skills-v1",
+    "license": "NOASSERTION",
+    "sha256": "050db2421af133ddba33bacb1eeb19cb533a340dbbf7686a48783641b8699036",
+    "available": false,
+    "availableTemplates": [],
+    "approvalKey": null
+   },
+   {
+    "schemaVersion": 1,
+    "id": "scoped-implementation",
+    "version": 1,
+    "title": "Implement a scoped repository change",
+    "instructions": "Read the affected code and repository conventions. Preserve earlier approved work. Implement the smallest complete change for this task. Use only configured commands for checks. Report actual command outcomes and unresolved gaps. Never substitute claims for execution evidence, weaken checks to hide a failure, or publish changes without the normal approval flow.",
+    "templates": [
+     "backend",
+     "frontend",
+     "mobile",
+     "database",
+     "cicd"
+    ],
+    "requiredTools": [
+     "repo"
+    ],
+    "requiredPermissions": [],
+    "origin": "builtin",
+    "sourcePath": "mad_api/skills.py",
+    "sourceRevision": "mad-skills-v1",
+    "license": "NOASSERTION",
+    "sha256": "6031e6b216d63eebee7b2806bc491855e14769f761ca9e9b64cf2a8b8a872a54",
+    "available": false,
+    "availableTemplates": [],
+    "approvalKey": null
+   },
+   {
+    "schemaVersion": 1,
+    "id": "evidence-review",
+    "version": 1,
+    "title": "Review recorded evidence and its limits",
+    "instructions": "Compare the request with recorded checks, diffs and artifacts. Distinguish proposals, executed actions and verified outcomes. Identify missing checks and unsupported conclusions. Do not claim to have run tools from another agent's narrative. Quote concrete evidence identifiers and explain what remains unverified.",
+    "templates": [
+     "qa",
+     "security",
+     "reviewer",
+     "documents"
+    ],
+    "requiredTools": [],
+    "requiredPermissions": [],
+    "origin": "builtin",
+    "sourcePath": "mad_api/skills.py",
+    "sourceRevision": "mad-skills-v1",
+    "license": "NOASSERTION",
+    "sha256": "217fe703740941737518abac9375fc6f8b627efce1c687a2ae7eb76ef92f4061",
+    "available": false,
+    "availableTemplates": [],
+    "approvalKey": null
+   }
+  ]
  },
- "documents": [
+ "eccSkills": {
+  "schemaVersion": 1,
+  "skills": [
+   {
+    "schemaVersion": 1,
+    "id": "architecture-review",
+    "version": 1,
+    "title": "Review requirements and interfaces",
+    "instructions": "Identify requirements, existing interfaces, data boundaries and unresolved decisions. Propose small stages with explicit acceptance criteria. Separate observed repository facts from assumptions. Use the existing architecture unless a concrete requirement warrants a change.",
+    "templates": [
+     "architect"
+    ],
+    "requiredTools": [],
+    "requiredPermissions": [],
+    "origin": "builtin",
+    "sourcePath": "mad_api/skills.py",
+    "sourceRevision": "mad-skills-v1",
+    "license": "NOASSERTION",
+    "sha256": "050db2421af133ddba33bacb1eeb19cb533a340dbbf7686a48783641b8699036",
+    "available": false,
+    "availableTemplates": [],
+    "approvalKey": null
+   },
+   {
+    "schemaVersion": 1,
+    "id": "scoped-implementation",
+    "version": 1,
+    "title": "Implement a scoped repository change",
+    "instructions": "Read the affected code and repository conventions. Preserve earlier approved work. Implement the smallest complete change for this task. Use only configured commands for checks. Report actual command outcomes and unresolved gaps. Never substitute claims for execution evidence, weaken checks to hide a failure, or publish changes without the normal approval flow.",
+    "templates": [
+     "backend",
+     "frontend",
+     "mobile",
+     "database",
+     "cicd"
+    ],
+    "requiredTools": [
+     "repo"
+    ],
+    "requiredPermissions": [],
+    "origin": "builtin",
+    "sourcePath": "mad_api/skills.py",
+    "sourceRevision": "mad-skills-v1",
+    "license": "NOASSERTION",
+    "sha256": "6031e6b216d63eebee7b2806bc491855e14769f761ca9e9b64cf2a8b8a872a54",
+    "available": false,
+    "availableTemplates": [],
+    "approvalKey": null
+   },
+   {
+    "schemaVersion": 1,
+    "id": "evidence-review",
+    "version": 1,
+    "title": "Review recorded evidence and its limits",
+    "instructions": "Compare the request with recorded checks, diffs and artifacts. Distinguish proposals, executed actions and verified outcomes. Identify missing checks and unsupported conclusions. Do not claim to have run tools from another agent's narrative. Quote concrete evidence identifiers and explain what remains unverified.",
+    "templates": [
+     "qa",
+     "security",
+     "reviewer",
+     "documents"
+    ],
+    "requiredTools": [],
+    "requiredPermissions": [],
+    "origin": "builtin",
+    "sourcePath": "mad_api/skills.py",
+    "sourceRevision": "mad-skills-v1",
+    "license": "NOASSERTION",
+    "sha256": "217fe703740941737518abac9375fc6f8b627efce1c687a2ae7eb76ef92f4061",
+    "available": false,
+    "availableTemplates": [],
+    "approvalKey": null
+   },
+   {
+    "schemaVersion": 1,
+    "id": "ecc-verification-review",
+    "version": 1,
+    "title": "ECC: review verification evidence",
+    "instructions": "Organize supplied evidence into build, types, lint, tests, security and diff review. For each applicable area report recorded success, recorded failure, or missing evidence. Distinguish checks that ran from proposed commands and state any unmeasured coverage. Identify unexpected file changes and unresolved errors using evidence identifiers. Recommend only the repository's configured checks; never run upstream command examples, install tools, print secret matches, or assign an arbitrary coverage threshold. This review cannot approve a release or replace MAD's independent code reviewer and action approvals.",
+    "templates": [
+     "qa",
+     "reviewer"
+    ],
+    "requiredTools": [],
+    "requiredPermissions": [],
+    "origin": "ecc",
+    "sourcePath": "skills/verification-loop/SKILL.md",
+    "sourceRevision": "5af4395e5c52643b7f5ecc716079cd253504b354",
+    "license": "MIT",
+    "sourceRepository": "https://github.com/affaan-m/ECC",
+    "sourceSha256": "5b06be54d4852f60e6cf1b04c6e9a4748554334eb3e41af6c0959b544e6464ae",
+    "licenseSha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2",
+    "sha256": "c18fe221603a3ad74b1e7a3dfba6e2d8df4b6c64e9f32a64e528dbd0eed6c4dd",
+    "available": false,
+    "availableTemplates": [],
+    "approvalKey": "ecc-verification-review@1:c18fe221603a3ad74b1e7a3dfba6e2d8df4b6c64e9f32a64e528dbd0eed6c4dd"
+   },
+   {
+    "schemaVersion": 1,
+    "id": "ecc-security-review",
+    "version": 1,
+    "title": "ECC: review security evidence",
+    "instructions": "Review supplied changes for access checks, tenant boundaries, input validation, parameterized queries, browser injection defenses where applicable, sensitive data exposure, dependency findings and limits on expensive operations. Explain concrete risks with file or evidence references and distinguish findings from untested suspicions. Do not reproduce secret values in reports. Do not presume a browser authentication pattern applies to a desktop client. Propose checks using registered tools only; do not install scanners, update dependencies automatically or make external calls. A clean narrative is not a security certification or permission to deploy.",
+    "templates": [
+     "security",
+     "reviewer"
+    ],
+    "requiredTools": [],
+    "requiredPermissions": [],
+    "origin": "ecc",
+    "sourcePath": "skills/security-review/SKILL.md",
+    "sourceRevision": "5af4395e5c52643b7f5ecc716079cd253504b354",
+    "license": "MIT",
+    "sourceRepository": "https://github.com/affaan-m/ECC",
+    "sourceSha256": "b9eb6416eebc8dda046674f0a2dbb3be88aff526d182b60a0f55998d3d6d0d8d",
+    "licenseSha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2",
+    "sha256": "c23ceab6a99f3324652f6b57b0c4c1cd037093190d99c24f8047e48129c920fe",
+    "available": false,
+    "availableTemplates": [],
+    "approvalKey": "ecc-security-review@1:c23ceab6a99f3324652f6b57b0c4c1cd037093190d99c24f8047e48129c920fe"
+   }
+  ]
+ },
+ "executionEvidence": {
+  "project": null,
+  "schemaVersion": 1,
+  "goalId": "g-5aacee9b04e1",
+  "total": 5,
+  "offset": 0,
+  "nextOffset": null,
+  "approvalsTruncated": false,
+  "learning": {
+   "schemaVersion": 1,
+   "eligible": true,
+   "reasons": [],
+   "answerSha256": "d86218b84d48a815e8fc72436c817267279ddb482b0d86e610ee17edb03b3a70",
+   "goalSha256": "b4a972ad343d940970610d8e75448d4ce104d8bf4202b07e642d459b6ffe01ba",
+   "evidenceRefs": [
+    "S1"
+   ],
+   "codeTaskIds": [],
+   "snapshotSha256": "0f9179e556aeed37fabbc9b39816d14ab7aee64da9a01f15a28847e2d7c63b23"
+  },
+  "workflow": null,
+  "items": [
+   {
+    "id": "g-5aacee9b04e1:r1",
+    "goalId": "g-5aacee9b04e1",
+    "taskId": "r1",
+    "agentId": "retriever",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "workflowSteps": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "environment": "unknown",
+    "timestamp": 1792696056706,
+    "status": "done",
+    "attempts": 1,
+    "artifactRefs": [],
+    "logRefs": [
+     "/v1/goals/g-5aacee9b04e1/tasks/r1/logs"
+    ],
+    "commitSha": null,
+    "diffSha256": null,
+    "changeStatus": "none",
+    "testSummary": {
+     "recordedRuns": 0,
+     "latestCommands": 0,
+     "passedCommands": 0,
+     "failedCommands": 0,
+     "records": []
+    },
+    "approvals": [],
+    "review": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "verification": "unverified",
+    "error": null,
+    "provider": "local",
+    "model": "mad-work",
+    "snapshotSha256": "d91fabe19ece09a20537682c0b49a95a8a9e1ada614f01a09ea9876f9be15fa2"
+   },
+   {
+    "id": "g-5aacee9b04e1:r2",
+    "goalId": "g-5aacee9b04e1",
+    "taskId": "r2",
+    "agentId": "retriever",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "workflowSteps": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "environment": "unknown",
+    "timestamp": 1792696056721,
+    "status": "done",
+    "attempts": 1,
+    "artifactRefs": [],
+    "logRefs": [
+     "/v1/goals/g-5aacee9b04e1/tasks/r2/logs"
+    ],
+    "commitSha": null,
+    "diffSha256": null,
+    "changeStatus": "none",
+    "testSummary": {
+     "recordedRuns": 0,
+     "latestCommands": 0,
+     "passedCommands": 0,
+     "failedCommands": 0,
+     "records": []
+    },
+    "approvals": [],
+    "review": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "verification": "unverified",
+    "error": null,
+    "provider": "local",
+    "model": "mad-work",
+    "snapshotSha256": "6f01c9c25958ae9442fdc5a5791747aef9b3fcab390bafa51f523678d719b8d8"
+   },
+   {
+    "id": "g-5aacee9b04e1:a1",
+    "goalId": "g-5aacee9b04e1",
+    "taskId": "a1",
+    "agentId": "analyst",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "workflowSteps": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "environment": "unknown",
+    "timestamp": 1792696056772,
+    "status": "done",
+    "attempts": 1,
+    "artifactRefs": [],
+    "logRefs": [
+     "/v1/goals/g-5aacee9b04e1/tasks/a1/logs"
+    ],
+    "commitSha": null,
+    "diffSha256": null,
+    "changeStatus": "none",
+    "testSummary": {
+     "recordedRuns": 0,
+     "latestCommands": 0,
+     "passedCommands": 0,
+     "failedCommands": 0,
+     "records": []
+    },
+    "approvals": [],
+    "review": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "verification": "unverified",
+    "error": null,
+    "provider": "local",
+    "model": "mad-plan",
+    "snapshotSha256": "72044b6e83b60108905509b03e736146d2be6ea36f5f17032ab4268be51c3be3"
+   },
+   {
+    "id": "g-5aacee9b04e1:synthesis",
+    "goalId": "g-5aacee9b04e1",
+    "taskId": "synthesis",
+    "agentId": "mad",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "workflowSteps": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "environment": "unknown",
+    "timestamp": 1792696056814,
+    "status": "done",
+    "attempts": 1,
+    "artifactRefs": [],
+    "logRefs": [
+     "/v1/goals/g-5aacee9b04e1/tasks/synthesis/logs"
+    ],
+    "commitSha": null,
+    "diffSha256": null,
+    "changeStatus": "none",
+    "testSummary": {
+     "recordedRuns": 0,
+     "latestCommands": 0,
+     "passedCommands": 0,
+     "failedCommands": 0,
+     "records": []
+    },
+    "approvals": [],
+    "review": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 100,
+     "outputTokens": 20,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "verification": "unverified",
+    "error": null,
+    "provider": "local",
+    "model": "mad-plan",
+    "snapshotSha256": "194bc0b0449751a5700a395cb7539ad854e68bd6d073879895095b139247286d"
+   },
+   {
+    "id": "g-5aacee9b04e1:verification",
+    "goalId": "g-5aacee9b04e1",
+    "taskId": "verification",
+    "agentId": "verifier",
+    "templateId": null,
+    "templateVersion": null,
+    "skills": [],
+    "workflowSteps": [],
+    "repositoryParentTaskId": null,
+    "repositoryParentTaskIds": [],
+    "repositoryBaseCommit": null,
+    "repositoryMergeParents": [],
+    "repositoryResultCommit": null,
+    "expiresAt": null,
+    "tokenBudget": null,
+    "budgetUsd": null,
+    "environment": "unknown",
+    "timestamp": 1792696056864,
+    "status": "done",
+    "attempts": 1,
+    "artifactRefs": [],
+    "logRefs": [
+     "/v1/goals/g-5aacee9b04e1/tasks/verification/logs"
+    ],
+    "commitSha": null,
+    "diffSha256": null,
+    "changeStatus": "none",
+    "testSummary": {
+     "recordedRuns": 0,
+     "latestCommands": 0,
+     "passedCommands": 0,
+     "failedCommands": 0,
+     "records": []
+    },
+    "approvals": [],
+    "review": null,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 100,
+     "outputTokens": 20,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "verification": "unverified",
+    "error": null,
+    "provider": "local",
+    "model": "mad-plan",
+    "snapshotSha256": "aff69828c9c59f421158a1168d9b0fc5ef6387783fe8bf2b69cbdf8ed8390792"
+   }
+  ],
+  "snapshotSha256": "b051d7edfd798d31f1c9dfbfb592293cc09332749fcb5697ada4bfaac60ddb02",
+  "clientReceipts": [],
+  "clientReceiptsTruncated": false,
+  "providerReceipts": [
+   {
+    "id": "811fbcbe7f6f4dd2b637ac51decc2c1e",
+    "taskId": null,
+    "attempt": null,
+    "provider": "local",
+    "model": "mad-plan",
+    "recordedAt": 1792696056564,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 100,
+     "outputTokens": 20,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "operation": "response",
+    "artifactId": null
+   },
+   {
+    "id": "995a7e8b38294fa891b96f9055c96259",
+    "taskId": "r1",
+    "attempt": 1,
+    "provider": "local",
+    "model": "mad-work",
+    "recordedAt": 1792696056691,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "operation": "response",
+    "artifactId": null
+   },
+   {
+    "id": "ee4cba1f06104573880b4708a3d6c665",
+    "taskId": "r2",
+    "attempt": 1,
+    "provider": "local",
+    "model": "mad-work",
+    "recordedAt": 1792696056707,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "operation": "response",
+    "artifactId": null
+   },
+   {
+    "id": "0580f983e4754498aa63fc1560e9639a",
+    "taskId": "a1",
+    "attempt": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "recordedAt": 1792696056767,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 50,
+     "outputTokens": 10,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "operation": "response",
+    "artifactId": null
+   },
+   {
+    "id": "eff21d498c024a6e807b7104f51958d3",
+    "taskId": "synthesis",
+    "attempt": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "recordedAt": 1792696056808,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 100,
+     "outputTokens": 20,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "operation": "response",
+    "artifactId": null
+   },
+   {
+    "id": "fdf3470006be4cdf9914613f472d73ef",
+    "taskId": "verification",
+    "attempt": 1,
+    "provider": "local",
+    "model": "mad-plan",
+    "recordedAt": 1792696056859,
+    "costUsd": 0.0,
+    "usage": {
+     "inputTokens": 100,
+     "outputTokens": 20,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0
+    },
+    "operation": "response",
+    "artifactId": null
+   }
+  ],
+  "providerReceiptsTruncated": false,
+  "goalApprovals": []
+ },
+ "executionEvidencePages": [
   {
-   "id": "doc-86cd1a29784b0319",
-   "name": "aprobaciones.md",
-   "chunks": 1,
-   "updatedAt": 1792523566037,
-   "uploadedBy": "devserver",
-   "trust": "member",
-   "sha256": "",
-   "canDelete": false
+   "project": null,
+   "schemaVersion": 1,
+   "goalId": "g-5aacee9b04e1",
+   "total": 5,
+   "offset": 0,
+   "nextOffset": null,
+   "approvalsTruncated": false,
+   "learning": {
+    "schemaVersion": 1,
+    "eligible": true,
+    "reasons": [],
+    "answerSha256": "d86218b84d48a815e8fc72436c817267279ddb482b0d86e610ee17edb03b3a70",
+    "goalSha256": "b4a972ad343d940970610d8e75448d4ce104d8bf4202b07e642d459b6ffe01ba",
+    "evidenceRefs": [
+     "S1"
+    ],
+    "codeTaskIds": [],
+    "snapshotSha256": "0f9179e556aeed37fabbc9b39816d14ab7aee64da9a01f15a28847e2d7c63b23"
+   },
+   "workflow": null,
+   "items": [
+    {
+     "id": "g-5aacee9b04e1:r1",
+     "goalId": "g-5aacee9b04e1",
+     "taskId": "r1",
+     "agentId": "retriever",
+     "templateId": null,
+     "templateVersion": null,
+     "skills": [],
+     "workflowSteps": [],
+     "repositoryParentTaskId": null,
+     "repositoryParentTaskIds": [],
+     "repositoryBaseCommit": null,
+     "repositoryMergeParents": [],
+     "repositoryResultCommit": null,
+     "expiresAt": null,
+     "tokenBudget": null,
+     "budgetUsd": null,
+     "environment": "unknown",
+     "timestamp": 1792696056706,
+     "status": "done",
+     "attempts": 1,
+     "artifactRefs": [],
+     "logRefs": [
+      "/v1/goals/g-5aacee9b04e1/tasks/r1/logs"
+     ],
+     "commitSha": null,
+     "diffSha256": null,
+     "changeStatus": "none",
+     "testSummary": {
+      "recordedRuns": 0,
+      "latestCommands": 0,
+      "passedCommands": 0,
+      "failedCommands": 0,
+      "records": []
+     },
+     "approvals": [],
+     "review": null,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 50,
+      "outputTokens": 10,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "verification": "unverified",
+     "error": null,
+     "provider": "local",
+     "model": "mad-work",
+     "snapshotSha256": "d91fabe19ece09a20537682c0b49a95a8a9e1ada614f01a09ea9876f9be15fa2"
+    },
+    {
+     "id": "g-5aacee9b04e1:r2",
+     "goalId": "g-5aacee9b04e1",
+     "taskId": "r2",
+     "agentId": "retriever",
+     "templateId": null,
+     "templateVersion": null,
+     "skills": [],
+     "workflowSteps": [],
+     "repositoryParentTaskId": null,
+     "repositoryParentTaskIds": [],
+     "repositoryBaseCommit": null,
+     "repositoryMergeParents": [],
+     "repositoryResultCommit": null,
+     "expiresAt": null,
+     "tokenBudget": null,
+     "budgetUsd": null,
+     "environment": "unknown",
+     "timestamp": 1792696056721,
+     "status": "done",
+     "attempts": 1,
+     "artifactRefs": [],
+     "logRefs": [
+      "/v1/goals/g-5aacee9b04e1/tasks/r2/logs"
+     ],
+     "commitSha": null,
+     "diffSha256": null,
+     "changeStatus": "none",
+     "testSummary": {
+      "recordedRuns": 0,
+      "latestCommands": 0,
+      "passedCommands": 0,
+      "failedCommands": 0,
+      "records": []
+     },
+     "approvals": [],
+     "review": null,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 50,
+      "outputTokens": 10,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "verification": "unverified",
+     "error": null,
+     "provider": "local",
+     "model": "mad-work",
+     "snapshotSha256": "6f01c9c25958ae9442fdc5a5791747aef9b3fcab390bafa51f523678d719b8d8"
+    },
+    {
+     "id": "g-5aacee9b04e1:a1",
+     "goalId": "g-5aacee9b04e1",
+     "taskId": "a1",
+     "agentId": "analyst",
+     "templateId": null,
+     "templateVersion": null,
+     "skills": [],
+     "workflowSteps": [],
+     "repositoryParentTaskId": null,
+     "repositoryParentTaskIds": [],
+     "repositoryBaseCommit": null,
+     "repositoryMergeParents": [],
+     "repositoryResultCommit": null,
+     "expiresAt": null,
+     "tokenBudget": null,
+     "budgetUsd": null,
+     "environment": "unknown",
+     "timestamp": 1792696056772,
+     "status": "done",
+     "attempts": 1,
+     "artifactRefs": [],
+     "logRefs": [
+      "/v1/goals/g-5aacee9b04e1/tasks/a1/logs"
+     ],
+     "commitSha": null,
+     "diffSha256": null,
+     "changeStatus": "none",
+     "testSummary": {
+      "recordedRuns": 0,
+      "latestCommands": 0,
+      "passedCommands": 0,
+      "failedCommands": 0,
+      "records": []
+     },
+     "approvals": [],
+     "review": null,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 50,
+      "outputTokens": 10,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "verification": "unverified",
+     "error": null,
+     "provider": "local",
+     "model": "mad-plan",
+     "snapshotSha256": "72044b6e83b60108905509b03e736146d2be6ea36f5f17032ab4268be51c3be3"
+    },
+    {
+     "id": "g-5aacee9b04e1:synthesis",
+     "goalId": "g-5aacee9b04e1",
+     "taskId": "synthesis",
+     "agentId": "mad",
+     "templateId": null,
+     "templateVersion": null,
+     "skills": [],
+     "workflowSteps": [],
+     "repositoryParentTaskId": null,
+     "repositoryParentTaskIds": [],
+     "repositoryBaseCommit": null,
+     "repositoryMergeParents": [],
+     "repositoryResultCommit": null,
+     "expiresAt": null,
+     "tokenBudget": null,
+     "budgetUsd": null,
+     "environment": "unknown",
+     "timestamp": 1792696056814,
+     "status": "done",
+     "attempts": 1,
+     "artifactRefs": [],
+     "logRefs": [
+      "/v1/goals/g-5aacee9b04e1/tasks/synthesis/logs"
+     ],
+     "commitSha": null,
+     "diffSha256": null,
+     "changeStatus": "none",
+     "testSummary": {
+      "recordedRuns": 0,
+      "latestCommands": 0,
+      "passedCommands": 0,
+      "failedCommands": 0,
+      "records": []
+     },
+     "approvals": [],
+     "review": null,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 100,
+      "outputTokens": 20,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "verification": "unverified",
+     "error": null,
+     "provider": "local",
+     "model": "mad-plan",
+     "snapshotSha256": "194bc0b0449751a5700a395cb7539ad854e68bd6d073879895095b139247286d"
+    },
+    {
+     "id": "g-5aacee9b04e1:verification",
+     "goalId": "g-5aacee9b04e1",
+     "taskId": "verification",
+     "agentId": "verifier",
+     "templateId": null,
+     "templateVersion": null,
+     "skills": [],
+     "workflowSteps": [],
+     "repositoryParentTaskId": null,
+     "repositoryParentTaskIds": [],
+     "repositoryBaseCommit": null,
+     "repositoryMergeParents": [],
+     "repositoryResultCommit": null,
+     "expiresAt": null,
+     "tokenBudget": null,
+     "budgetUsd": null,
+     "environment": "unknown",
+     "timestamp": 1792696056864,
+     "status": "done",
+     "attempts": 1,
+     "artifactRefs": [],
+     "logRefs": [
+      "/v1/goals/g-5aacee9b04e1/tasks/verification/logs"
+     ],
+     "commitSha": null,
+     "diffSha256": null,
+     "changeStatus": "none",
+     "testSummary": {
+      "recordedRuns": 0,
+      "latestCommands": 0,
+      "passedCommands": 0,
+      "failedCommands": 0,
+      "records": []
+     },
+     "approvals": [],
+     "review": null,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 100,
+      "outputTokens": 20,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "verification": "unverified",
+     "error": null,
+     "provider": "local",
+     "model": "mad-plan",
+     "snapshotSha256": "aff69828c9c59f421158a1168d9b0fc5ef6387783fe8bf2b69cbdf8ed8390792"
+    }
+   ],
+   "snapshotSha256": "b051d7edfd798d31f1c9dfbfb592293cc09332749fcb5697ada4bfaac60ddb02",
+   "clientReceipts": [],
+   "clientReceiptsTruncated": false,
+   "providerReceipts": [
+    {
+     "id": "811fbcbe7f6f4dd2b637ac51decc2c1e",
+     "taskId": null,
+     "attempt": null,
+     "provider": "local",
+     "model": "mad-plan",
+     "recordedAt": 1792696056564,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 100,
+      "outputTokens": 20,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "operation": "response",
+     "artifactId": null
+    },
+    {
+     "id": "995a7e8b38294fa891b96f9055c96259",
+     "taskId": "r1",
+     "attempt": 1,
+     "provider": "local",
+     "model": "mad-work",
+     "recordedAt": 1792696056691,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 50,
+      "outputTokens": 10,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "operation": "response",
+     "artifactId": null
+    },
+    {
+     "id": "ee4cba1f06104573880b4708a3d6c665",
+     "taskId": "r2",
+     "attempt": 1,
+     "provider": "local",
+     "model": "mad-work",
+     "recordedAt": 1792696056707,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 50,
+      "outputTokens": 10,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "operation": "response",
+     "artifactId": null
+    },
+    {
+     "id": "0580f983e4754498aa63fc1560e9639a",
+     "taskId": "a1",
+     "attempt": 1,
+     "provider": "local",
+     "model": "mad-plan",
+     "recordedAt": 1792696056767,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 50,
+      "outputTokens": 10,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "operation": "response",
+     "artifactId": null
+    },
+    {
+     "id": "eff21d498c024a6e807b7104f51958d3",
+     "taskId": "synthesis",
+     "attempt": 1,
+     "provider": "local",
+     "model": "mad-plan",
+     "recordedAt": 1792696056808,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 100,
+      "outputTokens": 20,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "operation": "response",
+     "artifactId": null
+    },
+    {
+     "id": "fdf3470006be4cdf9914613f472d73ef",
+     "taskId": "verification",
+     "attempt": 1,
+     "provider": "local",
+     "model": "mad-plan",
+     "recordedAt": 1792696056859,
+     "costUsd": 0.0,
+     "usage": {
+      "inputTokens": 100,
+      "outputTokens": 20,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+     },
+     "operation": "response",
+     "artifactId": null
+    }
+   ],
+   "providerReceiptsTruncated": false,
+   "goalApprovals": []
   }
  ]
 }
