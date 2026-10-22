@@ -659,10 +659,12 @@ class Goals(BrainBase):
         value: Any,
         action_hash: str | None = None,
         kinds: tuple[str, ...] = ("approval", "question"),
+        *,
+        require_hash: bool = False,
     ) -> bool:
         """Decides an approval or answers a question (approvals.py: owner only, once, before it
         expires, and bound to the card's action hash)."""
-        return self.approvals.answer(employee, pending_id, value, action_hash, kinds)
+        return self.approvals.answer(employee, pending_id, value, action_hash, kinds, require_hash=require_hash)
 
     def artifact_text(self, employee: Employee, goal_id: str, artifact_id: str) -> str:
         goal = self.goal(employee, goal_id)

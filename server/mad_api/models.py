@@ -227,7 +227,11 @@ class Goal(Camel):
     project_root: str | None = None
     autonomy: Autonomy = "assistant"
     budget_usd: float = 0.0
+    # Deprecated: an unbounded daily override. Kept so stored goals load; no longer honoured.
     allow_over_daily: bool = False
+    # Daily ceilings the employee approved for this goal (0 = the normal daily limit).
+    daily_token_allowance: int = 0
+    daily_usd_allowance: float = 0.0
     locale: Literal["es", "en"] = "es"
     state: GoalState = "planning"
     created_at: int = Field(default_factory=now_ms)

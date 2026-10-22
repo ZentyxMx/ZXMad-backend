@@ -852,10 +852,14 @@ class Store:
 
     # ---- documents and usage ------------------------------------------------------------------
 
+    @staticmethod
+    def document_id(department_id: str, name: str) -> str:
+        return f"doc-{hashlib.sha256(f'{department_id}/{name}'.encode()).hexdigest()[:16]}"
+
     def upsert_document(
         self, department_id: str, name: str, chunks: int, uploaded_by: str, sha256: str = "", trust: str = "member"
     ) -> str:
-        doc_id = f"doc-{hashlib.sha256(f'{department_id}/{name}'.encode()).hexdigest()[:16]}"
+        doc_id = self.document_id(department_id, name)
         with self.session.begin() as s:
             row = s.get(DocumentRow, doc_id)
             if row is None:

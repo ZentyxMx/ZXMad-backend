@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Request
@@ -34,7 +35,8 @@ def build_router(api: Api) -> APIRouter:
         expected = svc().settings.metrics_token
         if expected is None:
             raise HTTPException(404, "metrics are disabled (set MAD_METRICS_TOKEN)")
-        if authorization.removeprefix("Bearer ").strip() != expected.get_secret_value():
+        given = authorization.removeprefix("Bearer ").strip()
+        if not hmac.compare_digest(given.encode(), expected.get_secret_value().encode()):
             raise HTTPException(401, "invalid metrics token")
         return Response(metrics.render(), media_type="text/plain; version=0.0.4")
 

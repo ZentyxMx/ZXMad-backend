@@ -46,7 +46,7 @@
   "required": [
    "target"
   ],
-  "read": true
+  "read": false
  },
  {
   "name": "pc_write",

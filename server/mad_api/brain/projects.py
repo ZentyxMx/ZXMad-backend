@@ -50,7 +50,7 @@ class Projects(BrainBase):
         )
         run.goal.artifacts.append(art)
         task.artifacts.append(art.id)
-        self.store.save_goal(run.goal)
+        self._save(run)
         self._emit(run.goal, event("artifact", goal_id=run.goal.id, artifact=art.dump()))
         await self._audit_async(run, "artifact", task.id, f"{name} sha256={digest(body)}", actor=task.agent)
 
@@ -199,7 +199,7 @@ class Projects(BrainBase):
         except ValueError as e:
             raise Blocked(str(e)) from e
         run.goal.project_assessment = report
-        self.store.save_goal(run.goal)
+        self._save(run)
         await self._project_artifact(run, task, "project-assessment", report)
         await self._audit_async(
             run,

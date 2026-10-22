@@ -36,6 +36,7 @@ def build_router(api: Api) -> APIRouter:
 
     @router.post("/v1/approvals/{aid}")
     async def approve(aid: str, body: ApproveIn, emp: Employee = Depends(employee)) -> dict[str, bool]:
-        return {"ok": svc().brain.answer(emp, aid, body.allow, body.action_hash)}
+        # Only approvals (a question is answered with its text) and only the action the card showed.
+        return {"ok": svc().brain.answer(emp, aid, body.allow, body.action_hash, ("approval",), require_hash=True)}
 
     return router

@@ -79,6 +79,9 @@ def test_send_message_runs_a_goal_and_returns_the_task(a2a):
     assert "lacks the scope mad:execute" in denied["error"]["message"]
     _, listed = rpc(c, reader, "ListTasks", {"contextId": "ctx-9"})
     assert [t["id"] for t in listed["result"]["tasks"]] == [task["id"]] and listed["result"]["totalSize"] == 1
+    for bad in ("abc", "-1"):
+        code, broken = rpc(c, reader, "ListTasks", {"pageToken": bad})
+        assert code == 200 and broken["error"]["code"] == -32602
     _, cancel = rpc(c, token, "CancelTask", {"id": task["id"]})
     assert cancel["error"]["code"] == -32002
     _, missing = rpc(c, token, "GetTask", {"id": "g-nope"})

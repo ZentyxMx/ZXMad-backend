@@ -69,6 +69,10 @@ def build_router(api: Api) -> APIRouter:
         s = svc()
         if not can_write_kb(emp.role, s.brain.kb_write_role(emp.department_id)):
             raise HTTPException(403, "only department admins can upload documents")
+        # Uploading under an existing name replaces that document: same rule as deleting it.
+        existing = s.store.document(emp.department_id, s.store.document_id(emp.department_id, body.name))
+        if existing is not None and not can_delete_document(emp.role, emp.id, existing.uploaded_by):
+            raise HTTPException(403, "a document with this name belongs to someone else; use another name")
         if body.data:
             try:
                 # PDF and DOCX parsing is CPU work: off the event loop.

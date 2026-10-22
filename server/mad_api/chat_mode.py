@@ -132,10 +132,11 @@ PC_TOOLS: dict[str, PcTool] = {
         PcTool(
             "pc_open",
             "Open something on the user's PC with its default app: a web page (https://…), a file, a "
-            "folder, or a program by name (e.g. notepad, calc, code). Launching a program asks the user.",
+            "folder, or a program by name (e.g. notepad, calc, code). Asks the user (a web address can "
+            "carry data out of the PC).",
             {"target": {"type": "string"}},
             ("target",),
-            ActionClass.READ,
+            ActionClass.EXTERNAL_SIDE_EFFECT,
         ),
         PcTool(
             "pc_write",

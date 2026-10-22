@@ -49,6 +49,7 @@ def test_requests_cannot_supply_privileges(extra):
         ([request(), request("b1", depends_on=["a1"])], {"max_depth": 1}),
         ([request(), request("b1")], {"max_tasks": 1}),
         ([request(timeout_s=600)], {}),
+        ([request(template="code-reviewer")], {}),
     ],
 )
 def test_invalid_team_has_no_partial_instantiation(tasks, limits):

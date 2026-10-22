@@ -96,6 +96,29 @@ def test_cost_uses_model_prices_and_cached_tokens(tmp_path):
     assert b.cost("other", usage) == pytest.approx(1.5 * 0.5)
 
 
+def test_an_approved_daily_overrun_only_raises_the_ceiling_it_showed(tmp_path):
+    from mad_api.store import Store
+
+    settings = Settings(database_url=f"sqlite:///{tmp_path / 'b.db'}", daily_token_budget=10_000)
+    store = Store(settings.database_url)
+    store.create_all()
+    dept = store.create_department("Ventas")
+    _, ana_token = store.create_employee(dept.id, "Ana")
+    ana = store.employee_by_token(ana_token)
+    b = Budget(settings, store)
+    goal = Goal(id="g-1", title="t", text="t", owner_id=ana.id, department_id=dept.id, token_budget=10**9)
+    store.add_usage(ana.id, dept.id, 12_000, 0.0)
+    over = b.over(goal)
+    assert over is not None and over.scope == "daily" and over.budget == 10_000
+    proposed = b.proposed(over)
+    b.raise_limit(goal, over)
+    assert goal.daily_token_allowance == proposed and b.over(goal) is None
+    # Spending past the approved ceiling asks again instead of running without a daily limit.
+    store.add_usage(ana.id, dept.id, proposed, 0.0)
+    again = b.over(goal)
+    assert again is not None and again.scope == "daily" and again.budget == proposed
+
+
 async def test_department_budget_is_hard(env):
     _, ana = await setup_people(env)
     env.settings.department_daily_token_budget = 1_000

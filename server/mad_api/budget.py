@@ -63,18 +63,23 @@ class Budget:
             return Over("goal", "tokens", goal.usage.total, goal.token_budget, False)
         if goal.budget_usd and goal.spent_usd >= goal.budget_usd:
             return Over("goal", "usd", goal.spent_usd, goal.budget_usd, False)
-        if not goal.allow_over_daily:
-            day_tokens, day_usd = self.store.usage_today(goal.owner_id)
-            if day_tokens >= employee_tokens:
-                return Over("daily", "tokens", day_tokens, employee_tokens, False)
-            if s.daily_usd_budget and day_usd >= s.daily_usd_budget:
-                return Over("daily", "usd", day_usd, s.daily_usd_budget, False)
+        day_tokens, day_usd = self.store.usage_today(goal.owner_id)
+        # An approved overrun raises this goal's daily ceiling to what the card showed, no further.
+        token_ceiling = max(employee_tokens, goal.daily_token_allowance)
+        if day_tokens >= token_ceiling:
+            return Over("daily", "tokens", day_tokens, token_ceiling, False)
+        usd_ceiling = max(s.daily_usd_budget, goal.daily_usd_allowance) if s.daily_usd_budget else 0
+        if usd_ceiling and day_usd >= usd_ceiling:
+            return Over("daily", "usd", day_usd, usd_ceiling, False)
         return None
 
     def raise_limit(self, goal: Goal, over: Over) -> None:
-        """Applies an approved increase."""
+        """Applies an approved increase: exactly the proposed limit the card showed."""
         if over.scope == "daily":
-            goal.allow_over_daily = True
+            if over.unit == "tokens":
+                goal.daily_token_allowance = int(self.proposed(over))
+            else:
+                goal.daily_usd_allowance = self.proposed(over)
         elif over.unit == "tokens":
             goal.token_budget = self.proposed(over)
         else:

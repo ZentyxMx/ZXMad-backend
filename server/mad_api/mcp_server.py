@@ -191,7 +191,7 @@ def build_mcp(brain: Any) -> FastMCP:
         p = _principal(ctx, "mad:approve")
         if len(action_hash) != 64:
             return {"ok": False, "error": "actionHash is required (64 hex characters, from mad.pending)"}
-        return {"ok": brain.answer(p.employee, approval_id, bool(allow), action_hash)}
+        return {"ok": brain.answer(p.employee, approval_id, bool(allow), action_hash, ("approval",), require_hash=True)}
 
     return mcp
 

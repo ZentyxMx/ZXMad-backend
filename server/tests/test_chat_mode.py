@@ -518,7 +518,7 @@ def test_pc_tool_catalog_is_the_recorded_contract():
 
     recorded = json.loads((Path(__file__).parent / "mad-pc-tools.json").read_text(encoding="utf-8"))
     assert pc_tool_contract() == recorded
-    assert {t["name"] for t in recorded if t["read"]} == {"pc_info", "pc_list", "pc_read", "pc_search", "pc_open"}
+    assert {t["name"] for t in recorded if t["read"]} == {"pc_info", "pc_list", "pc_read", "pc_search"}
 
 
 @pytest.mark.parametrize("model", ["plan", "work", "code"])

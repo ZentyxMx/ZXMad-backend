@@ -130,6 +130,9 @@ def compile_team(
         template = TEMPLATES.get(request.template_id)
         if template is None or not available(template):
             raise PlanError([f"template {request.template_id!r} is unavailable in this scope"])
+        if template.id == "code-reviewer":
+            # It reviews every writer's diff before apply on its own; as a member it has no diff.
+            raise PlanError(["code-reviewer runs automatically before apply; it is not a team member"])
         try:
             resolve_skills(
                 request.skills,

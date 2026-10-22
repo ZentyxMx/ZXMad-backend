@@ -289,7 +289,8 @@ def build_router(
             )
             if question is None:
                 raise RpcError(UNSUPPORTED_OPERATION, "this task is not waiting for an answer")
-            brain.answer(principal.employee, question.id, text)
+            if not brain.answer(principal.employee, question.id, text, ("question",)):
+                raise RpcError(UNSUPPORTED_OPERATION, "the question is no longer waiting for an answer")
             brain.store.audit(
                 goal.id,
                 principal.employee.id,
@@ -433,8 +434,13 @@ def build_router(
                 return JSONResponse(ok(rid, task_view(brain, goal, base, history=bool(params.get("historyLength")))))
             if method == "ListTasks":
                 need(principal, "mad:read")
-                size = max(1, min(int(params.get("pageSize") or 50), 100))
-                start = int(params.get("pageToken") or 0)
+                try:
+                    size = max(1, min(int(params.get("pageSize") or 50), 100))
+                    start = int(params.get("pageToken") or 0)
+                except (TypeError, ValueError) as e:
+                    raise RpcError(-32602, "pageSize and pageToken must be integers") from e
+                if start < 0:
+                    raise RpcError(-32602, "pageToken must not be negative")
                 goals = [
                     g
                     for g in brain.store.goals_of(principal.employee.id)

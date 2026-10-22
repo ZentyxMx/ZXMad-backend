@@ -134,14 +134,17 @@ class Approvals:
         value: Any,
         action_hash: str | None = None,
         kinds: tuple[str, ...] = ("approval", "question"),
+        *,
+        require_hash: bool = False,
     ) -> bool:
         """Decides an approval (`value` is a bool) or answers a question (`value` is text). Only
         the owner, only once, only before it expires; with `action_hash`, only if it matches
-        what the card showed."""
+        what the card showed. `require_hash` (external clients): a card with an action is only
+        decided with its hash."""
         item = self.store.pending_item(pending_id)
         if item is None or item.owner_id != employee.id or item.status != "pending" or item.kind not in kinds:
             return False
-        if action_hash and item.action_hash and action_hash != item.action_hash:
+        if item.action_hash and (action_hash or require_hash) and action_hash != item.action_hash:
             return False
         if item.kind == "approval":
             status, text = ("approved" if value is True else "denied"), None

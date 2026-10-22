@@ -184,16 +184,8 @@ class Answer(BrainBase):
             )
         ):
             raise GoalError("memory not found")
+        # memory.forget audits the revocation (actor = this employee).
         await self.memory.forget(row, actor=employee.id)
-        self.store.audit(
-            row.goal_id,
-            employee.id,
-            "memory",
-            None,
-            f"forgotten ({row.scope})",
-            actor=employee.id,
-            department_id=row.department_id,
-        )
 
     def _save_answer(self, run: Run, answer: str, corrected: bool = False) -> None:
         g = run.goal

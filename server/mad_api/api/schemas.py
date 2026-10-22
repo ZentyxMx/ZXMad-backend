@@ -55,8 +55,14 @@ class ReplyIn(Camel):
 
 class ApproveIn(Camel):
     allow: bool
-    # Optional: the hash shown on the card. When sent, the decision only applies to that action.
+    # The hash shown on the card: required when the card has an action, which is the only one decided.
     action_hash: str | None = Field(default=None, max_length=64)
+
+
+class DeploymentPlanIn(Camel):
+    repo: str = Field(min_length=1, max_length=64)
+    environment: Literal["development", "staging", "production"]
+    commit: str = Field(min_length=40, max_length=64)
 
 
 class ProjectIn(Camel):

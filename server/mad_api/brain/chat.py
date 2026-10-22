@@ -310,7 +310,7 @@ class Chat(BrainBase):
                 # A denied, failed or completed action must not be retried by draft recovery.
                 # With no repo, code_task only returns an artifact; it cannot apply an edit.
                 action_attempted |= (
-                    (name in PC_TOOLS and (PC_TOOLS[name].cls != ActionClass.READ or name == "pc_open"))
+                    (name in PC_TOOLS and PC_TOOLS[name].cls != ActionClass.READ)
                     or (name == "code_task" and bool(g.repo))
                     or any(t.name == name and t.access != "read" for t in services)
                 )
