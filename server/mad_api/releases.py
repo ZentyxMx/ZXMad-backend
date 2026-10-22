@@ -24,6 +24,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
+from . import metrics
 from .approvals import Approvals
 from .code.repos import GitError, RepoConfig
 from .code.runner_client import Runner, RunnerError
@@ -66,6 +67,7 @@ def chain_to(environment: str) -> list[str]:
 
 def view(row: ReleaseRow) -> dict[str, Any]:
     return {
+        "kind": "release",
         "id": row.id,
         "repo": row.repo,
         "commit": row.commit,
@@ -154,7 +156,15 @@ class ReleaseService:
                     "status": "pending",
                 }
             )
-        data = {"chain": chain, "steps": steps, "deployed": [], "rolledBack": [], "error": None, "instance": ""}
+        data = {
+            "kind": "release",
+            "chain": chain,
+            "steps": steps,
+            "deployed": [],
+            "rolledBack": [],
+            "error": None,
+            "instance": "",
+        }
         row, created = self.store.create_release(
             {
                 "id": rid,
@@ -172,6 +182,82 @@ class ReleaseService:
             self._audit(row, f"requested {repo}@{commit} to {environment} (chain {' > '.join(chain)})")
             self._start(row.id)
         return view(row)
+
+    def rollback(self, employee: Any, release_id: str, idempotency_key: str | None = None) -> dict[str, Any]:
+        """Undoes a succeeded release in its target environment with that environment's
+        `rollback` command, as a new release of kind `rollback`: approval (production always),
+        rollback, health check. Only while that release is still the last change there."""
+        if not self.s.deploy_enabled:
+            raise ReleaseError("releases are disabled (MAD_DEPLOY_ENABLED)")
+        original = self.store.release(release_id)
+        if original is None or original.owner_id != employee.id:
+            raise ReleaseError("release not found")
+        if original.state != "succeeded" or original.data.get("kind", "release") != "release":
+            raise ReleaseError("only a succeeded release can be rolled back")
+        tier = original.environment
+        cfg = self._config(original.repo, employee.department_id)
+        env = cfg.environments.get(tier)  # type: ignore[call-overload]
+        if env is None or not env.enabled or env.rollback is None or env.health_check is None:
+            raise ReleaseError(f"the {tier} environment has no rollback command")
+        latest = self._last_change(original.repo, tier)
+        if latest is None or latest.id != original.id:
+            raise ReleaseError(f"a later release changed {tier}; roll that one back instead")
+        steps: list[dict[str, Any]] = [{"id": "checkout", "kind": "checkout", "status": "pending"}]
+        if needs_approval(tier, env):
+            steps.append({"id": f"approval:{tier}", "kind": "approval", "environment": tier, "status": "pending"})
+        steps.append(
+            {
+                "id": f"rollback:{tier}",
+                "kind": "rollback",
+                "environment": tier,
+                "command": env.rollback,
+                "status": "pending",
+            }
+        )
+        steps.append(
+            {
+                "id": f"health:{tier}",
+                "kind": "healthCheck",
+                "environment": tier,
+                "command": env.health_check,
+                "status": "pending",
+            }
+        )
+        data = {
+            "kind": "rollback",
+            "rollbackOf": original.id,
+            "chain": [tier],
+            "steps": steps,
+            "deployed": [],
+            "rolledBack": [],
+            "error": None,
+            "instance": "",
+        }
+        row, created = self.store.create_release(
+            {
+                "id": f"rls-{uuid.uuid4().hex[:16]}",
+                "owner_id": employee.id,
+                "department_id": employee.department_id,
+                "repo": original.repo,
+                "commit": original.commit,
+                "environment": tier,
+                "state": "queued",
+                "idempotency_key": idempotency_key,
+                "data": data,
+            }
+        )
+        if created:
+            self._audit(row, f"requested rollback of {original.id} ({original.repo}@{original.commit}) in {tier}")
+            self._start(row.id)
+        return view(row)
+
+    def _last_change(self, repo: str, tier: str) -> ReleaseRow | None:
+        """The most recent release that deployed to, or rolled back, `tier`."""
+        for row in self.store.releases_of_repo(repo):
+            data = row.data
+            if tier in data.get("deployed", []) or tier in data.get("rolledBack", []):
+                return row
+        return None
 
     def get(self, employee: Any, release_id: str) -> dict[str, Any]:
         row = self.store.release(release_id)
@@ -257,7 +343,7 @@ class ReleaseService:
                 if not self.store.lock_environments(row.repo, data["chain"], release_id):
                     raise _Stop("failed", "another release is deploying to one of these environments")
             locked = True
-            state = await self._run(row, data)
+            state = await (self._run_rollback if data.get("kind") == "rollback" else self._run)(row, data)
         except _Stop as stop:
             state, data["error"] = stop.state, stop.reason
         except asyncio.CancelledError:
@@ -275,6 +361,7 @@ class ReleaseService:
             with contextlib.suppress(Exception):
                 await self.code.git.remove_goal(release_id)
             self._save(row, state, data)
+            metrics.RELEASES.labels(data.get("kind", "release"), state).inc()
             self._audit(row, f"finished: {state}" + (f" ({data['error']})" if data.get("error") else ""))
             self._tasks.pop(release_id, None)
             self._cancel.pop(release_id, None)
@@ -336,20 +423,70 @@ class ReleaseService:
             self._audit(row, f"{tier}: deployed and healthy")
         return "succeeded"
 
+    async def _run_rollback(self, row: ReleaseRow, data: dict[str, Any]) -> str:
+        cfg = self.code.repo(row.repo, row.department_id)
+        if cfg is None:
+            raise _Stop("failed", "the repository is no longer available to this department")
+        tier = data["chain"][0]
+        env = cfg.environments.get(tier)  # type: ignore[call-overload]
+        if env is None or env.rollback is None or env.health_check is None:
+            raise _Stop("failed", f"the {tier} environment has no rollback command any more")
+        if (latest := self._last_change(row.repo, tier)) is None or latest.id != data["rollbackOf"]:
+            raise _Stop("failed", f"a later release changed {tier}; nothing was rolled back")
+        steps = {s["id"]: s for s in data["steps"]}
+        self._check_cancel(row, data)
+        step = self._begin(row, data, steps["checkout"])
+        try:
+            await self.code.git.sync(row.repo, cfg)
+            await self.code.git.worktree(row.repo, cfg, row.id, "release", start_commit=row.commit)
+        except GitError as e:
+            self._end(row, data, step, "failed", summary=redact(str(e))[:300])
+            raise _Stop("failed", "could not check out the released commit") from e
+        relative = f"tasks/{row.id}/release"
+        self._end(row, data, step, "passed")
+        if (approval := steps.get(f"approval:{tier}")) is not None:
+            self._check_cancel(row, data)
+            await self._approve(row, data, approval, tier, env.rollback, operation="rollback")
+        self._check_cancel(row, data)
+        if not await self._command(row, data, steps[f"rollback:{tier}"], self.deploy_runner, relative):
+            self._skip(row, data, steps[f"health:{tier}"])
+            data["error"] = f"the {tier} rollback failed: {tier} needs a person"
+            return "failed"
+        data["rolledBack"].append(tier)
+        if not await self._command(row, data, steps[f"health:{tier}"], self.deploy_runner, relative):
+            data["error"] = f"{tier} was rolled back but does not pass its health check: it needs a person"
+            return "failed"
+        self._audit(row, f"{tier}: rolled back and healthy")
+        return "succeeded"
+
     async def _approve(
-        self, row: ReleaseRow, data: dict[str, Any], step: dict[str, Any], tier: str, command: str
+        self,
+        row: ReleaseRow,
+        data: dict[str, Any],
+        step: dict[str, Any],
+        tier: str,
+        command: str,
+        operation: str = "deploy",
     ) -> None:
+        verb = "roll back" if operation == "rollback" else "deploy"
         action = Action(
-            kind="deploy",
+            kind=operation,
             cls=ActionClass.EXTERNAL_SIDE_EFFECT,
             actor="mad",
             target=f"{row.repo}:{tier}",
-            summary=f"deploy {row.repo}@{row.commit[:12]} to {tier}",
+            summary=f"{verb} {row.repo}@{row.commit[:12]} " + ("in" if operation == "rollback" else "to") + f" {tier}",
             risk=Risk.HIGH,
             tags=frozenset({"production"}) if tier == "production" else frozenset(),
             detail={"releaseId": row.id, "commit": row.commit, "environment": tier, "command": command},
         )
-        card = {"kind": "deploy", "repo": row.repo, "environment": tier, "commit": row.commit, "releaseId": row.id}
+        card = {
+            "kind": "deploy",
+            "operation": operation,
+            "repo": row.repo,
+            "environment": tier,
+            "commit": row.commit,
+            "releaseId": row.id,
+        }
         scope = _Scope(row.id, row.owner_id)
         approval = self.approvals.open(scope, None, "approval", card, action)  # type: ignore[arg-type]
         step.update(status="waiting", approvalId=approval["id"], actionHash=approval["actionHash"], startedAt=now_ms())
@@ -360,12 +497,13 @@ class ReleaseService:
         if outcome == "decided" and result is True:
             step["status"] = "approved"
             self._save(row, "running", data)
-            self._audit(row, f"{tier}: deployment approved (hash {approval['actionHash'][:16]})", actor=row.owner_id)
+            self._audit(row, f"{tier}: {operation} approved (hash {approval['actionHash'][:16]})", actor=row.owner_id)
             return
         step["status"] = {"decided": "denied", "cancelled": "cancelled"}.get(outcome, "expired")
         self._save(row, "running", data)
-        self._audit(row, f"{tier}: deployment {step['status']}")
-        raise _Stop("cancelled", f"the {tier} deployment was {step['status']}; nothing was deployed there")
+        self._audit(row, f"{tier}: {operation} {step['status']}")
+        noun = "rollback" if operation == "rollback" else "deployment"
+        raise _Stop("cancelled", f"the {tier} {noun} was {step['status']}; nothing ran there")
 
     async def _rollback(
         self, row: ReleaseRow, data: dict[str, Any], tier: str, command: str | None, relative: str
@@ -424,6 +562,9 @@ class ReleaseService:
     def _end(self, row: ReleaseRow, data: dict[str, Any], step: dict[str, Any], status: str, **extra: Any) -> None:
         step.update(status=status, finishedAt=now_ms(), **{k: v for k, v in extra.items() if v is not None})
         self._save(row, "running", data)
+        metrics.RELEASE_STEPS.labels(step["kind"], status).inc()
+        if "durationS" in extra and step.get("environment"):
+            metrics.RELEASE_COMMAND_SECONDS.labels(step["kind"], step["environment"]).observe(extra["durationS"])
         detail = f"{step['id']}: {status}"
         if "exitCode" in extra:
             detail += f" (exit {extra['exitCode']}, {extra.get('durationS', 0)} s)"

@@ -50,6 +50,18 @@ def build_router(api: Api) -> APIRouter:
         except ReleaseError as e:
             raise refused(e) from e
 
+    @router.post("/v1/deployments/{release_id}/rollback", status_code=202)
+    async def rollback_release(
+        release_id: str,
+        emp: Employee = Depends(employee),
+        idempotency_key: str | None = Header(default=None, max_length=100),
+    ) -> dict[str, Any]:
+        """Undoes a succeeded release in its environment (a new release of kind `rollback`)."""
+        try:
+            return service().rollback(emp, release_id, idempotency_key)
+        except ReleaseError as e:
+            raise refused(e) from e
+
     @router.post("/v1/deployments/{release_id}/cancel")
     def cancel_release(release_id: str, emp: Employee = Depends(employee)) -> dict[str, Any]:
         try:

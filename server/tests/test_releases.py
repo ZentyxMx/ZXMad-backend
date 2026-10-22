@@ -148,6 +148,10 @@ async def test_a_commit_is_promoted_through_every_environment_with_approvals(env
     trail = [e["detail"] for e in env.store.audit_of(release["id"])]
     assert trail[0].startswith("requested shop@") and trail[-1] == "finished: succeeded"
     assert env.store.lock_environments("shop", ["production"], "rls-other")  # the lock was released
+    from mad_api.metrics import REGISTRY
+
+    assert REGISTRY.get_sample_value("mad_releases_total", {"kind": "release", "state": "succeeded"}) >= 1
+    assert REGISTRY.get_sample_value("mad_release_steps_total", {"kind": "deploy", "status": "passed"}) >= 3
 
 
 async def test_a_failed_health_check_rolls_back_and_stops_the_promotion(env, releases):
@@ -294,3 +298,27 @@ def test_releases_over_http(lab, tmp_path):
         assert [x["id"] for x in c.get("/v1/deployments", headers=h).json()] == [rid]
         assert c.get("/v1/deployments", headers=other).json() == []
         svc.store.engine.dispose()
+
+
+async def test_a_succeeded_release_is_rolled_back_only_while_it_is_the_last_change(env, releases):
+    service, ana, origin, target = releases
+    v1 = git(origin, "rev-parse", "HEAD")
+    first, _ = await run_release(env, service, ana, "development", v1, {})
+    (origin / "app.py").write_text("VERSION = 'v2'\n")
+    git(origin, "commit", "-am", "v2")
+    second, _ = await run_release(env, service, ana, "development", git(origin, "rev-parse", "HEAD"), {})
+    assert second["state"] == "succeeded" and (target / "development" / "app.py").read_text() == "VERSION = 'v2'\n"
+    with pytest.raises(ReleaseError, match="later release changed development"):
+        service.rollback(ana, first["id"])
+    undo = service.rollback(ana, second["id"], "undo-1")
+    assert undo["kind"] == "rollback" and undo["rollbackOf"] == second["id"]
+    assert service.rollback(ana, second["id"], "undo-1")["id"] == undo["id"]
+    await asyncio.wait_for(service.wait(undo["id"]), 60)
+    done = service.get(ana, undo["id"])
+    assert done["state"] == "succeeded", done["error"]
+    assert steps_of(done) == {"checkout": "passed", "rollback:development": "passed", "health:development": "passed"}
+    assert done["rolledBack"] == ["development"] and (target / "development" / "app.py").read_text() == APP
+    with pytest.raises(ReleaseError, match="later release changed"):
+        service.rollback(ana, second["id"])
+    with pytest.raises(ReleaseError, match="only a succeeded release"):
+        service.rollback(ana, undo["id"])

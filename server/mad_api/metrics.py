@@ -49,6 +49,15 @@ APPROVAL_SECONDS = Histogram(
 TOOLS = Counter("mad_tool_calls_total", "Agent tool calls", ["tool", "result"], registry=REGISTRY)
 POLICY = Counter("mad_policy_decisions_total", "Policy decisions", ["kind", "decision"], registry=REGISTRY)
 HTTP_LIMITED = Counter("mad_rate_limited_total", "Requests refused by the rate limit", registry=REGISTRY)
+RELEASES = Counter("mad_releases_total", "Releases that reached a final state", ["kind", "state"], registry=REGISTRY)
+RELEASE_STEPS = Counter("mad_release_steps_total", "Finished release steps", ["kind", "status"], registry=REGISTRY)
+RELEASE_COMMAND_SECONDS = Histogram(
+    "mad_release_command_seconds",
+    "Duration of deploy, health check and rollback commands",
+    ["kind", "environment"],
+    buckets=(1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600),
+    registry=REGISTRY,
+)
 
 
 def render() -> bytes:

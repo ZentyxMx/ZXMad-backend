@@ -128,8 +128,8 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P3-06 | Artefactos inmutables | PENDING: el commit queda fijado en la acción aprobada, pero no hay digest/SBOM propios |
 | P3-07 | QA desplegado | PARTIAL: `healthCheck` obligatorio por entorno (smoke/e2e son comandos del operador) |
 | P3-08 | Producción aprobada | IMPLEMENTED: aprobación crítica siempre, de un solo uso, ligada al hash de repo, entorno, commit y comando; denegar no despliega nada ahí |
-| P3-09 | Rollback | PARTIAL: rollback automático con el comando del entorno si falla deploy o health; rollback manual de una release correcta y estrategia de migraciones pendientes |
-| P3-10 | Observabilidad de releases | PARTIAL: pasos con código de salida, duración y salida, eventos `release`; faltan métricas y vista en MADI |
+| P3-09 | Rollback | PARTIAL: automático si falla deploy/health y manual (`POST /v1/deployments/{id}/rollback`, aprobación, rollback + health, solo si es el último cambio del entorno); estrategia de migraciones de base de datos pendiente |
+| P3-10 | Observabilidad de releases | PARTIAL: pasos con código de salida, duración y salida, eventos `release`, métricas `mad_releases_total`, `mad_release_steps_total`, `mad_release_command_seconds`; vista MADI en curso (C3) |
 | P3-11 | Idempotencia de despliegues | IMPLEMENTED: `Idempotency-Key`, bloqueo por entorno entre procesos y releases nunca reanudadas tras reinicio (`interrupted`) |
 | P3-12 | Auditoría de releases | IMPLEMENTED: cadena `rls-…` con solicitud, aprobaciones (hash), cada paso y resultado |
 | P4-01 | Workspace MADI | PARTIAL: componentes existentes |
@@ -1178,7 +1178,9 @@ incremento; el detalle de cada uno va debajo.
 |---|---|---|
 | C1 | Runner sin escritura sobre `mirrors/` y el HOME de git de MAD | IMPLEMENTED_UNVALIDATED: `docker compose config` correcto en las tres variantes; sin daemon Docker en este equipo |
 | C2 | Motor de releases real con adaptador de comandos (P3-02, P3-07–P3-12) | IMPLEMENTED_UNVALIDATED: laboratorio automatizado con comandos reales; sin infraestructura real |
-| C3 | Releases en MADI (lista, pasos, aprobaciones `deploy`) | EN CURSO |
+| C3 | Releases en MADI (lista, pasos, aprobaciones `deploy`) | EN CURSO (agente; se reanudó tras el límite de sesión) |
+| C4 | Rollback manual de releases y métricas (P3-09, P3-10) | IMPLEMENTED: pruebas de laboratorio y de métricas |
+| C5 | Informes SARIF de escáneres del operador (P2-07) | EN CURSO |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1213,3 +1215,15 @@ incremento; el detalle de cada uno va debajo.
   **338 correctas, 7 omitidas**; Ruff y formato correctos.
 - Límites: no construye ni publica artefactos (lo hace el comando `deploy`); cancelar no corta un comando
   en curso; sin métricas Prometheus de releases; sin prueba con Kubernetes/Azure reales ni PostgreSQL.
+
+### C4 — Rollback manual y métricas de releases
+
+- `POST /v1/deployments/{id}/rollback` (+ `Idempotency-Key`) crea una release `kind: "rollback"` con
+  `rollbackOf`: checkout del commit, aprobación si el entorno la pide (production siempre, crítica), comando
+  `rollback` y `healthCheck`. Solo para una release `succeeded` que siga siendo el último cambio de su
+  entorno; se vuelve a comprobar al ejecutar. Las tarjetas de aprobación llevan `operation`.
+- Métricas Prometheus: `mad_releases_total{kind,state}`, `mad_release_steps_total{kind,status}` y
+  `mad_release_command_seconds{kind,environment}`.
+- Validación: prueba de laboratorio v1 → v2 → rollback (la carpeta vuelve a v1, health correcto, segundo
+  rollback e intento sobre una release anterior rechazados) y comprobación de métricas. Suite MAD
+  **339 correctas, 7 omitidas**.

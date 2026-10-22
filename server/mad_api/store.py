@@ -616,6 +616,17 @@ class Store:
                 )
             )
 
+    def releases_of_repo(self, repo: str, limit: int = 200) -> list[ReleaseRow]:
+        with self.session() as s:
+            return list(
+                s.scalars(
+                    select(ReleaseRow)
+                    .where(ReleaseRow.repo == repo)
+                    .order_by(ReleaseRow.created_at.desc(), ReleaseRow.updated_at.desc())
+                    .limit(limit)
+                )
+            )
+
     def releases_in(self, states: tuple[str, ...]) -> list[ReleaseRow]:
         with self.session() as s:
             return list(s.scalars(select(ReleaseRow).where(ReleaseRow.state.in_(states))))
