@@ -134,7 +134,7 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P3-12 | Auditoría de releases | IMPLEMENTED: cadena `rls-…` con solicitud, aprobaciones (hash), cada paso y resultado |
 | P4-01 | Workspace MADI | PARTIAL: componentes existentes |
 | P4-02 | Herramientas locales y GUI | PARTIAL: pc_* existentes |
-| P4-03 | Seguridad de sesiones GUI | PENDING |
+| P4-03 | Seguridad de sesiones GUI | PARTIAL: parada de emergencia en Rust (`Ctrl+Alt+X`, botón y reanudación explícita, persiste tras reiniciar), indicador de acciones activas, llamadas de MAD denegadas mientras está activa y git del proyecto local incluido (C8); allowlist de apps y scopes por ventana pendientes |
 | P4-04 | Automatización accesible y verificable | PENDING |
 | P4-05 | Terminal controlada | PARTIAL: herramientas existentes |
 | P4-06 | Control remoto | PENDING |
@@ -150,7 +150,7 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P5-07 | Memoria estructurada opcional | PENDING |
 | P5-08 | OCR y formatos adicionales | PENDING |
 | P5-09 | Agente documental ampliado | PENDING |
-| P5-10 | Eliminación de derivados | PENDING |
+| P5-10 | Eliminación de derivados | PARTIAL: borrar o reemplazar un documento revoca los recuerdos cuya respuesta lo citó (C10); política de retención configurable pendiente |
 | P6-01 | Salud multimedia | PARTIAL: observaciones pasivas de invocaciones reales compartidas entre API y workers (tabla `health_observations`, la más reciente gana); sin sonda activa de generación ni prueba con proveedor real |
 | P6-02 | ComfyUI | PENDING |
 | P6-03 | Generación y edición | PARTIAL: adaptadores existentes |
@@ -1183,9 +1183,9 @@ incremento; el detalle de cada uno va debajo.
 | C5 | Informes SARIF de escáneres del operador (P2-07) | IMPLEMENTED: pruebas con informes Semgrep/Trivy y ejecución real por el runner |
 | C6 | Informes de cobertura Cobertura/LCOV (P2-05) | IMPLEMENTED |
 | C7 | Generación de pipelines CI (P3-04) | IMPLEMENTED |
-| C8 | Parada de emergencia de acciones en el PC en MADI (P4-03) | EN CURSO (agente) |
+| C8 | Parada de emergencia de acciones en el PC en MADI (P4-03) | IMPLEMENTED_UNVALIDATED: pruebas Rust/Vitest; falta prueba manual de escritorio |
 | C9 | Observaciones multimedia compartidas entre procesos (P6-01) | IMPLEMENTED |
-| C10 | Revocar recuerdos derivados de un documento borrado o reemplazado (P5-10) | EN CURSO |
+| C10 | Revocar recuerdos derivados de un documento borrado o reemplazado (P5-10) | IMPLEMENTED |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1295,3 +1295,23 @@ incremento; el detalle de cada uno va debajo.
 - Validación: `test_shared_observations.py` (dos instancias que simulan dos procesos sobre la misma base,
   orden por fecha, caducidad, y `/v1/readiness` por HTTP). Migraciones contra modelos sin diferencias.
   Suite MAD **349 correctas, 7 omitidas**; Ruff y formato correctos.
+
+### C8 — Parada de emergencia en MADI (P4-03)
+
+- Estado de parada propiedad de Rust (`pc_stop.rs`): mientras está activa se rechaza todo salvo `pc_info`
+  (preparar/ejecutar acciones, herramientas PC del chat, herramientas MCP e integraciones de MAD y el git del
+  proyecto local). Al activarla se descartan las acciones preparadas y se termina `pc_run` con todo su árbol
+  de procesos (también al agotar su tiempo). No deshace una escritura ya en curso ni un programa ya abierto.
+- `Ctrl+Alt+X` la activa desde Rust aunque la isla no responda; la reanudación es explícita (dos clics) y el
+  estado persiste tras reiniciar. La isla muestra "MADI está actuando en tu PC (n)" con "Detener todo".
+- Las llamadas de MAD pendientes o nuevas se contestan como denegadas ("paused by the user"), sin prepararse.
+- Validación MADI: `npm run check` 0 errores; Vitest **657 correctas**; `cargo test` 269 + 6 + 13 + 32;
+  clippy sin avisos. Commits `8f4e76e`, `e523a99`, `a060174`. Pendiente: prueba manual de escritorio.
+
+### C10 — Recuerdos derivados de documentos (P5-10)
+
+- Al borrar un documento de la base, o al subir un contenido distinto con el mismo nombre, MAD revoca los
+  recuerdos del departamento cuya respuesta verificada lo citó (o que ya no pueden mostrar sus fuentes),
+  con auditoría en el objetivo y en la cadena de la base (`N memories derived from … revoked`).
+- Validación: prueba unitaria (solo se revocan los que citan ese documento) y de rutas HTTP (borrar el
+  documento elimina el recuerdo de `/v1/memory`). Suite MAD **350 correctas, 7 omitidas**; Ruff y formato correctos.

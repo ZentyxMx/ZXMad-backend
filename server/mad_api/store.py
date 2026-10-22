@@ -961,6 +961,11 @@ class Store:
                 )
             )
 
+    def memories_in_department(self, department_id: str) -> list[MemoryRow]:
+        """Every memory of the department: its employees' own ones and the shared decisions."""
+        with self.session() as s:
+            return list(s.scalars(select(MemoryRow).where(MemoryRow.department_id == department_id)))
+
     def memory(self, memory_id: str) -> MemoryRow | None:
         with self.session() as s:
             return s.get(MemoryRow, memory_id)

@@ -40,6 +40,16 @@ def memory_text(goal: Goal, report: LearningReport | None = None, *, verified: b
     )
 
 
+def cited_documents(goal) -> set[str]:
+    """The knowledge-base documents a goal's answer rests on: those its verified claims cite, or
+    every document it retrieved when it has no verification to tell them apart."""
+    evidence = {e.id: e.doc_id for e in goal.evidence if e.doc_id}
+    v = goal.verification
+    if v is None or not v.claims:
+        return set(evidence.values())
+    return {evidence[s] for c in v.claims for s in c.sources if s in evidence}
+
+
 class Memory:
     def __init__(self, client: Any, store: Store, collection: str = "mad_memory", embed: Any = None):
         self.kb = KnowledgeBase(client, collection, embed=embed)
@@ -79,19 +89,33 @@ class Memory:
             },
         )
 
-    async def forget(self, row: MemoryRow, *, actor: str | None = None) -> None:
+    async def forget(self, row: MemoryRow, *, actor: str | None = None, reason: str = "") -> None:
         self.store.revoke_memory(row.id)
         self.store.audit(
             row.goal_id,
             row.employee_id,
             "memory",
             None,
-            f"revoked ({row.scope})",
+            f"revoked ({row.scope})" + (f": {reason}" if reason else ""),
             actor=actor or row.employee_id,
             department_id=row.department_id,
         )
         await self.kb.delete_document(tenant(row.scope, row.employee_id, row.department_id), self._doc_id(row))
         self.store.delete_memory(row.id)
+
+    async def forget_derived(self, department_id: str, doc_id: str, *, actor: str, reason: str) -> int:
+        """Revokes every memory of the department whose answer rests on `doc_id` (P5-10): when a
+        document is deleted or its content replaced, what was learned from it goes too. A memory
+        whose goal can no longer show its sources is revoked as well (fail closed)."""
+        count = 0
+        for row in self.store.memories_in_department(department_id):
+            if row.provenance.get("revoked"):
+                continue
+            goal = self.store.load_goal(row.goal_id)
+            if goal is None or doc_id in cited_documents(goal):
+                await self.forget(row, actor=actor, reason=reason)
+                count += 1
+        return count
 
     async def forget_goal(self, goal_id: str) -> None:
         for row in self.store.memories_of_goal(goal_id):

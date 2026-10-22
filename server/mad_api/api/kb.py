@@ -105,6 +105,13 @@ def build_router(api: Api) -> APIRouter:
         n = await s.kb.ingest(emp.department_id, doc_id, body.name, body.text, emp.id, trust)
         s.store.upsert_document(emp.department_id, body.name, n, emp.id, digest, trust)
         api.kb_audit(emp, "kb", f"upload {body.name!r} sha256={digest} chunks={n} trust={trust}")
+        if existing is not None and existing.sha256 != digest and s.memory is not None:
+            # New content: what MAD learned from the previous version no longer stands.
+            revoked = await s.memory.forget_derived(
+                emp.department_id, doc_id, actor=emp.id, reason=f"document {body.name!r} replaced"
+            )
+            if revoked:
+                api.kb_audit(emp, "kb", f"{revoked} memories derived from {body.name!r} revoked")
         return {"id": doc_id, "chunks": n, "sha256": digest, "trust": trust}
 
     @router.delete("/v1/kb/documents/{doc_id}")
@@ -118,6 +125,12 @@ def build_router(api: Api) -> APIRouter:
         s.store.delete_document(emp.department_id, doc_id)
         await s.kb.delete_document(emp.department_id, doc_id)
         api.kb_audit(emp, "kb", f"delete {doc.name!r} sha256={doc.sha256}")
+        if s.memory is not None:
+            revoked = await s.memory.forget_derived(
+                emp.department_id, doc_id, actor=emp.id, reason=f"document {doc.name!r} deleted"
+            )
+            if revoked:
+                api.kb_audit(emp, "kb", f"{revoked} memories derived from {doc.name!r} revoked")
         return {"ok": True}
 
     @router.post("/v1/kb/search")

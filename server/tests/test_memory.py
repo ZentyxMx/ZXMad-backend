@@ -201,6 +201,24 @@ def test_memory_and_preferences_routes(tmp_path):
         assert c.post("/v1/goals/g-nope/remember", headers=h, json={}).status_code == 404
         assert c.delete(f"/v1/memory/{listed[0]['id']}", headers=h).status_code == 200
         assert c.get("/v1/memory", headers=h).json() == []
+        # Deleting the document the answer rests on revokes what was learned from it (P5-10).
+        assert c.post(f"/v1/goals/{gid}/remember", headers=h, json={"scope": "me"}).status_code == 200
+        doc = c.get("/v1/kb/documents", headers=h).json()[0]["id"]
+        assert c.delete(f"/v1/kb/documents/{doc}", headers=h).status_code == 200
+        assert c.get("/v1/memory", headers=h).json() == []
+        trail = [e["detail"] for e in c.get("/v1/kb/audit", headers=h).json()]
+        assert any("memories derived from 'a.md' revoked" in d for d in trail)
         follow = c.post("/v1/goals", headers=h, json={"text": "¿Y luego?", "followUp": gid})
         assert follow.status_code == 200
         assert c.post("/v1/goals", headers=h, json={"text": "x", "followUp": "g-nope"}).status_code == 422
+
+
+async def test_memories_derived_from_a_document_are_revoked_with_it(mem_env):
+    env = mem_env
+    dept, ana = await setup_people(env)
+    goal = await finish(env, ana, QUESTION)
+    assert len(env.store.memories_of(ana.id, dept.id)) == 1
+    assert await env.brain.memory.forget_derived(dept.id, "doc-other", actor=ana.id, reason="x") == 0
+    assert await env.brain.memory.forget_derived(dept.id, "doc-1", actor=ana.id, reason="document deleted") == 1
+    assert env.store.memories_of(ana.id, dept.id) == []
+    assert any("revoked (me): document deleted" in e["detail"] for e in env.store.audit_of(goal.id))
