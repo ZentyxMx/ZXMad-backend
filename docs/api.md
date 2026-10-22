@@ -213,7 +213,7 @@ compatibilidad quedan diferidas al bloque final de validación solicitado por el
 | `GET /v1/pending` | — | `{approvals:[…], questions:[…], clientCalls:[…]}` (solo las que siguen vigentes) |
 | `POST /v1/client-calls/{id}/result` | `{ok, denied, output}` (≤60 000 caracteres) | `{ok}`: el cliente (MADI) ejecutó, falló o el empleado denegó una acción en su PC del modo chat; una vez, solo su dueño |
 | `POST /v1/questions/{id}/reply` | `{text}` | `{ok}` |
-| `POST /v1/approvals/{id}` | `{allow: bool, actionHash?}` | `{ok}` |
+| `POST /v1/approvals/{id}` | `{allow: bool, actionHash}` | `{ok}`; `actionHash` es obligatorio cuando la tarjeta tiene acción; solo decide aprobaciones (una pregunta se contesta en `/v1/questions/{id}/reply`) |
 | `GET /v1/kb` | — | colección del departamento (`canWrite`) |
 | `GET /v1/kb/documents` | — | `[{id, name, chunks, updatedAt, uploadedBy, trust, sha256, canDelete}]` |
 | `POST /v1/kb/documents` | `{name, text}` o `{name, data, mimeType?}` (PDF o DOCX en base64; se indexa su texto) | `{id, chunks, sha256, trust}`; 403 sin permiso, 422 si el guard lo bloquea |
@@ -229,7 +229,9 @@ compatibilidad quedan diferidas al bloque final de validación solicitado por el
 | `GET` · `POST /v1/admin/employees` | `{name, email?, role?}` | empleados del departamento; al crear devuelve el token una vez |
 | `POST /v1/admin/employees/{id}/rotate` · `/revoke` · `/activate` · `PUT …/role` | | gestión de empleados del propio departamento (nunca a uno mismo, salvo rotar) |
 | `GET /v1/admin/usage` · `GET /v1/admin/audit?scope=admin\|kb` | — | uso del día y cadenas de auditoría del departamento |
-| `GET /v1/repos` | — | repositorios del departamento para el agente `code`: `[{name, branch, commands, testCommand, verify, push, claudeCode, cloudCode}]` (`cloudCode`: el operador permite el modelo de código en la nube en ese repo). `environments` es configuración interna declarativa; todavía no se expone ni habilita despliegues |
+| `GET /v1/repos` | — | repositorios del departamento para el agente `code`: `[{name, branch, commands, testCommand, verify, push, claudeCode, cloudCode}]` (`cloudCode`: el operador permite el modelo de código en la nube en ese repo). `environments` es configuración declarativa del operador; se consulta con `GET /v1/environments` y no habilita despliegues |
+| `GET /v1/environments` | — | entornos habilitados en los repositorios del departamento, en orden de promoción: `[{repo, environment: "development"\|"staging"\|"production", approvalRequired, promotesFrom, deployable: false, reason}]`. MAD aún no tiene adaptadores de despliegue |
+| `POST /v1/deployments/plan` | `{repo, environment, commit}` (`commit`: id completo de 40 o 64 hex) | plan sin efectos: `{repo, environment, commit, promotionChain, executable: false, sideEffects: "none", blockers, steps}`. Resuelve el commit solo en el espejo local, sin `fetch` (`resolveCommit`: `verified` con las ramas que lo contienen, `failed` o `unknown` si el repositorio no se sincronizó); lista las comprobaciones (`testCommand` + `verify`) y la aprobación de cada entorno de la cadena. No construye, publica ni despliega nada: `executable` es `false` mientras no haya adaptador. 404 repositorio ajeno o desconocido; 409 entorno no habilitado; 422 commit inválido |
 | `POST /v1/repos/import` | `{name, branch, commit?: SHA, files:[{path, content}]}` | `{repo, branch, commit, files}`: copia inmutable de texto elegida desde MADI, registrada para el departamento. Requiere código y `MAD_PROJECTS_ROOT`; máximo 3000 archivos, 1 millón de caracteres por archivo, 8 MB totales. Rechaza rutas privadas, Git interno y recorridos fuera del proyecto. Sin comandos ejecutables ni push. No cambia la carpeta local. |
 | `GET /v1/architectures` | — | plantillas para proyectos nuevos `[{id, name, description, stack, custom, commands}]` (`custom`: la arquitectura la escribe el empleado); `[]` sin `MAD_PROJECTS_ROOT` |
 | `POST /v1/projects` | `{name, architecture, customArchitecture?}` | `{repo, branch, architecture, commands}`: crea la carpeta en `MAD_PROJECTS_ROOT` con la plantilla, `ARCHITECTURE.md` y git en `main`, y la registra como repositorio del departamento; 409 sin `MAD_PROJECTS_ROOT`, 422 nombre inválido o repetido o bloqueado por el Safety Guard |
@@ -279,7 +281,7 @@ Tiempos en milisegundos Unix. JSON en camelCase.
 | `done` | `goalId, state, answer, verification, error` |
 | `approval` / `approvalClosed` | `approval` (abajo) / `id` |
 | `question` / `questionClosed` | `question:{id, goalId, taskId, text, createdAt, expiresAt}` / `id` |
-| `clientCall` / `clientCallClosed` | `call:{id, goalId, taskId, tool, args, confirm, risk, action, actionClass, createdAt, expiresAt}` / `id`. Modo chat: una acción en el PC del empleado (`pc_list`, `pc_read`, `pc_search`, `pc_open`, `pc_write`, `pc_mkdir`, `pc_move`, `pc_delete`, `pc_run`) o una de sus `clientTools` (`int_*`, `mcp_*`) que el cliente ejecuta y contesta con `POST /v1/client-calls/{id}/result`. `confirm`: el Policy Engine pide confirmación (todo lo que no es lectura). Sin respuesta en 10 min cuenta como "no hecho" |
+| `clientCall` / `clientCallClosed` | `call:{id, goalId, taskId, tool, args, confirm, risk, action, actionClass, createdAt, expiresAt}` / `id`. Modo chat: una acción en el PC del empleado (`pc_info`, `pc_list`, `pc_read`, `pc_search`, `pc_open`, `pc_write`, `pc_edit`, `pc_mkdir`, `pc_move`, `pc_delete`, `pc_run`; los clientes fuera de Windows no ofrecen `pc_run` ni `pc_delete` y rechazan abrir programas por nombre) o una de sus `clientTools` (`int_*`, `mcp_*`) que el cliente ejecuta y contesta con `POST /v1/client-calls/{id}/result`. `confirm`: el Policy Engine pide confirmación (todo lo que no es lectura; `pc_open` es un efecto externo, porque una dirección web puede sacar datos del PC). Sin respuesta en 10 min cuenta como "no hecho" |
 | `testResult` | `goalId, taskId, result:{phase, command, at, passed, framework, total, failed, errors, skipped, failures, summary}` (agente `code` con repositorio) |
 | `goalDeleted` | `goalId` |
 | `resync` | (nada) primer evento de una reconexión cuyo reenvío puede tener huecos: recargar el estado |
@@ -352,8 +354,9 @@ el resto del archivo y rechaza el cambio si el contenido varió durante la aprob
 verifica `pc_write` y `pc_edit` leyendo de nuevo los bytes escritos. `pc_read` devuelve el rango
 real leído y el próximo `offset` dentro del límite de respuesta; no omite líneas al paginar.
 
-Una aprobación es de un solo uso y caduca en `expiresAt`. Caducada, cuenta como **denegada**. Si
-el cliente envía `actionHash`, MAD solo la aplica cuando coincide con el de la acción.
+Una aprobación es de un solo uso y caduca en `expiresAt`. Caducada, cuenta como **denegada**. Por
+HTTP y MCP el cliente debe enviar el `actionHash` de la tarjeta: sin él, o si no coincide con el
+de la acción, MAD no aplica la decisión (`{ok: false}`).
 
 ## Servidor MCP (`/mcp/`)
 

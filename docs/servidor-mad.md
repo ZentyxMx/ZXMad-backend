@@ -181,7 +181,8 @@ notepad mcp\servers.json; notepad mcp\secrets.env
 
 Lo que se aplica a cada llamada:
 
-- **Departamentos:** `departments: ["*"]` o los ids de departamento.
+- **Departamentos:** `departments: ["*"]` o los ids de departamento. Obligatorio en la práctica: sin
+  `departments`, ningún departamento puede usar el repositorio.
 - **Clasificación:**
   - Las clases del operador (`tools.classes`) mandan.
   - Las anotaciones del servidor solo se usan con `trustAnnotations: true`; sin ellas, toda

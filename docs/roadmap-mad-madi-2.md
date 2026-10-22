@@ -1,6 +1,6 @@
 # MAD + MADI 2.0: seguimiento de implementación
 
-Actualización: 2026-10-21. Base de la continuación P0-02: MAD `6895fa8`; MADI `f352ae5`,
+Actualización: 2026-10-22 (revisión y correcciones de seguridad, ver la última sección). Base de la continuación P0-02: MAD `6895fa8`; MADI `f352ae5`,
 ambos en `main`. Los cambios de esta continuación están sin commit. Los incrementos anteriores
 son un historial y sus referencias a ramas, pruebas o cambios sin commit describen su momento.
 Fuente: `MAD_MADI_CODEX_IMPLEMENTACION.md`, entregado por el usuario. Este archivo registra
@@ -109,7 +109,7 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P1-02 | Validación de agentes | PARTIAL: TTL y presupuesto persistentes implementados; validación funcional pendiente |
 | P1-03 | Planificador y demo de proyecto | PARTIAL: selección automática implementada; demos al final |
 | P1-04 | Ciclo de vida y recuperación | PARTIAL: límites persistentes, reintento, reanudación con worktree persistente y bloqueo sin reset si falta el worktree probados; pérdida de host/workspace y procesos externos pendientes |
-| P1-05 | Supervisión independiente antes de apply | IMPLEMENTED: equipos explícitos con endpoint de código |
+| P1-05 | Supervisión independiente antes de apply | IMPLEMENTED para tareas de plantilla (equipos, workflows) con endpoint de código. Las tareas de código clásicas no tienen revisor independiente, pero desde 2026-10-22 su commit sí queda ligado al diff, base y árbol aprobados |
 | P1-06 | API/UI de instancias | PARTIAL: catálogo/evidencia y cancelación/reintento; MADI valida el estado actual de la tarea seleccionada antes de habilitar controles; validación manual pendiente |
 | P1-07 | Skills versionadas | PARTIAL: catálogo, ECC acotado, selección automática/manual y auditoría; ampliación y validación pendientes |
 | P2-01 | Project Architect | PARTIAL: blueprint y manifiesto Git, evaluación QA de criterios ligada al commit/tree y visible en MADI; demo, captura de objetivo completo y validación externa pendientes |
@@ -120,8 +120,8 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P2-06 | Auto-fix | PARTIAL: ciclo de corrección acotado por configuración, regresión tras cambios y conservación del diff si se agotan intentos; validación funcional amplia pendiente |
 | P2-07 | Scanners de seguridad | PARTIAL: heurísticas y seguimiento acotado de fuentes a sumideros Python/JS/TS; inventario/auditoría OSV y actualizador manual; la cobertura queda limitada por análisis no interprocedimental y registros OSV incompatibles o incompletos |
 | P2-08 | Entregables completos | PARTIAL: manifiesto coteja paths únicos, blob IDs/tamaños Git y snapshot; evaluación QA cubre cada criterio con referencias al árbol y comprobaciones registradas, visible en MADI; es juicio del agente, no verificación objetiva, y falta validar calidad/cobertura funcional |
-| P3-01 | Modelo de entornos | PARTIAL: configuración declarativa por repositorio para development/staging/production, cadena de promoción y aprobación obligatoria en production; sin motor ni despliegues |
-| P3-02 | Motor de releases | PENDING |
+| P3-01 | Modelo de entornos | PARTIAL: configuración declarativa por repositorio, `GET /v1/environments` y `POST /v1/deployments/plan` (plan sin efectos, `executable: false`); faltan secretRefs, healthChecks, rollbackPolicy y adaptadores |
+| P3-02 | Motor de releases | PENDING: el motor simulado de `a0f5dee` se revirtió el 2026-10-22 (resultados inventados, rompía la carga del servidor) |
 | P3-03 | Adaptadores CI/CD y despliegue | PENDING |
 | P3-04 | Generación CI/CD | PENDING |
 | P3-05 | Credenciales por entorno | PENDING |
@@ -1114,3 +1114,57 @@ Siguiente bloque en orden: **P0-04 — ExecutionEvidence transversal**.
 
 - No implementar creación automática de pull requests. MAD conserva commits en ramas de tarea
   y, si está habilitado, push del SHA aprobado; el operador gestiona el PR en su forja.
+
+## Revisión y correcciones — 2026-10-22
+
+Rama `fix/review-2026-10-22` en ambos repositorios, sin push. Línea base antes de corregir: el
+commit `a0f5dee` (motor de releases) impedía importar `mad_api` (ciclo `store` ↔ `release_engine`),
+partía `PendingRow` (sin `decided_at`, `decided_by`, `answer`), usaba `metadata` reservado por
+SQLAlchemy, no tenía migración ni autenticación y devolvía build/tests/escaneo/despliegues simulados
+como exitosos. Se revirtió completo. En `b15adef` la suite daba 312 correctas y 6 omitidas.
+
+Correcciones del backend, cada una con prueba de regresión:
+
+- Commit ligado a lo aprobado en **todas** las tareas de código: hash del diff, base, árbol y rama
+  (antes solo en tareas de plantilla; un cambio en el worktree durante la aprobación se commiteaba).
+  La acción `apply` incluye `baseCommit` y `tree` en su hash.
+- `repo_search` ya no sigue enlaces simbólicos fuera del worktree (p. ej. `/proc/self/environ`).
+- `POST /v1/approvals/{id}` y `mad.approve` exigen el `actionHash` de la tarjeta y solo deciden
+  aprobaciones (antes el hash era opcional por HTTP y una pregunta quedaba contestada "True").
+- Volumen compartido con mad-runner: git solo corre si la configuración del repositorio y la global
+  de MAD contienen las claves que MAD escribe (bloquea `filter.*`, `diff.external`, `uploadpack`,
+  `sshCommand`, `include.*`…), comprueba que `remote.origin.url` no cambió, usa
+  `GIT_CEILING_DIRECTORIES` para no descubrir un `.git` plantado encima y `--no-textconv` en diffs.
+  Queda una ventana TOCTOU entre la comprobación y el comando; la mitigación completa es de
+  infraestructura (montar `mirrors/` y `home/` de solo lectura en el runner), pendiente y sin validar
+  en Docker.
+- `projects.json`: mad-api solo confía en entradas selladas con HMAC; la clave vive en el volumen de
+  artefactos (`.projects-key`), que el runner no monta. Al primer arranque se sellan las entradas
+  existentes (confianza en el primer uso, registrada en el log).
+- Un miembro ya no reemplaza el documento de otro (ni uno `trusted` de un admin) subiendo el mismo
+  nombre: aplica la regla de borrado.
+- Aprobar un exceso de presupuesto diario sube el techo diario del objetivo al valor mostrado en la
+  tarjeta, en lugar de desactivar el límite diario. `allowOverDaily` se conserva para cargar
+  objetivos antiguos pero ya no se respeta.
+- Repositorios sin `departments` no son visibles para nadie (antes `["*"]` por defecto).
+- `pc_open` es efecto externo (pide confirmación); el contrato `mad-pc-tools.json` se recapturó y se
+  copió a MADI.
+- Menores: estado guardado tras perder el lease en Project Architect, A2A no audita una respuesta
+  rechazada y valida `pageToken`, `/metrics` compara el token en tiempo constante, `code-reviewer`
+  no se acepta como miembro de equipo, auditoría duplicada al olvidar un recuerdo.
+
+Revisado y **no** cambiado: pasar de `advisor` a `assistant` en `POST /v1/goals/{id}/execute` es el
+flujo diseñado en `plan-maestro.md` (el empleado aprueba el plan explícitamente).
+
+Nuevo en P3 (sin efectos): `GET /v1/environments` y `POST /v1/deployments/plan`. El plan resuelve el
+commit solo en el espejo local, sin fetch, lista cadena de promoción, comprobaciones y aprobaciones,
+y declara `executable: false` mientras no existan adaptadores. No se simula ningún resultado.
+
+MADI (`fix/review-2026-10-22`): confirmación de URLs y archivos en `pc_open`, rutas privadas
+ampliadas y resolución de enlaces antes de comprobarlas, ubicaciones de arranque/perfiles nunca
+escribibles ni "siempre permitidas", `pc_execute` exige confirmación de la isla, `pc_run`/`pc_delete`
+solo en Windows, re-preparación de acciones caducadas, carreras de `clientCall`/`refresh`, timeout de
+cabeceras SSE, `Idempotency-Key` en `POST /v1/goals` y errores Rust en inglés.
+
+Validación de esta revisión: ver el informe de la sesión; pendientes los mismos bloques manuales y
+con proveedores reales de las secciones anteriores.

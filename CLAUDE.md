@@ -8,8 +8,8 @@ SSE (`docs/api.md`, versión `/v1`). **MAD es el Control Plane** (decisión 2026
 aprobaciones, presupuesto, auditoría, sandbox y sello de red viven aquí, en Python. La
 arquitectura objetivo y las fases están en `docs/plan-maestro.md`.
 
-**MADI** (la app de escritorio con la isla y la esfera) vive en otro repo,
-`Documents\madi`, y es un cliente de MAD. **Los dos proyectos son independientes**
+**MADI** (la app de escritorio con la isla y la esfera) vive en otro repo
+(`Documents\zentyx\ZXMadi-frondend` en esta máquina) y es un cliente de MAD. **Los dos proyectos son independientes**
 (decisión del usuario, 2026-10-06): nada de MADI vive aquí y viceversa. La app de escritorio
 que hubo en este repo (Tauri) se quitó el 2026-10-06 por decisión del usuario; su historia
 queda en git.
