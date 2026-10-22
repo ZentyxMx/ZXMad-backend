@@ -143,4 +143,8 @@ def test_services_use_comfyui_when_enabled(tmp_path):
     )
     assert isinstance(svc.brain.media, ComfyMedia) and "comfyui" in allowed_hosts(settings)
     with pytest.raises(RuntimeError, match="MAD_COMFYUI_WORKFLOW"):
-        build_services(settings.model_copy(update={"comfyui_workflow": None}), tmp_path / "b")
+        build_services(
+            settings.model_copy(update={"comfyui_workflow": None}),
+            tmp_path / "b",
+            qdrant=AsyncQdrantClient(location=":memory:"),
+        )

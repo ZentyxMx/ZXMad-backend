@@ -152,10 +152,10 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P5-09 | Agente documental ampliado | PENDING |
 | P5-10 | Eliminación de derivados | PARTIAL: borrar o reemplazar un documento revoca los recuerdos cuya respuesta lo citó (C10); política de retención configurable pendiente |
 | P6-01 | Salud multimedia | PARTIAL: observaciones pasivas de invocaciones reales compartidas entre API y workers (tabla `health_observations`, la más reciente gana); sin sonda activa de generación ni prueba con proveedor real |
-| P6-02 | ComfyUI | PENDING |
+| P6-02 | ComfyUI | IMPLEMENTED_UNVALIDATED: adaptador opcional (`MAD_COMFYUI_ENABLED`) con workflow del operador rellenado sobre el grafo analizado, cola, historial, descarga, cancelación y timeouts; probado con un ComfyUI simulado, sin servidor real |
 | P6-03 | Generación y edición | PARTIAL: adaptadores existentes |
 | P6-04 | Galería e historial | PARTIAL: componentes existentes |
-| P6-05 | Validación de archivos multimedia | PARTIAL: validaciones existentes |
+| P6-05 | Validación de archivos multimedia | PARTIAL: con ComfyUI se comprueba el tipo real por bytes (PNG/JPEG/WebP), el tamaño y la integridad con Pillow; extensión según el tipo; limpieza de metadatos pendiente |
 | P6-06 | Assets en proyectos | PENDING |
 | ECC-01 | Verificar origen, licencia y commit | PARTIAL: fuentes fijadas y revisión de dos guías; no auditoría completa |
 | ECC-02 | Adaptar skills aprobadas después de P1-07 | PARTIAL: dos adaptaciones, hashes y aprobación exacta; validación pendiente |
@@ -1187,6 +1187,7 @@ incremento; el detalle de cada uno va debajo.
 | C9 | Observaciones multimedia compartidas entre procesos (P6-01) | IMPLEMENTED |
 | C10 | Revocar recuerdos derivados de un documento borrado o reemplazado (P5-10) | IMPLEMENTED |
 | C11 | Investigación web acotada del agente research (P5-01..03) | IMPLEMENTED: pruebas con transporte simulado; sin sitios reales |
+| C12 | Adaptador ComfyUI opcional para imágenes (P6-02, P6-05) | IMPLEMENTED_UNVALIDATED: ComfyUI simulado; sin servidor real |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1332,3 +1333,17 @@ incremento; el detalle de cada uno va debajo.
 - Validación MAD: `test_web_research.py` (extracción, allowlist, credenciales, redirección fuera de la lista,
   tipo, tamaño, 404; agente research con página citada, página insegura rechazada y dominio fuera de la
   lista). Suite MAD **355 correctas, 7 omitidas**; Ruff y formato correctos.
+
+### C12 — ComfyUI opcional (P6-02)
+
+- `media.py` separa `ObservedMedia` (observaciones de salud compartidas) de `NvidiaMedia`; `media_comfy.py`
+  añade `ComfyMedia`. Con `MAD_COMFYUI_ENABLED`, `MAD_COMFYUI_URL` (en el sello) y `MAD_COMFYUI_WORKFLOW`
+  las imágenes van a ese servidor; sin workflow, MAD no arranca con la opción activa.
+- El workflow en formato API se valida al cargar (objeto de nodos con `"{{prompt}}"`) y se rellena sobre
+  la estructura analizada: un prompt hostil no puede añadir nodos. `POST /prompt` → `/history/<id>` →
+  `/view`; error del workflow, timeout y cancelación (que borra el trabajo de la cola) se informan.
+- La imagen se acepta solo si sus bytes son PNG/JPEG/WebP, cabe en `MAD_MAX_MEDIA_BYTES` y Pillow la valida;
+  el artefacto se guarda con la extensión correcta y registra prompt, semilla y `MAD_COMFYUI_MODEL`.
+  Con ComfyUI no se ofrece video (`/v1/info.media.video` es `false`).
+- Validación: `test_comfy.py` (relleno sin inyección, workflows inválidos, flujo completo, imágenes falsas o
+  dañadas, error del workflow, cancelación, límite de tamaño, servicios y sello). Suite MAD **363 correctas, 7 omitidas, sin advertencias**.
