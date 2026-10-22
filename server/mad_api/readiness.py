@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from typing import Literal
@@ -15,6 +16,7 @@ from .events import NatsEventBus
 from .media import NvidiaMedia
 from .models import Camel, now_ms
 
+log = logging.getLogger("mad.readiness")
 PROBE_TIMEOUT_S = 6
 CACHE_TTL_MS = 30_000
 HealthReason = Literal[
@@ -290,7 +292,15 @@ class ReadinessMonitor:
                 reason="connectionObserved",
             )
         )
-        checks.extend(self._media(svc.brain.media))
+        media = svc.brain.media
+        if isinstance(media, NvidiaMedia):
+            try:
+                # What the other API/worker processes observed (P6-01), bounded like a probe.
+                async with asyncio.timeout(PROBE_TIMEOUT_S):
+                    await asyncio.to_thread(media.load_shared)
+            except Exception:
+                log.warning("shared media observations unavailable", exc_info=True)
+        checks.extend(self._media(media))
         status = "ready"
         if any(c.required and c.status != "ready" for c in checks):
             status = "notReady"

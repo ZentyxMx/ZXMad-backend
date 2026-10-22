@@ -243,6 +243,17 @@ class EnvironmentLockRow(Base):
     acquired_at: Mapped[int] = mapped_column(BigInteger)
 
 
+class ObservationRow(Base):
+    """The last passive health observation of a dependency (e.g. `media.image`), shared by every
+    process. Written when a real invocation finishes; never by a probe that calls a provider."""
+
+    __tablename__ = "health_observations"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    status: Mapped[str] = mapped_column(String(16))
+    checked_at: Mapped[int] = mapped_column(BigInteger)
+    valid_until: Mapped[int] = mapped_column(BigInteger)
+
+
 class RateHit(Base):
     """Requests per key and minute, shared by every API process (`MAD_RATE_LIMIT_SHARED`)."""
 
@@ -644,6 +655,21 @@ class Store:
     def unlock_environments(self, release_id: str) -> None:
         with self.session.begin() as s:
             s.execute(delete(EnvironmentLockRow).where(EnvironmentLockRow.release_id == release_id))
+
+    # ---- shared health observations ---------------------------------------------------------
+
+    def save_observation(self, key: str, status: str, checked_at: int, valid_until: int) -> None:
+        """Keeps the newest observation per key (an older one arriving late never wins)."""
+        with self.session.begin() as s:
+            row = s.get(ObservationRow, key)
+            if row is None:
+                s.add(ObservationRow(key=key, status=status, checked_at=checked_at, valid_until=valid_until))
+            elif checked_at >= row.checked_at:
+                row.status, row.checked_at, row.valid_until = status, checked_at, valid_until
+
+    def observations(self, prefix: str) -> list[ObservationRow]:
+        with self.session() as s:
+            return list(s.scalars(select(ObservationRow).where(ObservationRow.key.startswith(prefix))))
 
     # ---- shared request limit ---------------------------------------------------------------
 

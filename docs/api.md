@@ -846,8 +846,10 @@ conexiones anteriores. Los códigos de diagnóstico desconocidos se ignoran sin 
 `method` diferencia `probe` (consulta), `observation` (resultado de ejecución o estado local) y `none`
 (sin método individual, incluido el resumen multimedia). `checkedAt` conserva la fecha
 real de observación y `validUntil` su vigencia; consultar el informe no renueva resultados
-multimedia. Estos registros solo contienen estado y tiempos, viven en memoria del proceso
-y se pierden al reiniciar. Una API y un worker en procesos distintos no comparten observaciones.
+multimedia. Estos registros solo contienen estado y tiempos. Desde P6-01 cada proceso guarda su
+última observación en la tabla `health_observations` y, al construir el informe, lee las de los
+demás procesos (API y workers) y usa la más reciente; una observación antigua que llega tarde nunca
+reemplaza a una más nueva. Si la base no responde, el informe usa solo las del propio proceso.
 No prueban calidad, formato completo del archivo, revisión del guard o permisos de generación.
 
 Continuación P0-03 del 2026-10-21: implementación sin ejecutar pruebas, checks, compilación,

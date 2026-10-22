@@ -151,7 +151,7 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P5-08 | OCR y formatos adicionales | PENDING |
 | P5-09 | Agente documental ampliado | PENDING |
 | P5-10 | Eliminación de derivados | PENDING |
-| P6-01 | Salud multimedia | PARTIAL: observación de invocaciones con caducidad; observaciones compartidas API/workers pendientes, sin sonda activa de generación ni validación funcional |
+| P6-01 | Salud multimedia | PARTIAL: observaciones pasivas de invocaciones reales compartidas entre API y workers (tabla `health_observations`, la más reciente gana); sin sonda activa de generación ni prueba con proveedor real |
 | P6-02 | ComfyUI | PENDING |
 | P6-03 | Generación y edición | PARTIAL: adaptadores existentes |
 | P6-04 | Galería e historial | PARTIAL: componentes existentes |
@@ -1184,7 +1184,8 @@ incremento; el detalle de cada uno va debajo.
 | C6 | Informes de cobertura Cobertura/LCOV (P2-05) | IMPLEMENTED |
 | C7 | Generación de pipelines CI (P3-04) | IMPLEMENTED |
 | C8 | Parada de emergencia de acciones en el PC en MADI (P4-03) | EN CURSO (agente) |
-| C9 | Observaciones multimedia compartidas entre procesos (P6-01) | EN CURSO |
+| C9 | Observaciones multimedia compartidas entre procesos (P6-01) | IMPLEMENTED |
+| C10 | Revocar recuerdos derivados de un documento borrado o reemplazado (P5-10) | EN CURSO |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1283,3 +1284,14 @@ incremento; el detalle de cada uno va debajo.
 - Validación: `test_ci.py` (GitHub y GitLab parseados con PyYAML, sin deploys, secretos, informes,
   intento de inyección) y HTTP (departamento ajeno 404, proveedor desconocido 422). Suite MAD
   **347 correctas, 7 omitidas**; Ruff y formato correctos.
+
+### C9 — Observaciones multimedia compartidas (P6-01)
+
+- Al terminar una invocación real de imagen o video, el proceso guarda su observación en
+  `health_observations` (migración 0009). `/v1/readiness` carga las de los demás procesos fuera del
+  bucle de eventos, acotado como una sonda, y usa la más reciente; una observación antigua que llega tarde
+  no reemplaza a una más nueva; las caducadas se informan `unknown`. La consulta de salud nunca llama al
+  proveedor (la prueba usa un transporte que falla si se le llama).
+- Validación: `test_shared_observations.py` (dos instancias que simulan dos procesos sobre la misma base,
+  orden por fecha, caducidad, y `/v1/readiness` por HTTP). Migraciones contra modelos sin diferencias.
+  Suite MAD **349 correctas, 7 omitidas**; Ruff y formato correctos.

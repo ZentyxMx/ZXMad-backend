@@ -178,6 +178,7 @@ def build_services(
             settings.image_model,
             settings.video_model,
             settings.media_poll_timeout_s,
+            store=store,
         )
     brain = Brain(
         settings,

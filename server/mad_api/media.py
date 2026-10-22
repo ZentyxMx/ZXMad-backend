@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -29,6 +30,9 @@ import httpx
 
 from .llm import redact
 from .models import now_ms
+
+log = logging.getLogger("mad.media")
+OBSERVATION_TTL_MS = 300_000
 
 VIDEO_INPUT_LIMIT = 190_000  # bytes, under NVIDIA's 200 KB inline limit
 SIZES = (768, 832, 896, 960, 1024, 1088, 1152, 1216, 1280, 1344)
@@ -97,8 +101,13 @@ class NvidiaMedia:
         image_model: str,
         video_model: str,
         poll_timeout_s: float = 600,
+        store=None,
     ):
         self.http = http
+        # Shared with the other API/worker processes through the database (store.py), so any of
+        # them reports what one of them observed. None: this process only.
+        self.store = store
+        self._shared: dict[str, MediaObservation] = {}
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.status_url = status_url.rstrip("/")
@@ -108,18 +117,40 @@ class NvidiaMedia:
         self._observations: dict[str, MediaObservation] = {}
 
     def health(self, capability: Literal["image", "video"]) -> MediaObservation | None:
-        """Passive receipt of an actual invocation; never invokes the provider for readiness."""
-        observation = self._observations.get(capability)
+        """Passive receipt of an actual invocation; never invokes the provider for readiness. The
+        newest of this process's and the other processes' observations (`load_shared`)."""
+        candidates = [o for o in (self._observations.get(capability), self._shared.get(capability)) if o]
+        observation = max(candidates, key=lambda o: o.checked_at) if candidates else None
         if observation is not None and time.monotonic() >= observation.deadline:
             return MediaObservation("unknown", observation.checked_at, observation.valid_until, observation.deadline)
         return observation
+
+    def load_shared(self) -> None:
+        """Reads the observations every process shared (blocking: call it off the event loop)."""
+        if self.store is None:
+            return
+        now = now_ms()
+        shared = {}
+        for row in self.store.observations("media."):
+            capability = row.key.removeprefix("media.")
+            if capability in ("image", "video") and row.status in ("ready", "unavailable", "unknown"):
+                remaining = max(0.0, (row.valid_until - now) / 1_000)
+                shared[capability] = MediaObservation(
+                    row.status, row.checked_at, row.valid_until, time.monotonic() + remaining
+                )
+        self._shared = shared
 
     async def _observe(self, capability: str, operation: Awaitable[Generated]) -> Generated:
         def record(status: Literal["ready", "unavailable", "unknown"]) -> None:
             checked = now_ms()
             self._observations[capability] = MediaObservation(
-                status, checked, checked + 300_000, time.monotonic() + 300
+                status, checked, checked + OBSERVATION_TTL_MS, time.monotonic() + OBSERVATION_TTL_MS / 1_000
             )
+            if self.store is not None:
+                try:
+                    self.store.save_observation(f"media.{capability}", status, checked, checked + OBSERVATION_TTL_MS)
+                except Exception:
+                    log.warning("could not share the media observation", exc_info=True)
 
         try:
             result = await operation
