@@ -19,6 +19,8 @@ services:
       dockerfile: Dockerfile.runner-projects
     volumes:
       - mad-code:/work
+      - mad-git:/work/mirrors:ro
+      - mad-git-home:/work/home:ro
       - ${MAD_REPOS_FILE:-./code/repos.nvidia.json}:/app/repos.json:ro
 
   mad-api:

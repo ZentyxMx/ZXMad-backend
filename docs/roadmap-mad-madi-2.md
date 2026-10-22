@@ -1168,3 +1168,28 @@ cabeceras SSE, `Idempotency-Key` en `POST /v1/goals` y errores Rust en inglés.
 
 Validación de esta revisión: ver el informe de la sesión; pendientes los mismos bloques manuales y
 con proveedores reales de las secciones anteriores.
+
+## Continuación en main — 2026-10-22
+
+Trabajo directo en `main` (commits locales, sin push). Esta tabla se actualiza al cerrar cada
+incremento; el detalle de cada uno va debajo.
+
+| # | Incremento | Estado |
+|---|---|---|
+| C1 | Runner sin escritura sobre `mirrors/` y el HOME de git de MAD | IMPLEMENTED_UNVALIDATED: `docker compose config` correcto en las tres variantes; sin daemon Docker en este equipo |
+| C2 | Motor de releases real con adaptador de comandos (P3-02, P3-07–P3-12) | EN CURSO |
+
+### C1 — Volúmenes de git de solo lectura para mad-runner
+
+- Nuevos volúmenes `mad-git` (`/work/mirrors`) y `mad-git-home` (`/work/home`): lectura/escritura
+  en mad-api y mad-worker, **solo lectura** en mad-runner y mad-claude, también en la variante
+  `nvidia-code` y `pc-code`. Cierra la ventana TOCTOU de la comprobación de configuración de git:
+  el código que corre en el runner ya no puede escribir la configuración de los espejos.
+- La imagen base crea `/work/mirrors` y `/work/home` con dueño `mad`, y runner/claude esperan a que
+  mad-api arranque, para que los volúmenes nuevos se inicialicen con ese dueño.
+- El runner sigue escribiendo solo en worktrees (`/work/tasks`) y sus HOME (`/work/homes`).
+- **Migración:** al actualizar, los espejos existentes quedan en el volumen `mad-code` y mad-api
+  vuelve a clonarlos en `mad-git`. Los worktrees en curso apuntan al espejo anterior: terminar o
+  cancelar los objetivos de código activos antes de actualizar.
+- Validación: `docker compose config` con perfiles gpu/claude, nvidiacode y pccode muestra los
+  montajes esperados. No se levantaron contenedores (daemon Docker apagado).

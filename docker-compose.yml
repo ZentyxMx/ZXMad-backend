@@ -228,6 +228,10 @@ services:
       - mad-artifacts:/data/artifacts
       - mad-mcp:/data/mcp
       - mad-code:/work
+      # Git's mirrors and MAD's git HOME: writable only here (mad-runner and mad-claude mount them
+      # read-only), so code that runs in a task cannot change the config MAD's own git reads.
+      - mad-git:/work/mirrors
+      - mad-git-home:/work/home
       - ${MAD_ADVISORY_HOST_DIR:-./security/advisories}:/advisories:ro
       - ./mcp/servers.json:/app/mcp.json:ro
       - ./code/repos.json:/app/repos.json:ro
@@ -275,8 +279,14 @@ services:
       MAD_CODE_REPOS: /app/repos.json
       MAD_CODE_WORKDIR: /work
       MAD_RUNNER_TOKEN: ${MAD_RUNNER_TOKEN:?run .\mad.ps1 up (it creates .env)}
+    # mad-api creates the git volumes first, with its image's owner (see its volumes).
+    depends_on:
+      mad-api:
+        condition: service_started
     volumes:
       - mad-code:/work
+      - mad-git:/work/mirrors:ro
+      - mad-git-home:/work/home:ro
       - ./code/repos.json:/app/repos.json:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/healthz').status==200 else 1)"]
@@ -307,8 +317,13 @@ services:
       MAD_CLAUDE_TOKEN: ${MAD_CLAUDE_TOKEN:-}
       MAD_CLAUDE_MODEL: ${MAD_CLAUDE_MODEL:-sonnet}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on:
+      mad-api:
+        condition: service_started
     volumes:
       - mad-code:/work
+      - mad-git:/work/mirrors:ro
+      - mad-git-home:/work/home:ro
 
   prometheus:
     image: prom/prometheus:${PROMETHEUS_IMAGE_TAG:-v3.15.0}
@@ -356,4 +371,6 @@ volumes:
   mad-artifacts:
   mad-mcp:
   mad-code:
+  mad-git:
+  mad-git-home:
   prometheus-data:

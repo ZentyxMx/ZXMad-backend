@@ -13,7 +13,7 @@ COPY mad_api ./mad_api
 COPY skill-packs/ecc ./skill-packs/ecc
 RUN uv sync --frozen --no-dev ${MAD_EXTRAS:+--extra $MAD_EXTRAS}
 
-RUN useradd --create-home --uid 10001 mad && mkdir -p /data/artifacts /data/mcp /work && chown -R mad /data /work
+RUN useradd --create-home --uid 10001 mad && mkdir -p /data/artifacts /data/mcp /work/mirrors /work/home && chown -R mad /data /work
 USER mad
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8080
