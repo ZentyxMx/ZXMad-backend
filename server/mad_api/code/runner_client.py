@@ -28,6 +28,27 @@ class RunnerError(Exception):
 class RunOutput:
     result: CommandResult
     junit: str | None = None
+    sarif: str | None = None
+
+
+MAX_REPORT_BYTES = 5_000_000
+
+
+def _report(cwd: Path, relative: str | None) -> Path | None:
+    """A report file the command writes, inside its worktree (removed before the command runs)."""
+    if relative is None:
+        return None
+    path = (cwd / relative).resolve()
+    if not path.is_relative_to(cwd):
+        raise RunnerError("report outside the worktree")
+    path.unlink(missing_ok=True)
+    return path
+
+
+def _read(path: Path | None) -> str | None:
+    if path is None or not path.is_file() or path.stat().st_size >= MAX_REPORT_BYTES:
+        return None
+    return path.read_text(encoding="utf-8", errors="replace")
 
 
 def resolve_task_path(workdir: Path, relative: str) -> Path:
@@ -59,21 +80,14 @@ async def execute(
         processes=limits.processes,
         output_chars=limits.output_chars,
     )
-    junit_file = None
-    if cmd.junit:
-        junit_file = (cwd / cmd.junit).resolve()
-        if not junit_file.is_relative_to(cwd):
-            raise RunnerError("junit report outside the worktree")
-        junit_file.unlink(missing_ok=True)
+    junit_file = _report(cwd, cmd.junit)
+    sarif_file = _report(cwd, cmd.sarif)
     # The command's own variables (credentials) come from the runner's environment, here.
     secrets = {name: resolve(ref) for name, ref in cmd.env.items()}
     result = await run_command(cmd.argv[0], cmd.argv[1:], cwd, secrets or None, lim, home=home)
     if values := [v for v in secrets.values() if len(v) >= 4]:
         result = replace(result, stdout=mask(result.stdout, values), stderr=mask(result.stderr, values))
-    junit = None
-    if junit_file is not None and junit_file.is_file() and junit_file.stat().st_size < 5_000_000:
-        junit = junit_file.read_text(encoding="utf-8", errors="replace")
-    return RunOutput(result, junit)
+    return RunOutput(result, _read(junit_file), _read(sarif_file))
 
 
 def mask(text: str, values: list[str]) -> str:
@@ -131,4 +145,5 @@ class HttpRunner:
                 argv=data["argv"],
             ),
             data.get("junit"),
+            data.get("sarif"),
         )

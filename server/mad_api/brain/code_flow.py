@@ -228,7 +228,7 @@ class CodeFlow(BrainBase):
             report = testparse.TestReport(passed=False, framework="runner", summary=str(e))
             output = str(e)
         else:
-            report = testparse.parse(out.result, out.junit)
+            report = testparse.parse(out.result, out.junit, out.sarif)
             output = out.result.stdout + "\n" + out.result.stderr
         after = await self.code.git.diff(path) if path is not None else None
         entry = {

@@ -75,6 +75,7 @@ def create_app() -> FastAPI:
             "truncated": r.truncated,
             "argv": r.argv,
             "junit": out.junit,
+            "sarif": out.sarif,
         }
 
     return app

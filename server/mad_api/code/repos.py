@@ -14,6 +14,7 @@ prompts, and with credentials passed through the environment (never in argv or U
           "commands": {
             "test": {"argv": ["python", "-m", "pytest", "-q"], "timeoutS": 600},
             "lint": {"argv": ["ruff", "check", "."]},
+            "scan": {"argv": ["semgrep", "scan", "--sarif", "-o", "scan.sarif", "--error"], "sarif": "scan.sarif"},
             "deploy-dev": {"argv": ["python", "deploy.py", "dev"], "env": {"DEPLOY_TOKEN": "env:BILLING_DEV_TOKEN"}},
             "health-dev": {"argv": ["python", "health.py", "dev"]}
           },
@@ -75,6 +76,8 @@ class Command(BaseModel):
     memory_mb: int | None = Field(default=None, ge=256, le=131_072, alias="memoryMb")
     # Optional JUnit XML report written by the command, relative to the worktree.
     junit: str | None = None
+    # Optional SARIF report a security scanner writes (Semgrep, Trivy…), relative to the worktree.
+    sarif: str | None = None
     # Variables only this command receives, as `env:NAME` of the runner's own environment
     # (deployment credentials). The runner resolves them; MAD never sees the values and they are
     # masked in the output it returns.

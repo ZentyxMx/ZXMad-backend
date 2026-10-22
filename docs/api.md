@@ -287,7 +287,7 @@ Tiempos en milisegundos Unix. JSON en camelCase.
 | `approval` / `approvalClosed` | `approval` (abajo) / `id` |
 | `question` / `questionClosed` | `question:{id, goalId, taskId, text, createdAt, expiresAt}` / `id` |
 | `clientCall` / `clientCallClosed` | `call:{id, goalId, taskId, tool, args, confirm, risk, action, actionClass, createdAt, expiresAt}` / `id`. Modo chat: una acción en el PC del empleado (`pc_info`, `pc_list`, `pc_read`, `pc_search`, `pc_open`, `pc_write`, `pc_edit`, `pc_mkdir`, `pc_move`, `pc_delete`, `pc_run`; los clientes fuera de Windows no ofrecen `pc_run` ni `pc_delete` y rechazan abrir programas por nombre) o una de sus `clientTools` (`int_*`, `mcp_*`) que el cliente ejecuta y contesta con `POST /v1/client-calls/{id}/result`. `confirm`: el Policy Engine pide confirmación (todo lo que no es lectura; `pc_open` es un efecto externo, porque una dirección web puede sacar datos del PC). Sin respuesta en 10 min cuenta como "no hecho" |
-| `testResult` | `goalId, taskId, result:{phase, command, at, passed, framework, total, failed, errors, skipped, failures, summary}` (agente `code` con repositorio) |
+| `testResult` | `goalId, taskId, result:{phase, command, at, passed, framework, total, failed, errors, skipped, failures, summary, security?}` (agente `code` con repositorio). `security` solo aparece cuando el comando declara un informe `sarif`: `{tools, total, counts:{error, warning, note, none}, findings:[{ruleId, level, file, line, message}] (≤50), truncated}` |
 | `goalDeleted` | `goalId` |
 | `resync` | (nada) primer evento de una reconexión cuyo reenvío puede tener huecos: recargar el estado |
 

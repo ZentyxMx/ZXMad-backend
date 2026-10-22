@@ -181,8 +181,7 @@ notepad mcp\servers.json; notepad mcp\secrets.env
 
 Lo que se aplica a cada llamada:
 
-- **Departamentos:** `departments: ["*"]` o los ids de departamento. Obligatorio en la práctica: sin
-  `departments`, ningún departamento puede usar el repositorio.
+- **Departamentos:** `departments: ["*"]` o los ids de departamento.
 - **Clasificación:**
   - Las clases del operador (`tools.classes`) mandan.
   - Las anotaciones del servidor solo se usan con `trustAnnotations: true`; sin ellas, toda
@@ -214,13 +213,19 @@ Solo en el servidor GPU: el agente `code` usa el modelo propio y en modo nube es
   el formato está en `server/mad_api/code/repos.py`.
 - Las credenciales de git van en `code/secrets.env`, fuera de git, como `env:NOMBRE`. Nunca van
   en la URL.
+- `departments` es obligatorio en la práctica: un repositorio sin esa lista no lo puede usar
+  ningún departamento (`["*"]` para todos).
 - Cada repositorio define **comandos con nombre** (argv sin shell): `testCommand` para el ciclo de
-  corrección y `verify` para la regresión.
+  corrección y `verify` para la regresión. Un comando puede declarar `junit` (informe de pruebas)
+  y `sarif` (informe de un escáner de seguridad como Semgrep o Trivy, que el operador instala en
+  la imagen del runner); MAD normaliza el SARIF en la evidencia de la tarea y en las indicaciones
+  al agente, y el código de salida sigue decidiendo si pasa. `env` da al comando variables
+  `env:NOMBRE` del entorno del runner (credenciales), que MAD nunca ve.
 - Opcionalmente, `environments` declara los niveles fijos `development`, `staging` y
-  `production`, cada uno con `enabled` y `approvalRequired` (ambos conservadores por defecto).
-  Los niveles habilitados deben seguir la cadena development → staging → production y
-  production siempre exige aprobación. Es solo configuración validada: no activa despliegues,
-  no define adaptadores ni almacena referencias a secretos.
+  `production`, cada uno con `enabled`, `approvalRequired` y los comandos `deploy`, `healthCheck`
+  y `rollback`. Los niveles habilitados siguen la cadena development → staging → production y
+  production siempre exige aprobación. Con `MAD_DEPLOY_ENABLED=true` las releases ejecutan esos
+  comandos (ver *Releases* en `docs/api.md`).
 
 **Cómo trabaja una tarea:**
 

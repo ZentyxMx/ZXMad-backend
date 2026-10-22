@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from xml.etree import ElementTree
 
 from .exec import CommandResult
+from .sarif import SecurityReport, parse_sarif
 
 MAX_FAILURES = 10
 # Colors and cursor moves some runners print even without a terminal (vitest).
@@ -25,9 +26,11 @@ class TestReport:
     skipped: int | None = None
     failures: list[str] = field(default_factory=list)
     summary: str = ""
+    # A security scanner's SARIF report, normalized (code/sarif.py); None without one.
+    security: SecurityReport | None = None
 
     def dump(self) -> dict:
-        return {
+        out = {
             "passed": self.passed,
             "framework": self.framework,
             "total": self.total,
@@ -37,12 +40,17 @@ class TestReport:
             "failures": self.failures,
             "summary": self.summary,
         }
+        if self.security is not None:
+            out["security"] = self.security.dump()
+        return out
 
     def for_agent(self, output_tail: str) -> str:
         lines = [f"Tests {'PASSED' if self.passed else 'FAILED'} ({self.framework}): {self.summary}"]
         if self.failures:
             lines.append("Failing:")
             lines += [f"- {f}" for f in self.failures]
+        if self.security is not None:
+            lines.append(self.security.for_agent())
         if not self.passed:
             lines.append("Output (end):\n" + output_tail[-4_000:])
         return "\n".join(lines)
@@ -180,7 +188,7 @@ def parse_junit(xml: str) -> TestReport | None:
     )
 
 
-def parse(result: CommandResult, junit_xml: str | None = None) -> TestReport:
+def parse(result: CommandResult, junit_xml: str | None = None, sarif: str | None = None) -> TestReport:
     """The report of one test run. The exit code wins over any parsed summary."""
     text = _ANSI.sub("", result.stdout + "\n" + result.stderr)
     report = (parse_junit(junit_xml) if junit_xml else None) or next(
@@ -192,4 +200,6 @@ def parse(result: CommandResult, junit_xml: str | None = None) -> TestReport:
         report.passed, report.summary = False, f"timed out after {result.duration_s:.0f}s; {report.summary}"
     elif not result.ok:
         report.passed = False
+    if sarif is not None:
+        report.security = parse_sarif(sarif)
     return report

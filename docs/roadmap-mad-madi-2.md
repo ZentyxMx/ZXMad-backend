@@ -118,7 +118,7 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P2-04 | Integración Git y PR | PARTIAL: commits en worktrees y push opcional por SHA con aprobación explícita; por decisión del usuario, MAD no crea PR automáticamente, que queda a cargo del operador |
 | P2-05 | QA unitarias/integración/e2e | PARTIAL: runner y parsers pytest/Cargo/Jest-Vitest/Go/JUnit; conteo de omitidas corregido; QA real y cobertura funcional pendientes |
 | P2-06 | Auto-fix | PARTIAL: ciclo de corrección acotado por configuración, regresión tras cambios y conservación del diff si se agotan intentos; validación funcional amplia pendiente |
-| P2-07 | Scanners de seguridad | PARTIAL: heurísticas y seguimiento acotado de fuentes a sumideros Python/JS/TS; inventario/auditoría OSV y actualizador manual; la cobertura queda limitada por análisis no interprocedimental y registros OSV incompatibles o incompletos |
+| P2-07 | Scanners de seguridad | PARTIAL: heurísticas AST/léxicas y auditoría OSV local; informes SARIF de escáneres del operador (Semgrep, Trivy, CodeQL…) normalizados en la evidencia y en las indicaciones al agente (C5). MAD no instala escáneres: el operador los incluye en la imagen del runner. Falta validación con escáneres reales en Docker |
 | P2-08 | Entregables completos | PARTIAL: manifiesto coteja paths únicos, blob IDs/tamaños Git y snapshot; evaluación QA cubre cada criterio con referencias al árbol y comprobaciones registradas, visible en MADI; es juicio del agente, no verificación objetiva, y falta validar calidad/cobertura funcional |
 | P3-01 | Modelo de entornos | PARTIAL: entornos por repositorio con `deploy`/`healthCheck`/`rollback`, aprobación (production siempre), `GET /v1/environments` y plan sin efectos; faltan actores permitidos por entorno y política de rollback de migraciones |
 | P3-02 | Motor de releases | IMPLEMENTED_UNVALIDATED: `releases.py` ejecuta commit → checks → aprobación → deploy → health → rollback con comandos reales (laboratorio con repositorio y scripts reales); falta construir/publicar artefacto (P3-06) y validar con infraestructura real |
@@ -1180,7 +1180,8 @@ incremento; el detalle de cada uno va debajo.
 | C2 | Motor de releases real con adaptador de comandos (P3-02, P3-07–P3-12) | IMPLEMENTED_UNVALIDATED: laboratorio automatizado con comandos reales; sin infraestructura real |
 | C3 | Releases en MADI (lista, pasos, aprobaciones `deploy`) | EN CURSO (agente; se reanudó tras el límite de sesión) |
 | C4 | Rollback manual de releases y métricas (P3-09, P3-10) | IMPLEMENTED: pruebas de laboratorio y de métricas |
-| C5 | Informes SARIF de escáneres del operador (P2-07) | EN CURSO |
+| C5 | Informes SARIF de escáneres del operador (P2-07) | IMPLEMENTED: pruebas con informes Semgrep/Trivy y ejecución real por el runner |
+| C6 | Informes de cobertura Cobertura/LCOV (P2-05) | EN CURSO |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1227,3 +1228,18 @@ incremento; el detalle de cada uno va debajo.
 - Validación: prueba de laboratorio v1 → v2 → rollback (la carpeta vuelve a v1, health correcto, segundo
   rollback e intento sobre una release anterior rechazados) y comprobación de métricas. Suite MAD
   **339 correctas, 7 omitidas**.
+
+### C5 — Informes SARIF de escáneres del operador
+
+- Un comando puede declarar `sarif: "ruta/informe.sarif"`. El runner borra el informe anterior, ejecuta el
+  comando y devuelve el archivo (≤5 MB, dentro del worktree). MAD lo normaliza (`code/sarif.py`):
+  herramientas y versión, recuento por nivel, hasta 50 hallazgos (`ruleId`, nivel, archivo relativo, línea,
+  mensaje acotado). Rutas absolutas o con `..` se reducen al nombre del archivo.
+- El resumen va en `testResult.result.security` y en las indicaciones del ciclo de corrección; el código de
+  salida del escáner sigue decidiendo si el comando pasa (p. ej. `semgrep --error`). Los mensajes son datos
+  del escáner, nunca instrucciones.
+- Validación: `test_sarif.py` (informes Semgrep y Trivy, nivel por regla, saneo de rutas, límite, entradas
+  inválidas, ejecución real que escribe el informe, informe fuera del worktree rechazado). Suite MAD
+  **342 correctas, 7 omitidas**; Ruff y formato correctos.
+- Corrección de documentación: la nota sobre `departments` obligatorio estaba en la sección MCP de
+  `servidor-mad.md`; ahora está en la de repositorios (MCP conserva `["*"]` por defecto).
