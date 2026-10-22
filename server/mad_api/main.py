@@ -27,6 +27,7 @@ from .brain import Brain
 from .code.claude import HttpClaude, LocalClaude
 from .code.exec import Limits
 from .code.repos import load as load_repos
+from .code.runner_client import HttpRunner
 from .code.service import CodeService
 from .config import Settings, get_settings
 from .events import EventBus, build_bus
@@ -38,6 +39,7 @@ from .mcp_server import ALL_SCOPES, Principal, auth_app, build_mcp
 from .media import NvidiaMedia
 from .memory import Memory
 from .rag import KnowledgeBase
+from .releases import ReleaseService
 from .router import Router
 from .seal import sealed_client
 from .store import Employee, Store
@@ -61,6 +63,7 @@ class Services:
     app_version: str = "0.2.0"
     remote: RemoteAgents | None = None
     memory: Memory | None = None
+    releases: ReleaseService | None = None
 
 
 class RateLimiter:
@@ -192,7 +195,32 @@ def build_services(
         remote,
         memory,
     )
-    return Services(settings, store, kb, llm, router, brain, guard, events, mcp, code, remote=remote, memory=memory)
+    releases = None
+    if code is not None:
+        deploy_runner = (
+            HttpRunner(
+                settings.deploy_runner_url,
+                settings.deploy_runner_token.get_secret_value() if settings.deploy_runner_token else "",
+            )
+            if settings.deploy_runner_url
+            else None
+        )
+        releases = ReleaseService(settings, store, code, brain.approvals, events, deploy_runner)
+    return Services(
+        settings,
+        store,
+        kb,
+        llm,
+        router,
+        brain,
+        guard,
+        events,
+        mcp,
+        code,
+        remote=remote,
+        memory=memory,
+        releases=releases,
+    )
 
 
 def create_app(services: Services | None = None) -> FastAPI:
@@ -228,6 +256,8 @@ def create_app(services: Services | None = None) -> FastAPI:
         if svc.remote is not None:
             await svc.remote.refresh()
         svc.brain.start()
+        if svc.releases is not None:
+            svc.releases.recover()
         holder["svc"] = svc
         mcp_holder["server"] = build_mcp(svc.brain)
         mcp_holder["app"] = mcp_holder["server"].streamable_http_app()
@@ -237,6 +267,8 @@ def create_app(services: Services | None = None) -> FastAPI:
         finally:
             if "readiness" in api.__dict__:
                 await api.readiness.close()
+            if svc.releases is not None:
+                await svc.releases.stop()
             await svc.brain.stop()
             if svc.mcp is not None:
                 await svc.mcp.stop()

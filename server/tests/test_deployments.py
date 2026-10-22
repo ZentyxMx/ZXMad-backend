@@ -1,17 +1,25 @@
-"""Deployment plans (P3, plan only): honest about what is missing, never a simulated release."""
+"""Deployment plans (P3): honest about what is missing; they never deploy anything."""
 
 import pytest
 
 from mad_api.code.repos import Git
-from mad_api.deployments import NO_ADAPTER, DeploymentPlanError, environments_of, plan
+from mad_api.deployments import DISABLED, NO_DEPLOY, DeploymentPlanError, environments_of, plan
 
-from .test_code_agent import git, origin, repo_config  # noqa: F401  (origin is a fixture)
+from .test_code_agent import PY, git, origin, repo_config  # noqa: F401  (origin is a fixture)
 
 CHAIN = {
     "development": {"enabled": True, "approvalRequired": False},
     "staging": {"enabled": True},
     "production": {"enabled": True, "approvalRequired": True},
 }
+RUN = {"argv": [PY, "-c", "print('ok')"]}
+
+
+def deployable_chain() -> dict:
+    return {
+        tier: {**cfg, "deploy": "ship", "healthCheck": "probe", **({"rollback": "undo"} if tier != "staging" else {})}
+        for tier, cfg in CHAIN.items()
+    }
 
 
 def test_environments_list_only_enabled_tiers_in_promotion_order(tmp_path):
@@ -23,24 +31,58 @@ def test_environments_list_only_enabled_tiers_in_promotion_order(tmp_path):
             "approvalRequired": True,
             "promotesFrom": None,
             "deployable": False,
-            "reason": NO_ADAPTER,
+            "rollback": False,
+            "reason": NO_DEPLOY,
         }
     ]
     assert environments_of("calc", repo_config(tmp_path)) == []
+    commands = {"ship": RUN, "probe": RUN, "undo": RUN}
+    ready = repo_config(
+        tmp_path, commands={**repo_config(tmp_path).commands, **commands}, environments=deployable_chain()
+    )
+    assert [e["reason"] for e in environments_of("calc", ready)] == [DISABLED] * 3
+    listed = environments_of("calc", ready, deploy_enabled=True)
+    assert [(e["deployable"], e["rollback"]) for e in listed] == [(True, True), (True, False), (True, True)]
 
 
-def test_a_plan_names_the_chain_checks_and_approvals_and_is_never_executable(tmp_path):
+def test_a_plan_names_the_chain_checks_approvals_and_what_blocks_it(tmp_path):
     cfg = repo_config(tmp_path, environments=CHAIN)
     commit = "a" * 40
     result = plan("calc", cfg, "production", commit, commit_known=True, containing_refs=["origin/main"])
     assert result["promotionChain"] == ["development", "staging", "production"]
     assert result["executable"] is False and result["sideEffects"] == "none"
-    assert result["blockers"] == [NO_ADAPTER]
+    assert result["blockers"] == [DISABLED, *(f"{t}: {NO_DEPLOY}" for t in ("development", "staging", "production"))]
     assert result["steps"][0] == {"step": "resolveCommit", "status": "verified", "refs": ["origin/main"]}
     assert result["steps"][1] == {"step": "checks", "commands": ["test", "lint"], "status": "notRun"}
     approvals = {s["environment"]: s["required"] for s in result["steps"] if s["step"] == "approval"}
     assert approvals == {"development": False, "staging": True, "production": True}
     assert all(s["status"] == "unavailable" for s in result["steps"] if s["step"] == "deploy")
+    commands = {"ship": RUN, "probe": RUN, "undo": RUN}
+    ready = repo_config(tmp_path, commands={**cfg.commands, **commands}, environments=deployable_chain())
+    runnable = plan(
+        "calc", ready, "production", commit, commit_known=True, containing_refs=["origin/main"], deploy_enabled=True
+    )
+    assert runnable["executable"] is True and runnable["blockers"] == []
+    off_branch = plan(
+        "calc", ready, "development", commit, commit_known=True, containing_refs=["mad/g/t"], deploy_enabled=True
+    )
+    assert off_branch["executable"] is False and "branch main" in off_branch["blockers"][0]
+
+
+def test_deploy_commands_need_a_health_check_and_secret_references(tmp_path):
+    base = repo_config(tmp_path)
+    with pytest.raises(ValueError, match="needs a healthCheck"):
+        repo_config(
+            tmp_path,
+            commands={**base.commands, "ship": RUN},
+            environments={"development": {"enabled": True, "deploy": "ship"}},
+        )
+    with pytest.raises(ValueError, match="unknown command"):
+        repo_config(tmp_path, environments={"development": {"enabled": True, "deploy": "nope", "healthCheck": "test"}})
+    with pytest.raises(ValueError, match="no inline secrets"):
+        repo_config(tmp_path, commands={**base.commands, "ship": {**RUN, "env": {"TOKEN": "s3cr3t"}}})
+    with pytest.raises(ValueError, match="invalid variable name"):
+        repo_config(tmp_path, commands={**base.commands, "ship": {**RUN, "env": {"PATH": "env:X"}}})
 
 
 @pytest.mark.parametrize(

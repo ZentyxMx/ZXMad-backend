@@ -1,0 +1,463 @@
+"""Releases (P3): promote one commit of a repository through its environments, for real.
+
+A release runs the operator's named commands, never a model's: the repository's checks at the
+commit (code runner, no network), then for each environment of the promotion chain up to the
+target an approval when the environment asks for one (always for production, critical), its
+`deploy` command and its `healthCheck`. A failed deploy or health check runs the environment's
+`rollback` command when it has one. Every step is recorded with its exit code and the tail of
+its output (credentials masked by the runner, key-like text redacted here), audited in the
+release's chain (`rls-…`) and streamed to the owner as `release` events.
+
+Guarantees: off unless MAD_DEPLOY_ENABLED; only commits on the repository's branch
+(`origin/<branch>`); one release per repository environment at a time (database lock); an
+idempotency key returns the same release; approvals are the Control Plane's (single use, bound to
+the action hash, expiry = no). A release interrupted by a restart is never resumed: it is marked
+`interrupted`, its locks are released and nothing runs again on its own.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from .approvals import Approvals
+from .code.repos import GitError, RepoConfig
+from .code.runner_client import Runner, RunnerError
+from .code.service import CodeService
+from .config import Settings
+from .deployments import PREDECESSOR, needs_approval, valid_commit
+from .events import EventBus
+from .llm import redact
+from .models import event, now_ms
+from .policy import Action, ActionClass, Risk
+from .store import ReleaseRow, Store
+
+log = logging.getLogger("mad.releases")
+
+ACTIVE = ("queued", "running", "waitingApproval")
+FINAL = ("succeeded", "failed", "rolledBack", "cancelled", "interrupted")
+OUTPUT_TAIL = 2_000
+HEARTBEAT_S = 30
+STALE_MS = 180_000
+
+
+class ReleaseError(ValueError):
+    """A request MAD refuses (the API answers 404 for `not found`, 409 otherwise)."""
+
+
+@dataclass(frozen=True)
+class _Scope:
+    """What approvals.open needs from a goal: the release is the approval's scope."""
+
+    id: str
+    owner_id: str
+
+
+def chain_to(environment: str) -> list[str]:
+    chain = [environment]
+    while chain[0] in PREDECESSOR:
+        chain.insert(0, PREDECESSOR[chain[0]])
+    return chain
+
+
+def view(row: ReleaseRow) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "repo": row.repo,
+        "commit": row.commit,
+        "environment": row.environment,
+        "state": row.state,
+        "createdAt": row.created_at,
+        "updatedAt": row.updated_at,
+        **row.data,
+    }
+
+
+class ReleaseService:
+    def __init__(
+        self,
+        settings: Settings,
+        store: Store,
+        code: CodeService,
+        approvals: Approvals,
+        bus: EventBus,
+        deploy_runner: Runner | None = None,
+    ):
+        self.s = settings
+        self.store = store
+        self.code = code
+        self.approvals = approvals
+        self.bus = bus
+        self.deploy_runner = deploy_runner or code.runner
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._cancel: dict[str, asyncio.Event] = {}
+
+    # ---- requests ------------------------------------------------------------------------------
+
+    def _config(self, repo: str, department_id: str) -> RepoConfig:
+        cfg = self.code.repo(repo, department_id)
+        if cfg is None:
+            raise ReleaseError("repository not found")
+        return cfg
+
+    def validate(self, repo: str, department_id: str, environment: str, commit: str) -> tuple[RepoConfig, list[str]]:
+        if not self.s.deploy_enabled:
+            raise ReleaseError("releases are disabled (MAD_DEPLOY_ENABLED)")
+        cfg = self._config(repo, department_id)
+        if not valid_commit(commit):
+            raise ReleaseError("commit must be a full 40 or 64 character hexadecimal id")
+        target = cfg.environments.get(environment)  # type: ignore[call-overload]
+        if target is None or not target.enabled:
+            raise ReleaseError(f"environment {environment!r} is not enabled for {repo}")
+        chain = chain_to(environment)
+        missing = [tier for tier in chain if not cfg.environments[tier].deployable]  # type: ignore[index]
+        if missing:
+            raise ReleaseError(f"no deploy command configured for: {', '.join(missing)}")
+        if not cfg.test_command and not cfg.verify:
+            raise ReleaseError("the repository has no test or verify command to check the commit")
+        return cfg, chain
+
+    def request(
+        self, employee: Any, repo: str, environment: str, commit: str, idempotency_key: str | None = None
+    ) -> dict[str, Any]:
+        cfg, chain = self.validate(repo, employee.department_id, environment, commit)
+        rid = f"rls-{uuid.uuid4().hex[:16]}"
+        checks = list(dict.fromkeys([*([cfg.test_command] if cfg.test_command else []), *cfg.verify]))
+        steps: list[dict[str, Any]] = [
+            {"id": "resolveCommit", "kind": "resolveCommit", "status": "pending"},
+            {"id": "checkout", "kind": "checkout", "status": "pending"},
+            *({"id": f"check:{c}", "kind": "check", "command": c, "status": "pending"} for c in checks),
+        ]
+        for tier in chain:
+            env = cfg.environments[tier]  # type: ignore[index]
+            if needs_approval(tier, env):
+                steps.append({"id": f"approval:{tier}", "kind": "approval", "environment": tier, "status": "pending"})
+            steps.append(
+                {
+                    "id": f"deploy:{tier}",
+                    "kind": "deploy",
+                    "environment": tier,
+                    "command": env.deploy,
+                    "status": "pending",
+                }
+            )
+            steps.append(
+                {
+                    "id": f"health:{tier}",
+                    "kind": "healthCheck",
+                    "environment": tier,
+                    "command": env.health_check,
+                    "status": "pending",
+                }
+            )
+        data = {"chain": chain, "steps": steps, "deployed": [], "rolledBack": [], "error": None, "instance": ""}
+        row, created = self.store.create_release(
+            {
+                "id": rid,
+                "owner_id": employee.id,
+                "department_id": employee.department_id,
+                "repo": repo,
+                "commit": commit,
+                "environment": environment,
+                "state": "queued",
+                "idempotency_key": idempotency_key,
+                "data": data,
+            }
+        )
+        if created:
+            self._audit(row, f"requested {repo}@{commit} to {environment} (chain {' > '.join(chain)})")
+            self._start(row.id)
+        return view(row)
+
+    def get(self, employee: Any, release_id: str) -> dict[str, Any]:
+        row = self.store.release(release_id)
+        if row is None or row.owner_id != employee.id:
+            raise ReleaseError("release not found")
+        return view(row)
+
+    def list_of(self, employee: Any) -> list[dict[str, Any]]:
+        return [view(r) for r in self.store.releases_of(employee.id)]
+
+    def cancel(self, employee: Any, release_id: str) -> dict[str, Any]:
+        """Stops before the next step and closes a waiting approval. A command already running
+        (a deploy in progress) is not interrupted."""
+        row = self.store.release(release_id)
+        if row is None or row.owner_id != employee.id:
+            raise ReleaseError("release not found")
+        if row.state not in ACTIVE:
+            raise ReleaseError(f"the release is already {row.state}")
+        if release_id in self._cancel:
+            self._cancel[release_id].set()
+        else:
+            # Running in another process (or lost): it sees the state on its next step.
+            data = dict(row.data, cancelRequested=True)
+            self.store.save_release(release_id, row.state, data)
+        self._audit(row, "cancellation requested by the owner", actor=employee.id)
+        return view(self.store.release(release_id) or row)
+
+    # ---- lifecycle -----------------------------------------------------------------------------
+
+    def recover(self) -> int:
+        """Marks releases nobody is driving any more as `interrupted` and frees their locks. A
+        release is never resumed: its deploy commands could repeat external effects."""
+        count = 0
+        for row in self.store.releases_in(ACTIVE):
+            if row.id in self._tasks or now_ms() - row.updated_at < STALE_MS:
+                continue
+            data = dict(row.data, error="MAD stopped during the release; nothing is resumed automatically")
+            for step in data["steps"]:
+                if step["status"] in ("running", "waiting"):
+                    step["status"] = "interrupted"
+                    if step.get("approvalId"):
+                        self.store.close_pending(step["approvalId"], "cancelled")
+            self.store.save_release(row.id, "interrupted", data)
+            self.store.unlock_environments(row.id)
+            self._audit(row, "interrupted: no process was driving it")
+            count += 1
+        return count
+
+    async def stop(self) -> None:
+        for event_ in self._cancel.values():
+            event_.set()
+        tasks = list(self._tasks.values())
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+
+    def _start(self, release_id: str) -> None:
+        self._cancel[release_id] = asyncio.Event()
+        task = asyncio.get_running_loop().create_task(self._drive(release_id))
+        self._tasks[release_id] = task
+
+    async def wait(self, release_id: str) -> None:
+        """Tests: until the release driven here finishes."""
+        task = self._tasks.get(release_id)
+        if task is not None:
+            await task
+
+    # ---- running -------------------------------------------------------------------------------
+
+    async def _drive(self, release_id: str) -> None:
+        row = self.store.release(release_id)
+        assert row is not None
+        data = dict(row.data, instance=self.s.instance_id)
+        state = "running"
+        heartbeat = asyncio.get_running_loop().create_task(self._heartbeat(release_id))
+        locked = False
+        try:
+            self._save(row, state, data)
+            if not self.store.lock_environments(row.repo, data["chain"], release_id):
+                self.recover()
+                if not self.store.lock_environments(row.repo, data["chain"], release_id):
+                    raise _Stop("failed", "another release is deploying to one of these environments")
+            locked = True
+            state = await self._run(row, data)
+        except _Stop as stop:
+            state, data["error"] = stop.state, stop.reason
+        except asyncio.CancelledError:
+            state, data["error"] = "interrupted", "MAD stopped during the release; nothing is resumed automatically"
+            for step in data["steps"]:
+                if step["status"] in ("running", "waiting"):
+                    step["status"] = "interrupted"
+        except Exception as e:
+            log.exception("release %s failed", release_id)
+            state, data["error"] = "failed", redact(f"{type(e).__name__}: {e}")[:500]
+        finally:
+            heartbeat.cancel()
+            if locked:
+                self.store.unlock_environments(release_id)
+            with contextlib.suppress(Exception):
+                await self.code.git.remove_goal(release_id)
+            self._save(row, state, data)
+            self._audit(row, f"finished: {state}" + (f" ({data['error']})" if data.get("error") else ""))
+            self._tasks.pop(release_id, None)
+            self._cancel.pop(release_id, None)
+
+    async def _run(self, row: ReleaseRow, data: dict[str, Any]) -> str:
+        cfg = self.code.repo(row.repo, row.department_id)
+        if cfg is None:
+            raise _Stop("failed", "the repository is no longer available to this department")
+        steps = {s["id"]: s for s in data["steps"]}
+
+        # The commit: fetched into the mirror and on the repository's branch.
+        self._check_cancel(row, data)
+        step = self._begin(row, data, steps["resolveCommit"])
+        try:
+            await self.code.git.sync(row.repo, cfg)
+        except GitError as e:
+            self._end(row, data, step, "failed", summary=redact(str(e))[:300])
+            raise _Stop("failed", "could not fetch the repository") from e
+        known, refs = await self.code.git.resolve_commit(row.repo, row.commit)
+        if not known or f"origin/{cfg.branch}" not in refs:
+            self._end(row, data, step, "failed", summary=f"not on origin/{cfg.branch}")
+            raise _Stop("failed", f"the commit is not on the repository's branch {cfg.branch}")
+        self._end(row, data, step, "passed", summary=f"on origin/{cfg.branch}")
+
+        self._check_cancel(row, data)
+        step = self._begin(row, data, steps["checkout"])
+        try:
+            await self.code.git.worktree(row.repo, cfg, row.id, "release", start_commit=row.commit)
+        except GitError as e:
+            self._end(row, data, step, "failed", summary=redact(str(e))[:300])
+            raise _Stop("failed", "could not check out the commit") from e
+        relative = f"tasks/{row.id}/release"
+        self._end(row, data, step, "passed")
+
+        for step in [s for s in data["steps"] if s["kind"] == "check"]:
+            self._check_cancel(row, data)
+            if not await self._command(row, data, step, self.code.runner, relative):
+                raise _Stop("failed", f"check `{step['command']}` failed at this commit")
+
+        for tier in data["chain"]:
+            env = cfg.environments[tier]  # type: ignore[index]
+            if not env.deployable:
+                raise _Stop("failed", f"the {tier} environment has no deploy command any more")
+            approval = steps.get(f"approval:{tier}")
+            if approval is not None or needs_approval(tier, env):
+                if approval is None:
+                    raise _Stop("failed", f"{tier} now requires an approval; request the release again")
+                self._check_cancel(row, data)
+                await self._approve(row, data, approval, tier, env.deploy or "")
+            self._check_cancel(row, data)
+            deployed = await self._command(row, data, steps[f"deploy:{tier}"], self.deploy_runner, relative)
+            healthy = deployed and await self._command(row, data, steps[f"health:{tier}"], self.deploy_runner, relative)
+            if not healthy:
+                if not deployed:
+                    self._skip(row, data, steps[f"health:{tier}"])
+                return await self._rollback(row, data, tier, env.rollback, relative)
+            data["deployed"].append(tier)
+            self._save(row, "running", data)
+            self._audit(row, f"{tier}: deployed and healthy")
+        return "succeeded"
+
+    async def _approve(
+        self, row: ReleaseRow, data: dict[str, Any], step: dict[str, Any], tier: str, command: str
+    ) -> None:
+        action = Action(
+            kind="deploy",
+            cls=ActionClass.EXTERNAL_SIDE_EFFECT,
+            actor="mad",
+            target=f"{row.repo}:{tier}",
+            summary=f"deploy {row.repo}@{row.commit[:12]} to {tier}",
+            risk=Risk.HIGH,
+            tags=frozenset({"production"}) if tier == "production" else frozenset(),
+            detail={"releaseId": row.id, "commit": row.commit, "environment": tier, "command": command},
+        )
+        card = {"kind": "deploy", "repo": row.repo, "environment": tier, "commit": row.commit, "releaseId": row.id}
+        scope = _Scope(row.id, row.owner_id)
+        approval = self.approvals.open(scope, None, "approval", card, action)  # type: ignore[arg-type]
+        step.update(status="waiting", approvalId=approval["id"], actionHash=approval["actionHash"], startedAt=now_ms())
+        self._save(row, "waitingApproval", data)
+        self.bus.publish(row.owner_id, event("approval", approval=approval))
+        result, outcome = await self.approvals.wait(approval, "approval", self._cancel[row.id])
+        step["finishedAt"] = now_ms()
+        if outcome == "decided" and result is True:
+            step["status"] = "approved"
+            self._save(row, "running", data)
+            self._audit(row, f"{tier}: deployment approved (hash {approval['actionHash'][:16]})", actor=row.owner_id)
+            return
+        step["status"] = {"decided": "denied", "cancelled": "cancelled"}.get(outcome, "expired")
+        self._save(row, "running", data)
+        self._audit(row, f"{tier}: deployment {step['status']}")
+        raise _Stop("cancelled", f"the {tier} deployment was {step['status']}; nothing was deployed there")
+
+    async def _rollback(
+        self, row: ReleaseRow, data: dict[str, Any], tier: str, command: str | None, relative: str
+    ) -> str:
+        failed = f"the {tier} deployment did not pass its health check"
+        if command is None:
+            data["error"] = f"{failed}; no rollback command is configured: {tier} may run the failed version"
+            return "failed"
+        step = {"id": f"rollback:{tier}", "kind": "rollback", "environment": tier, "command": command}
+        data["steps"].append(step)
+        if await self._command(row, data, step, self.deploy_runner, relative):
+            data["rolledBack"].append(tier)
+            data["error"] = f"{failed}; rolled back"
+            return "rolledBack"
+        data["error"] = f"{failed} and its rollback failed: {tier} needs a person"
+        return "failed"
+
+    async def _command(
+        self, row: ReleaseRow, data: dict[str, Any], step: dict[str, Any], runner: Runner, relative: str
+    ) -> bool:
+        self._begin(row, data, step)
+        try:
+            out = await runner.run(row.repo, step["command"], relative)
+        except RunnerError as e:
+            self._end(row, data, step, "failed", summary=redact(str(e))[:300])
+            return False
+        result = out.result
+        tail = redact((result.stdout + ("\n" + result.stderr if result.stderr else "")).strip())[-OUTPUT_TAIL:]
+        self._end(
+            row,
+            data,
+            step,
+            "passed" if result.ok else "failed",
+            exitCode=result.exit_code,
+            durationS=round(result.duration_s, 3),
+            timedOut=result.timed_out,
+            output=tail,
+        )
+        return result.ok
+
+    # ---- records -------------------------------------------------------------------------------
+
+    def _check_cancel(self, row: ReleaseRow, data: dict[str, Any]) -> None:
+        stored = self.store.release(row.id)
+        if self._cancel[row.id].is_set() or (stored is not None and stored.data.get("cancelRequested")):
+            for step in data["steps"]:
+                if step["status"] == "pending":
+                    step["status"] = "skipped"
+            raise _Stop("cancelled", "cancelled by the owner")
+
+    def _begin(self, row: ReleaseRow, data: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]:
+        step.update(status="running", startedAt=now_ms())
+        self._save(row, "running", data)
+        return step
+
+    def _end(self, row: ReleaseRow, data: dict[str, Any], step: dict[str, Any], status: str, **extra: Any) -> None:
+        step.update(status=status, finishedAt=now_ms(), **{k: v for k, v in extra.items() if v is not None})
+        self._save(row, "running", data)
+        detail = f"{step['id']}: {status}"
+        if "exitCode" in extra:
+            detail += f" (exit {extra['exitCode']}, {extra.get('durationS', 0)} s)"
+        self._audit(row, detail)
+
+    def _skip(self, row: ReleaseRow, data: dict[str, Any], step: dict[str, Any]) -> None:
+        step["status"] = "skipped"
+        self._save(row, "running", data)
+
+    def _save(self, row: ReleaseRow, state: str, data: dict[str, Any]) -> None:
+        stored = self.store.release(row.id)
+        if stored is not None and stored.data.get("cancelRequested"):
+            data["cancelRequested"] = True
+        self.store.save_release(row.id, state, data)
+        saved = self.store.release(row.id)
+        if saved is not None:
+            self.bus.publish(row.owner_id, event("release", release=view(saved)))
+
+    def _audit(self, row: ReleaseRow, detail: str, *, actor: str = "mad") -> None:
+        self.store.audit(row.id, row.owner_id, "release", None, detail, actor=actor, department_id=row.department_id)
+
+    async def _heartbeat(self, release_id: str) -> None:
+        """Keeps `updated_at` fresh while a long command runs, so no other process takes the
+        release for lost."""
+        while True:
+            await asyncio.sleep(HEARTBEAT_S)
+            row = self.store.release(release_id)
+            if row is None or row.state in FINAL:
+                return
+            self.store.save_release(release_id, row.state, row.data)
+
+
+class _Stop(Exception):
+    def __init__(self, state: str, reason: str):
+        super().__init__(reason)
+        self.state = state
+        self.reason = reason

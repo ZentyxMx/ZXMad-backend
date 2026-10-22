@@ -1,3 +1,6 @@
+from pathlib import Path
+
+import mad_api.store
 from mad_api.models import Goal, Task
 from mad_api.store import Store
 
@@ -133,3 +136,26 @@ def test_usage_by_employee_and_department(tmp_path):
     store.add_usage("e-2", "d-1", 50, 0.25)
     assert store.usage_today("e-1") == (100, 0.5)
     assert store.department_usage_today("d-1") == (150, 0.75)
+
+
+def test_migrations_build_exactly_the_models_schema_and_0008_reverts(tmp_path):
+    from alembic import command
+    from alembic.autogenerate import compare_metadata
+    from alembic.config import Config
+    from alembic.runtime.migration import MigrationContext
+    from sqlalchemy import inspect
+
+    from mad_api.store import Base
+
+    store = make_store(tmp_path)
+    with store.engine.connect() as conn:
+        diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+    assert diff == []
+    cfg = Config()
+    cfg.set_main_option("script_location", str(Path(mad_api.store.__file__).parent / "migrations"))
+    with store.engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0007")
+        assert not {"releases", "environment_locks"} & set(inspect(conn).get_table_names())
+        command.upgrade(cfg, "head")
+        assert {"releases", "environment_locks"} <= set(inspect(conn).get_table_names())

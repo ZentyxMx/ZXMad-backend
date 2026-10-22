@@ -214,6 +214,35 @@ class GoalCommandRow(Base):
     done_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
 
 
+class ReleaseRow(Base):
+    """A request to promote one commit of a repository up to an environment (releases.py).
+    `data` keeps the promotion chain, each step's record and the outcome."""
+
+    __tablename__ = "releases"
+    __table_args__ = (Index("ix_releases_idempotency", "owner_id", "idempotency_key", unique=True),)
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(64), index=True)
+    department_id: Mapped[str] = mapped_column(String(64), index=True)
+    repo: Mapped[str] = mapped_column(String(64))
+    commit: Mapped[str] = mapped_column(String(64))
+    environment: Mapped[str] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(20), index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_at: Mapped[int] = mapped_column(BigInteger, index=True)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class EnvironmentLockRow(Base):
+    """One release at a time per repository environment, across every API process."""
+
+    __tablename__ = "environment_locks"
+    repo: Mapped[str] = mapped_column(String(64), primary_key=True)
+    environment: Mapped[str] = mapped_column(String(16), primary_key=True)
+    release_id: Mapped[str] = mapped_column(String(40), index=True)
+    acquired_at: Mapped[int] = mapped_column(BigInteger)
+
+
 class RateHit(Base):
     """Requests per key and minute, shared by every API process (`MAD_RATE_LIMIT_SHARED`)."""
 
@@ -538,6 +567,72 @@ class Store:
             for r in rows:
                 r.done_at = now_ms()
             return rows
+
+    # ---- releases (P3) ----------------------------------------------------------------------
+
+    def create_release(self, row: dict[str, Any]) -> tuple[ReleaseRow, bool]:
+        """Stores a new release, or returns the one this owner created with the same idempotency
+        key. The flag tells whether it is new."""
+        key = row.get("idempotency_key")
+        if key:
+            with self.session() as s:
+                found = s.scalars(
+                    select(ReleaseRow).where(ReleaseRow.owner_id == row["owner_id"], ReleaseRow.idempotency_key == key)
+                ).first()
+                if found is not None:
+                    return found, False
+        try:
+            with self.session.begin() as s:
+                created = ReleaseRow(**row, created_at=now_ms(), updated_at=now_ms())
+                s.add(created)
+            return created, True
+        except IntegrityError:
+            with self.session() as s:
+                found = s.scalars(
+                    select(ReleaseRow).where(ReleaseRow.owner_id == row["owner_id"], ReleaseRow.idempotency_key == key)
+                ).first()
+            if found is None:
+                raise
+            return found, False
+
+    def save_release(self, release_id: str, state: str, data: dict[str, Any]) -> None:
+        with self.session.begin() as s:
+            row = s.get(ReleaseRow, release_id)
+            if row is not None:
+                row.state, row.data, row.updated_at = state, data, now_ms()
+
+    def release(self, release_id: str) -> ReleaseRow | None:
+        with self.session() as s:
+            return s.get(ReleaseRow, release_id)
+
+    def releases_of(self, owner_id: str, limit: int = 50) -> list[ReleaseRow]:
+        with self.session() as s:
+            return list(
+                s.scalars(
+                    select(ReleaseRow)
+                    .where(ReleaseRow.owner_id == owner_id)
+                    .order_by(ReleaseRow.created_at.desc())
+                    .limit(limit)
+                )
+            )
+
+    def releases_in(self, states: tuple[str, ...]) -> list[ReleaseRow]:
+        with self.session() as s:
+            return list(s.scalars(select(ReleaseRow).where(ReleaseRow.state.in_(states))))
+
+    def lock_environments(self, repo: str, environments: list[str], release_id: str) -> bool:
+        """All or nothing: False when another release holds any of them."""
+        try:
+            with self.session.begin() as s:
+                for env in environments:
+                    s.add(EnvironmentLockRow(repo=repo, environment=env, release_id=release_id, acquired_at=now_ms()))
+            return True
+        except IntegrityError:
+            return False
+
+    def unlock_environments(self, release_id: str) -> None:
+        with self.session.begin() as s:
+            s.execute(delete(EnvironmentLockRow).where(EnvironmentLockRow.release_id == release_id))
 
     # ---- shared request limit ---------------------------------------------------------------
 

@@ -13,13 +13,15 @@ prompts, and with credentials passed through the environment (never in argv or U
           "push": false,                            // true: an approved branch may be pushed (never `branch`)
           "commands": {
             "test": {"argv": ["python", "-m", "pytest", "-q"], "timeoutS": 600},
-            "lint": {"argv": ["ruff", "check", "."]}
+            "lint": {"argv": ["ruff", "check", "."]},
+            "deploy-dev": {"argv": ["python", "deploy.py", "dev"], "env": {"DEPLOY_TOKEN": "env:BILLING_DEV_TOKEN"}},
+            "health-dev": {"argv": ["python", "health.py", "dev"]}
           },
           "testCommand": "test",                    // run after every attempt of the fix loop
           "verify": ["lint", "test"],               // regression before the diff is offered
-          "environments": {                         // declarative only; no deployment is performed
-            "development": {"enabled": true},
-            "staging": {"enabled": true},
+          "environments": {                         // releases (releases.py, MAD_DEPLOY_ENABLED)
+            "development": {"enabled": true, "deploy": "deploy-dev", "healthCheck": "health-dev"},
+            "staging": {"enabled": true},           // without `deploy` a tier can be planned, not run
             "production": {"enabled": true, "approvalRequired": true}
           }
         }
@@ -73,8 +75,22 @@ class Command(BaseModel):
     memory_mb: int | None = Field(default=None, ge=256, le=131_072, alias="memoryMb")
     # Optional JUnit XML report written by the command, relative to the worktree.
     junit: str | None = None
+    # Variables only this command receives, as `env:NAME` of the runner's own environment
+    # (deployment credentials). The runner resolves them; MAD never sees the values and they are
+    # masked in the output it returns.
+    env: dict[str, str] = Field(default_factory=dict, max_length=20)
 
     model_config = {"populate_by_name": True, "extra": "forbid"}
+
+    @field_validator("env")
+    @classmethod
+    def _env_refs(cls, env: dict[str, str]) -> dict[str, str]:
+        for name, ref in env.items():
+            if not re.fullmatch(r"[A-Z_][A-Z0-9_]{0,63}", name) or name in ("HOME", "PATH", "TMPDIR", "TEMP", "TMP"):
+                raise ValueError(f"invalid variable name {name!r}")
+            if not re.fullmatch(r"env:[A-Za-z_][A-Za-z0-9_]{0,127}", ref):
+                raise ValueError(f'{name}: only "env:VARIABLE" references (no inline secrets)')
+        return env
 
     @field_validator("argv")
     @classmethod
@@ -88,8 +104,17 @@ class Command(BaseModel):
 class DeploymentEnvironmentConfig(BaseModel):
     enabled: bool = False
     approval_required: bool = Field(default=True, alias="approvalRequired")
+    # Named commands of the repository that deploy the checked-out commit, prove it is healthy and
+    # undo a failed deployment. Without `deploy` the tier can be planned but not released.
+    deploy: str | None = None
+    health_check: str | None = Field(default=None, alias="healthCheck")
+    rollback: str | None = None
 
     model_config = {"populate_by_name": True, "extra": "forbid"}
+
+    @property
+    def deployable(self) -> bool:
+        return self.enabled and self.deploy is not None
 
 
 class RepoConfig(BaseModel):
@@ -125,6 +150,12 @@ class RepoConfig(BaseModel):
         production = self.environments.get("production")
         if production is not None and not production.approval_required:
             raise ValueError("production environments must require approval")
+        for tier, env in self.environments.items():
+            for field, name in (("deploy", env.deploy), ("healthCheck", env.health_check), ("rollback", env.rollback)):
+                if name is not None and name not in self.commands:
+                    raise ValueError(f"{tier}.{field}: unknown command {name!r}")
+            if env.deploy is not None and env.health_check is None:
+                raise ValueError(f"{tier}: a deploy command needs a healthCheck command")
         for tier, predecessor in (("staging", "development"), ("production", "staging")):
             environment = self.environments.get(tier)
             previous = self.environments.get(predecessor)

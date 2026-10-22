@@ -230,8 +230,12 @@ compatibilidad quedan diferidas al bloque final de validación solicitado por el
 | `POST /v1/admin/employees/{id}/rotate` · `/revoke` · `/activate` · `PUT …/role` | | gestión de empleados del propio departamento (nunca a uno mismo, salvo rotar) |
 | `GET /v1/admin/usage` · `GET /v1/admin/audit?scope=admin\|kb` | — | uso del día y cadenas de auditoría del departamento |
 | `GET /v1/repos` | — | repositorios del departamento para el agente `code`: `[{name, branch, commands, testCommand, verify, push, claudeCode, cloudCode}]` (`cloudCode`: el operador permite el modelo de código en la nube en ese repo). `environments` es configuración declarativa del operador; se consulta con `GET /v1/environments` y no habilita despliegues |
-| `GET /v1/environments` | — | entornos habilitados en los repositorios del departamento, en orden de promoción: `[{repo, environment: "development"\|"staging"\|"production", approvalRequired, promotesFrom, deployable: false, reason}]`. MAD aún no tiene adaptadores de despliegue |
-| `POST /v1/deployments/plan` | `{repo, environment, commit}` (`commit`: id completo de 40 o 64 hex) | plan sin efectos: `{repo, environment, commit, promotionChain, executable: false, sideEffects: "none", blockers, steps}`. Resuelve el commit solo en el espejo local, sin `fetch` (`resolveCommit`: `verified` con las ramas que lo contienen, `failed` o `unknown` si el repositorio no se sincronizó); lista las comprobaciones (`testCommand` + `verify`) y la aprobación de cada entorno de la cadena. No construye, publica ni despliega nada: `executable` es `false` mientras no haya adaptador. 404 repositorio ajeno o desconocido; 409 entorno no habilitado; 422 commit inválido |
+| `GET /v1/environments` | — | entornos habilitados en los repositorios del departamento, en orden de promoción: `[{repo, environment: "development"\|"staging"\|"production", approvalRequired, promotesFrom, deployable, rollback, reason}]`. `deployable`: el entorno tiene comando `deploy` y `MAD_DEPLOY_ENABLED` está activo; `reason` explica lo contrario. `approvalRequired` siempre es `true` en production |
+| `POST /v1/deployments/plan` | `{repo, environment, commit}` (`commit`: id completo de 40 o 64 hex) | plan sin efectos: `{repo, environment, commit, promotionChain, executable, sideEffects: "none", blockers, steps}`. Resuelve el commit solo en el espejo local, sin `fetch` (`resolveCommit`: `verified` con las ramas que lo contienen; `failed` si no existe o no está en `origin/<branch>`; `unknown` si el repositorio no se sincronizó, que no bloquea porque la release hace `fetch`). Lista comprobaciones (`testCommand` + `verify`), aprobación y comandos `deploy`/`healthCheck`/`rollback` de cada entorno de la cadena. `executable`: `POST /v1/deployments` podría ejecutarlo ahora. 404 repositorio ajeno o desconocido; 409 entorno no habilitado; 422 commit inválido |
+| `POST /v1/deployments` | `{repo, environment, commit}`; cabecera opcional `Idempotency-Key` | 202, la release: `{id, repo, commit, environment, state, chain, steps, deployed, rolledBack, error, createdAt, updatedAt}`. Requiere `MAD_DEPLOY_ENABLED`, un comando `deploy` + `healthCheck` en cada entorno de la cadena y comprobaciones en el repositorio (409 si falta algo). Ver *Releases* |
+| `GET /v1/deployments` | — | las releases propias, recientes primero (50) |
+| `GET /v1/deployments/{id}` | — | una release propia (404 si es de otro empleado) |
+| `POST /v1/deployments/{id}/cancel` | — | se detiene antes del siguiente paso y cierra una aprobación pendiente; un comando en curso no se interrumpe. 409 si ya terminó |
 | `POST /v1/repos/import` | `{name, branch, commit?: SHA, files:[{path, content}]}` | `{repo, branch, commit, files}`: copia inmutable de texto elegida desde MADI, registrada para el departamento. Requiere código y `MAD_PROJECTS_ROOT`; máximo 3000 archivos, 1 millón de caracteres por archivo, 8 MB totales. Rechaza rutas privadas, Git interno y recorridos fuera del proyecto. Sin comandos ejecutables ni push. No cambia la carpeta local. |
 | `GET /v1/architectures` | — | plantillas para proyectos nuevos `[{id, name, description, stack, custom, commands}]` (`custom`: la arquitectura la escribe el empleado); `[]` sin `MAD_PROJECTS_ROOT` |
 | `POST /v1/projects` | `{name, architecture, customArchitecture?}` | `{repo, branch, architecture, commands}`: crea la carpeta en `MAD_PROJECTS_ROOT` con la plantilla, `ARCHITECTURE.md` y git en `main`, y la registra como repositorio del departamento; 409 sin `MAD_PROJECTS_ROOT`, 422 nombre inválido o repetido o bloqueado por el Safety Guard |
@@ -357,6 +361,46 @@ real leído y el próximo `offset` dentro del límite de respuesta; no omite lí
 Una aprobación es de un solo uso y caduca en `expiresAt`. Caducada, cuenta como **denegada**. Por
 HTTP y MCP el cliente debe enviar el `actionHash` de la tarjeta: sin él, o si no coincide con el
 de la acción, MAD no aplica la decisión (`{ok: false}`).
+
+## Releases (`MAD_DEPLOY_ENABLED`, P3)
+
+Una release promueve un commit de `origin/<branch>` por la cadena `development → staging → production`
+hasta el entorno pedido, ejecutando **comandos del operador** definidos en `code/repos.json`:
+
+```json
+"commands": {
+  "test": {"argv": ["python", "-m", "pytest", "-q"]},
+  "deploy-dev": {"argv": ["python", "deploy.py", "dev"], "env": {"KUBECONFIG": "env:KUBECONFIG_DEV"}},
+  "health-dev": {"argv": ["python", "health.py", "dev"]},
+  "rollback-dev": {"argv": ["python", "rollback.py", "dev"]}
+},
+"environments": {
+  "development": {"enabled": true, "approvalRequired": false, "deploy": "deploy-dev",
+                  "healthCheck": "health-dev", "rollback": "rollback-dev"}
+}
+```
+
+Pasos registrados en `steps` (estado, código de salida, duración y las últimas líneas de la salida):
+`resolveCommit` (fetch y comprobación de rama) → `checkout` (worktree en el commit) → `check:<cmd>` (en el
+runner de código, sin red) → por entorno: `approval:<env>` (cuando el entorno la pide; production siempre,
+crítica) → `deploy:<env>` → `health:<env>`. Si `deploy` o `healthCheck` fallan se ejecuta `rollback:<env>`
+(si existe) y la promoción se detiene: estado `rolledBack`, o `failed` cuando no hay rollback o falla.
+
+Estados: `queued`, `running`, `waitingApproval`, `succeeded`, `failed`, `rolledBack`, `cancelled`,
+`interrupted`. Los eventos `release` (`{type: "release", release}`) y `approval` (`kind: "deploy"`) llegan
+por `GET /v1/events`. Las aprobaciones se deciden con `POST /v1/approvals/{id}` y su `actionHash`.
+
+Garantías y límites:
+- Un solo despliegue a la vez por repositorio y entorno (bloqueo en la base de datos, entre procesos).
+- `Idempotency-Key` devuelve la misma release; un reintento nunca repite un despliegue.
+- Una release que se queda sin proceso (reinicio) pasa a `interrupted` y libera sus bloqueos; **nunca se
+  reanuda sola**. Cancelar no interrumpe un comando ya en marcha.
+- Las variables `env` de un comando son referencias `env:VAR` que resuelve el runner; MAD no ve sus
+  valores y el runner los enmascara (`[secret]`) en la salida.
+- `deploy`/`healthCheck`/`rollback` se ejecutan en `MAD_DEPLOY_RUNNER_URL` cuando está configurado (un
+  mad-runner con la red y credenciales de despliegue que monte el mismo `/work`), si no en el runner de código.
+- No construye ni publica artefactos por sí misma: si el despliegue necesita una imagen, el comando
+  `deploy` del operador la construye o la referencia por digest.
 
 ## Servidor MCP (`/mcp/`)
 

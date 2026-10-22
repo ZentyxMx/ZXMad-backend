@@ -102,8 +102,8 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P0-02 | Contratos MADI y negociación | IMPLEMENTED_UNVALIDATED: negociación exacta/dependencias en frontend y Rust, aislamiento de fallos y conexiones, SSE testResult y captura completa preparada; matriz de compatibilidad y recaptura al final |
 | P0-03 | Readiness granular | IMPLEMENTED_UNVALIDATED: sondas acotadas por endpoint, diagnósticos/duración, código en nube, invalidación de caché, cierre y UI con renovación limitada; alcance por proceso, validación al final |
 | P0-04 | ExecutionEvidence transversal | IMPLEMENTED_UNVALIDATED para ejecutores existentes: tareas, PC/integraciones, proveedores y paginación consistente; recibos de despliegue ligados a P3 |
-| P0-05 | Feature flags | PARTIAL: fábrica y continuidad secuencial |
-| P0-06 | Migraciones y compatibilidad | PARTIAL: JSON existente, sin tablas nuevas |
+| P0-05 | Feature flags | PARTIAL: fábrica, continuidad secuencial, skills/ECC, workflows y `MAD_DEPLOY_ENABLED` (releases); el resto se añade con su función, nunca como interruptor vacío |
+| P0-06 | Migraciones y compatibilidad | PARTIAL: `0008_releases` (releases, environment_locks) con downgrade; prueba que compara todas las migraciones con los modelos (`compare_metadata` sin diferencias) y revierte 0008. Falta probar en PostgreSQL |
 | P0-07 | Streaming y verificación visible | PARTIAL: retención y UI de calidad implementadas; validación pendiente |
 | P1-01 | Plantillas declarativas | IMPLEMENTED |
 | P1-02 | Validación de agentes | PARTIAL: TTL y presupuesto persistentes implementados; validación funcional pendiente |
@@ -120,18 +120,18 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P2-06 | Auto-fix | PARTIAL: ciclo de corrección acotado por configuración, regresión tras cambios y conservación del diff si se agotan intentos; validación funcional amplia pendiente |
 | P2-07 | Scanners de seguridad | PARTIAL: heurísticas y seguimiento acotado de fuentes a sumideros Python/JS/TS; inventario/auditoría OSV y actualizador manual; la cobertura queda limitada por análisis no interprocedimental y registros OSV incompatibles o incompletos |
 | P2-08 | Entregables completos | PARTIAL: manifiesto coteja paths únicos, blob IDs/tamaños Git y snapshot; evaluación QA cubre cada criterio con referencias al árbol y comprobaciones registradas, visible en MADI; es juicio del agente, no verificación objetiva, y falta validar calidad/cobertura funcional |
-| P3-01 | Modelo de entornos | PARTIAL: configuración declarativa por repositorio, `GET /v1/environments` y `POST /v1/deployments/plan` (plan sin efectos, `executable: false`); faltan secretRefs, healthChecks, rollbackPolicy y adaptadores |
-| P3-02 | Motor de releases | PENDING: el motor simulado de `a0f5dee` se revirtió el 2026-10-22 (resultados inventados, rompía la carga del servidor) |
-| P3-03 | Adaptadores CI/CD y despliegue | PENDING |
+| P3-01 | Modelo de entornos | PARTIAL: entornos por repositorio con `deploy`/`healthCheck`/`rollback`, aprobación (production siempre), `GET /v1/environments` y plan sin efectos; faltan actores permitidos por entorno y política de rollback de migraciones |
+| P3-02 | Motor de releases | IMPLEMENTED_UNVALIDATED: `releases.py` ejecuta commit → checks → aprobación → deploy → health → rollback con comandos reales (laboratorio con repositorio y scripts reales); falta construir/publicar artefacto (P3-06) y validar con infraestructura real |
+| P3-03 | Adaptadores CI/CD y despliegue | PARTIAL: adaptador genérico de comandos del operador (runner de despliegue opcional con red, `MAD_DEPLOY_RUNNER_URL`); sin adaptadores específicos GitHub Actions/GitLab/Azure DevOps/Kubernetes |
 | P3-04 | Generación CI/CD | PENDING |
-| P3-05 | Credenciales por entorno | PENDING |
-| P3-06 | Artefactos inmutables | PENDING |
-| P3-07 | QA desplegado | PENDING |
-| P3-08 | Producción aprobada | PENDING |
-| P3-09 | Rollback | PENDING |
-| P3-10 | Observabilidad de releases | PENDING |
-| P3-11 | Idempotencia de despliegues | PENDING |
-| P3-12 | Auditoría de releases | PENDING |
+| P3-05 | Credenciales por entorno | PARTIAL: variables `env:VAR` por comando resueltas en el runner, nunca vistas por MAD y enmascaradas en la salida; OIDC/Key Vault pendientes |
+| P3-06 | Artefactos inmutables | PENDING: el commit queda fijado en la acción aprobada, pero no hay digest/SBOM propios |
+| P3-07 | QA desplegado | PARTIAL: `healthCheck` obligatorio por entorno (smoke/e2e son comandos del operador) |
+| P3-08 | Producción aprobada | IMPLEMENTED: aprobación crítica siempre, de un solo uso, ligada al hash de repo, entorno, commit y comando; denegar no despliega nada ahí |
+| P3-09 | Rollback | PARTIAL: rollback automático con el comando del entorno si falla deploy o health; rollback manual de una release correcta y estrategia de migraciones pendientes |
+| P3-10 | Observabilidad de releases | PARTIAL: pasos con código de salida, duración y salida, eventos `release`; faltan métricas y vista en MADI |
+| P3-11 | Idempotencia de despliegues | IMPLEMENTED: `Idempotency-Key`, bloqueo por entorno entre procesos y releases nunca reanudadas tras reinicio (`interrupted`) |
+| P3-12 | Auditoría de releases | IMPLEMENTED: cadena `rls-…` con solicitud, aprobaciones (hash), cada paso y resultado |
 | P4-01 | Workspace MADI | PARTIAL: componentes existentes |
 | P4-02 | Herramientas locales y GUI | PARTIAL: pc_* existentes |
 | P4-03 | Seguridad de sesiones GUI | PENDING |
@@ -1177,7 +1177,8 @@ incremento; el detalle de cada uno va debajo.
 | # | Incremento | Estado |
 |---|---|---|
 | C1 | Runner sin escritura sobre `mirrors/` y el HOME de git de MAD | IMPLEMENTED_UNVALIDATED: `docker compose config` correcto en las tres variantes; sin daemon Docker en este equipo |
-| C2 | Motor de releases real con adaptador de comandos (P3-02, P3-07–P3-12) | EN CURSO |
+| C2 | Motor de releases real con adaptador de comandos (P3-02, P3-07–P3-12) | IMPLEMENTED_UNVALIDATED: laboratorio automatizado con comandos reales; sin infraestructura real |
+| C3 | Releases en MADI (lista, pasos, aprobaciones `deploy`) | EN CURSO |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1193,3 +1194,22 @@ incremento; el detalle de cada uno va debajo.
   cancelar los objetivos de código activos antes de actualizar.
 - Validación: `docker compose config` con perfiles gpu/claude, nvidiacode y pccode muestra los
   montajes esperados. No se levantaron contenedores (daemon Docker apagado).
+
+### C2 — Releases con comandos del operador (P3)
+
+- `releases.py`: `POST /v1/deployments` (+ `Idempotency-Key`), `GET /v1/deployments[/{id}]` y
+  `POST /v1/deployments/{id}/cancel`, detrás de `MAD_DEPLOY_ENABLED=false`. Flujo: fetch y commit en
+  `origin/<branch>` → worktree en el commit → `testCommand`/`verify` en el runner de código → por entorno
+  de la cadena: aprobación (production siempre, crítica) → `deploy` → `healthCheck` → si falla, `rollback`.
+- Comandos con `env: {"VAR": "env:NOMBRE"}`: el runner resuelve el valor, solo lo recibe ese comando y lo
+  enmascara (`[secret]`) en la salida. `MAD_DEPLOY_RUNNER_URL` permite un runner aparte con red.
+- Tablas `releases` y `environment_locks` (migración 0008). Un solo despliegue por entorno; una release
+  sin proceso pasa a `interrupted`, libera bloqueos y no se reanuda (evita repetir efectos externos).
+- `/v1/deployments/plan` y `/v1/environments` reflejan comandos configurados, flag y rama.
+- Validación: `test_releases.py` (7 pruebas) con un repositorio real y scripts de deploy/health/rollback
+  que escriben en una carpeta de "entornos": promoción completa con aprobaciones, health fallido con
+  rollback comprobado y promoción detenida, production denegada sin despliegue, idempotencia, flag,
+  commit fuera de rama, bloqueo e interrupción, y HTTP. Prueba de migraciones contra modelos. Suite MAD
+  **338 correctas, 7 omitidas**; Ruff y formato correctos.
+- Límites: no construye ni publica artefactos (lo hace el comando `deploy`); cancelar no corta un comando
+  en curso; sin métricas Prometheus de releases; sin prueba con Kubernetes/Azure reales ni PostgreSQL.

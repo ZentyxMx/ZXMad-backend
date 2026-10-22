@@ -112,7 +112,11 @@ def build_router(api: Api) -> APIRouter:
         if code is None:
             return []
         repos = code.all().for_department(emp.department_id)
-        return [env for name, cfg in sorted(repos.items()) for env in environments_of(name, cfg)]
+        return [
+            env
+            for name, cfg in sorted(repos.items())
+            for env in environments_of(name, cfg, deploy_enabled=svc().settings.deploy_enabled)
+        ]
 
     @router.post("/v1/deployments/plan")
     async def plan_deployment(body: DeploymentPlanIn, emp: Employee = Depends(employee)) -> dict[str, Any]:
@@ -124,7 +128,13 @@ def build_router(api: Api) -> APIRouter:
         known, refs = await code.git.resolve_commit(body.repo, body.commit)
         try:
             return deployment_plan(
-                body.repo, cfg, body.environment, body.commit, commit_known=known, containing_refs=refs
+                body.repo,
+                cfg,
+                body.environment,
+                body.commit,
+                commit_known=known,
+                containing_refs=refs,
+                deploy_enabled=svc().settings.deploy_enabled,
             )
         except DeploymentPlanError as e:
             raise HTTPException(409, str(e)) from e

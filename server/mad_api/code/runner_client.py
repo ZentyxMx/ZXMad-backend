@@ -9,12 +9,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
 import httpx
 
+from ..mcp_config import resolve
 from .exec import CommandResult, Limits, run_command
 from .repos import ReposConfig
 
@@ -64,11 +65,21 @@ async def execute(
         if not junit_file.is_relative_to(cwd):
             raise RunnerError("junit report outside the worktree")
         junit_file.unlink(missing_ok=True)
-    result = await run_command(cmd.argv[0], cmd.argv[1:], cwd, None, lim, home=home)
+    # The command's own variables (credentials) come from the runner's environment, here.
+    secrets = {name: resolve(ref) for name, ref in cmd.env.items()}
+    result = await run_command(cmd.argv[0], cmd.argv[1:], cwd, secrets or None, lim, home=home)
+    if values := [v for v in secrets.values() if len(v) >= 4]:
+        result = replace(result, stdout=mask(result.stdout, values), stderr=mask(result.stderr, values))
     junit = None
     if junit_file is not None and junit_file.is_file() and junit_file.stat().st_size < 5_000_000:
         junit = junit_file.read_text(encoding="utf-8", errors="replace")
     return RunOutput(result, junit)
+
+
+def mask(text: str, values: list[str]) -> str:
+    for value in sorted(values, key=len, reverse=True):
+        text = text.replace(value, "[secret]")
+    return text
 
 
 class Runner(Protocol):

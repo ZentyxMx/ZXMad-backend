@@ -172,6 +172,12 @@ class Settings(BaseSettings):
     projects_root: str | None = None
     runner_url: str | None = None
     runner_token: SecretStr | None = None
+    # Releases (releases.py): run the environments' deploy/healthCheck/rollback commands. Off by
+    # default. They run in this runner (another mad-runner instance, with the network and the
+    # credentials the deployments need); unset: the code runner above.
+    deploy_enabled: bool = False
+    deploy_runner_url: str | None = None
+    deploy_runner_token: SecretStr | None = None
     code_max_fix_iterations: int = Field(default=5, ge=1, le=10)
     code_command_timeout_s: int = Field(default=600, ge=5, le=3_600)
     code_cpu_s: int = Field(default=900, ge=10)

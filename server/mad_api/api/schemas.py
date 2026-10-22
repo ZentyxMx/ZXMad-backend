@@ -65,6 +65,10 @@ class DeploymentPlanIn(Camel):
     commit: str = Field(min_length=40, max_length=64)
 
 
+class DeploymentIn(DeploymentPlanIn):
+    pass
+
+
 class ProjectIn(Camel):
     """A new project from one of MAD's architecture templates (code/projects.py)."""
 
