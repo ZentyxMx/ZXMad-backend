@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass, field
 from xml.etree import ElementTree
 
+from .coverage import CoverageReport, parse_coverage
 from .exec import CommandResult
 from .sarif import SecurityReport, parse_sarif
 
@@ -28,6 +29,8 @@ class TestReport:
     summary: str = ""
     # A security scanner's SARIF report, normalized (code/sarif.py); None without one.
     security: SecurityReport | None = None
+    # The command's coverage report, normalized (code/coverage.py); None without one.
+    coverage: CoverageReport | None = None
 
     def dump(self) -> dict:
         out = {
@@ -42,6 +45,8 @@ class TestReport:
         }
         if self.security is not None:
             out["security"] = self.security.dump()
+        if self.coverage is not None:
+            out["coverage"] = self.coverage.dump()
         return out
 
     def for_agent(self, output_tail: str) -> str:
@@ -51,6 +56,8 @@ class TestReport:
             lines += [f"- {f}" for f in self.failures]
         if self.security is not None:
             lines.append(self.security.for_agent())
+        if self.coverage is not None:
+            lines.append(self.coverage.for_agent())
         if not self.passed:
             lines.append("Output (end):\n" + output_tail[-4_000:])
         return "\n".join(lines)
@@ -188,7 +195,9 @@ def parse_junit(xml: str) -> TestReport | None:
     )
 
 
-def parse(result: CommandResult, junit_xml: str | None = None, sarif: str | None = None) -> TestReport:
+def parse(
+    result: CommandResult, junit_xml: str | None = None, sarif: str | None = None, coverage: str | None = None
+) -> TestReport:
     """The report of one test run. The exit code wins over any parsed summary."""
     text = _ANSI.sub("", result.stdout + "\n" + result.stderr)
     report = (parse_junit(junit_xml) if junit_xml else None) or next(
@@ -202,4 +211,6 @@ def parse(result: CommandResult, junit_xml: str | None = None, sarif: str | None
         report.passed = False
     if sarif is not None:
         report.security = parse_sarif(sarif)
+    if coverage is not None:
+        report.coverage = parse_coverage(coverage)
     return report

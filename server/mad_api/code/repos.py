@@ -78,6 +78,8 @@ class Command(BaseModel):
     junit: str | None = None
     # Optional SARIF report a security scanner writes (Semgrep, Trivy…), relative to the worktree.
     sarif: str | None = None
+    # Optional coverage report the command writes (Cobertura XML or LCOV), relative to the worktree.
+    coverage: str | None = None
     # Variables only this command receives, as `env:NAME` of the runner's own environment
     # (deployment credentials). The runner resolves them; MAD never sees the values and they are
     # masked in the output it returns.

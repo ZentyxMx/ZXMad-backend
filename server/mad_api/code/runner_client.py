@@ -29,6 +29,7 @@ class RunOutput:
     result: CommandResult
     junit: str | None = None
     sarif: str | None = None
+    coverage: str | None = None
 
 
 MAX_REPORT_BYTES = 5_000_000
@@ -82,12 +83,13 @@ async def execute(
     )
     junit_file = _report(cwd, cmd.junit)
     sarif_file = _report(cwd, cmd.sarif)
+    coverage_file = _report(cwd, cmd.coverage)
     # The command's own variables (credentials) come from the runner's environment, here.
     secrets = {name: resolve(ref) for name, ref in cmd.env.items()}
     result = await run_command(cmd.argv[0], cmd.argv[1:], cwd, secrets or None, lim, home=home)
     if values := [v for v in secrets.values() if len(v) >= 4]:
         result = replace(result, stdout=mask(result.stdout, values), stderr=mask(result.stderr, values))
-    return RunOutput(result, _read(junit_file), _read(sarif_file))
+    return RunOutput(result, _read(junit_file), _read(sarif_file), _read(coverage_file))
 
 
 def mask(text: str, values: list[str]) -> str:
@@ -146,4 +148,5 @@ class HttpRunner:
             ),
             data.get("junit"),
             data.get("sarif"),
+            data.get("coverage"),
         )
