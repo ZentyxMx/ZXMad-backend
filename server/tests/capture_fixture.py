@@ -73,6 +73,9 @@ async def capture(client: httpx.AsyncClient) -> dict:
     async with asyncio.timeout(90), asyncio.TaskGroup() as group:
         group.create_task(listen())
         await ready.wait()
+        # Advisor goals stop at a proposed plan; executing before planning ends is a 409.
+        while (await get(f"/v1/goals/{gid}")).get("state") != "proposed":  # type: ignore[union-attr]
+            await asyncio.sleep(0.1)
         response = await client.post(f"/v1/goals/{gid}/execute")
         response.raise_for_status()
 
