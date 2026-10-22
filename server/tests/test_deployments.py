@@ -152,4 +152,8 @@ def test_environments_and_plans_over_http_stay_in_the_department(origin, tmp_pat
         assert r.status_code == 200, r.text
         assert r.json()["executable"] is False and r.json()["steps"][0]["status"] == "unknown"
         assert c.post("/v1/deployments/plan", json={**body, "commit": "abc"}, headers=ana_h).status_code == 422
+        ci = c.get("/v1/repos/calc/ci?provider=gitlab", headers=ana_h)
+        assert ci.status_code == 200 and ci.json()["path"] == ".gitlab-ci.yml"
+        assert c.get("/v1/repos/calc/ci", headers=eva_h).status_code == 404
+        assert c.get("/v1/repos/calc/ci?provider=jenkins", headers=ana_h).status_code == 422
         svc.store.engine.dispose()

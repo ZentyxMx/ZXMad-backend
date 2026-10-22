@@ -4,13 +4,14 @@ A2A agents and MCP servers."""
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from .. import metrics
 from ..agent_factory import AgentTemplateView
 from ..capabilities import Capabilities, inventory
+from ..ci import generate as generate_ci
 from ..code.imports import SnapshotIn, import_snapshot
 from ..code.projects import ProjectError, architectures
 from ..code.repos import GitError
@@ -104,6 +105,18 @@ def build_router(api: Api) -> APIRouter:
             if code is not None
             else []
         )
+
+    @router.get("/v1/repos/{name}/ci")
+    async def repo_ci(
+        name: str, provider: Literal["github", "gitlab"] = "github", emp: Employee = Depends(employee)
+    ) -> dict[str, Any]:
+        """A CI pipeline built from the repository's commands, for a person to review and commit.
+        No side effects: MAD neither writes nor runs it."""
+        code = svc().code
+        cfg = code.repo(name, emp.department_id) if code is not None else None
+        if cfg is None:
+            raise HTTPException(404, "repository not found")
+        return generate_ci(name, cfg, provider)
 
     @router.get("/v1/environments")
     async def environments(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:

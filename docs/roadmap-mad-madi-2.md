@@ -116,20 +116,20 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P2-02 | Equipos y coordinación de archivos | PARTIAL: escritores paralelos en worktrees separados convergen en un escritor final; inicialización/refresco de espejo Git serializado por repositorio; reintento integral probado y contrato HTTP/SSE cubierto; captura con servidor real y validación manual pendientes |
 | P2-03 | Contexto AST/LSP | PARTIAL: `repo_symbols` añade outline Python AST y patrones JS/TS (flechas genéricas y funciones generadoras), ocurrencias sintácticas multi-lenguaje; parser completo, resolución semántica y LSP pendientes |
 | P2-04 | Integración Git y PR | PARTIAL: commits en worktrees y push opcional por SHA con aprobación explícita; por decisión del usuario, MAD no crea PR automáticamente, que queda a cargo del operador |
-| P2-05 | QA unitarias/integración/e2e | PARTIAL: runner y parsers pytest/Cargo/Jest-Vitest/Go/JUnit; conteo de omitidas corregido; QA real y cobertura funcional pendientes |
+| P2-05 | QA unitarias/integración/e2e | PARTIAL: runner y parsers pytest/Cargo/Jest-Vitest/Go/JUnit; informes de cobertura Cobertura/LCOV normalizados en la evidencia (C6); detección de pruebas inestables y QA funcional amplio pendientes |
 | P2-06 | Auto-fix | PARTIAL: ciclo de corrección acotado por configuración, regresión tras cambios y conservación del diff si se agotan intentos; validación funcional amplia pendiente |
 | P2-07 | Scanners de seguridad | PARTIAL: heurísticas AST/léxicas y auditoría OSV local; informes SARIF de escáneres del operador (Semgrep, Trivy, CodeQL…) normalizados en la evidencia y en las indicaciones al agente (C5). MAD no instala escáneres: el operador los incluye en la imagen del runner. Falta validación con escáneres reales en Docker |
 | P2-08 | Entregables completos | PARTIAL: manifiesto coteja paths únicos, blob IDs/tamaños Git y snapshot; evaluación QA cubre cada criterio con referencias al árbol y comprobaciones registradas, visible en MADI; es juicio del agente, no verificación objetiva, y falta validar calidad/cobertura funcional |
 | P3-01 | Modelo de entornos | PARTIAL: entornos por repositorio con `deploy`/`healthCheck`/`rollback`, aprobación (production siempre), `GET /v1/environments` y plan sin efectos; faltan actores permitidos por entorno y política de rollback de migraciones |
 | P3-02 | Motor de releases | IMPLEMENTED_UNVALIDATED: `releases.py` ejecuta commit → checks → aprobación → deploy → health → rollback con comandos reales (laboratorio con repositorio y scripts reales); falta construir/publicar artefacto (P3-06) y validar con infraestructura real |
 | P3-03 | Adaptadores CI/CD y despliegue | PARTIAL: adaptador genérico de comandos del operador (runner de despliegue opcional con red, `MAD_DEPLOY_RUNNER_URL`); sin adaptadores específicos GitHub Actions/GitLab/Azure DevOps/Kubernetes |
-| P3-04 | Generación CI/CD | PENDING |
+| P3-04 | Generación CI/CD | IMPLEMENTED: `GET /v1/repos/{name}/ci` genera GitHub Actions o GitLab CI con los mismos comandos, informes SARIF/JUnit/Cobertura y secretos por nombre; YAML validado y sin inyección posible. No escribe ni ejecuta el pipeline (lo revisa y sube una persona) |
 | P3-05 | Credenciales por entorno | PARTIAL: variables `env:VAR` por comando resueltas en el runner, nunca vistas por MAD y enmascaradas en la salida; OIDC/Key Vault pendientes |
 | P3-06 | Artefactos inmutables | PENDING: el commit queda fijado en la acción aprobada, pero no hay digest/SBOM propios |
 | P3-07 | QA desplegado | PARTIAL: `healthCheck` obligatorio por entorno (smoke/e2e son comandos del operador) |
 | P3-08 | Producción aprobada | IMPLEMENTED: aprobación crítica siempre, de un solo uso, ligada al hash de repo, entorno, commit y comando; denegar no despliega nada ahí |
 | P3-09 | Rollback | PARTIAL: automático si falla deploy/health y manual (`POST /v1/deployments/{id}/rollback`, aprobación, rollback + health, solo si es el último cambio del entorno); estrategia de migraciones de base de datos pendiente |
-| P3-10 | Observabilidad de releases | PARTIAL: pasos con código de salida, duración y salida, eventos `release`, métricas `mad_releases_total`, `mad_release_steps_total`, `mad_release_command_seconds`; vista MADI en curso (C3) |
+| P3-10 | Observabilidad de releases | PARTIAL: pasos con código de salida, duración y salida, eventos `release`, métricas Prometheus y vista en MADI (historial en vivo y detalle por paso); faltan trazas y alertas |
 | P3-11 | Idempotencia de despliegues | IMPLEMENTED: `Idempotency-Key`, bloqueo por entorno entre procesos y releases nunca reanudadas tras reinicio (`interrupted`) |
 | P3-12 | Auditoría de releases | IMPLEMENTED: cadena `rls-…` con solicitud, aprobaciones (hash), cada paso y resultado |
 | P4-01 | Workspace MADI | PARTIAL: componentes existentes |
@@ -1178,10 +1178,13 @@ incremento; el detalle de cada uno va debajo.
 |---|---|---|
 | C1 | Runner sin escritura sobre `mirrors/` y el HOME de git de MAD | IMPLEMENTED_UNVALIDATED: `docker compose config` correcto en las tres variantes; sin daemon Docker en este equipo |
 | C2 | Motor de releases real con adaptador de comandos (P3-02, P3-07–P3-12) | IMPLEMENTED_UNVALIDATED: laboratorio automatizado con comandos reales; sin infraestructura real |
-| C3 | Releases en MADI (lista, pasos, aprobaciones `deploy`) | EN CURSO (agente; se reanudó tras el límite de sesión) |
+| C3 | Releases en MADI (lista, pasos, aprobaciones `deploy`) | IMPLEMENTED_UNVALIDATED: pruebas Vitest/Rust; falta prueba manual de escritorio |
 | C4 | Rollback manual de releases y métricas (P3-09, P3-10) | IMPLEMENTED: pruebas de laboratorio y de métricas |
 | C5 | Informes SARIF de escáneres del operador (P2-07) | IMPLEMENTED: pruebas con informes Semgrep/Trivy y ejecución real por el runner |
-| C6 | Informes de cobertura Cobertura/LCOV (P2-05) | EN CURSO |
+| C6 | Informes de cobertura Cobertura/LCOV (P2-05) | IMPLEMENTED |
+| C7 | Generación de pipelines CI (P3-04) | IMPLEMENTED |
+| C8 | Parada de emergencia de acciones en el PC en MADI (P4-03) | EN CURSO (agente) |
+| C9 | Observaciones multimedia compartidas entre procesos (P6-01) | EN CURSO |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1243,3 +1246,40 @@ incremento; el detalle de cada uno va debajo.
   **342 correctas, 7 omitidas**; Ruff y formato correctos.
 - Corrección de documentación: la nota sobre `departments` obligatorio estaba en la sección MCP de
   `servidor-mad.md`; ahora está en la de repositorios (MCP conserva `["*"]` por defecto).
+
+### C3 — Releases en MADI
+
+- Vista "Despliegues" visible solo si MAD anuncia `contracts.releases: 1`: entornos del departamento,
+  formulario (repo, entorno, commit completo) con vista previa del plan; "Desplegar" solo se habilita con un
+  plan ejecutable que corresponde exactamente al formulario. Historial en vivo por SSE (una copia antigua
+  nunca reemplaza a una más nueva), detalle por paso con salida como texto plano, cancelar y rollback con
+  doble confirmación solo en estados válidos.
+- Tarjetas de aprobación `deploy` con repo, entorno, commit corto y operación (desplegar/revertir);
+  production siempre crítica; se deciden con `actionHash`. Se rechaza una tarjeta cuyo `releaseId` no
+  coincide con `goalId`.
+- Rust: operaciones cerradas para entornos, plan, solicitud, lista, detalle, cancelación y rollback, con
+  validación de repo/entorno/commit/id, relay de eventos `release` e `Idempotency-Key` por llamada,
+  reutilizada en un reintento de red.
+- Validación MADI: `npm run check` 0 errores; Vitest **651 correctas** (25 nuevas); `cargo test` 263 + 6 +
+  13 + 32 correctas; clippy sin avisos. Commits MADI `b701f97`, `bbef921`. Pendiente: prueba manual de
+  escritorio contra un MAD con releases habilitadas.
+
+### C6 — Cobertura de pruebas
+
+- Un comando puede declarar `coverage` (Cobertura XML de coverage.py, Jest/Vitest o cargo-llvm-cov, o
+  LCOV). El runner devuelve el archivo y MAD guarda lo que midió la herramienta: tasa de líneas y ramas,
+  totales, número de archivos y los 10 menos cubiertos (`testResult.result.coverage`), y lo resume al agente.
+- Validación: `test_coverage.py` (Cobertura con totales por archivo y ramas, LCOV, rutas absolutas
+  reducidas, entradas inválidas y ejecución real por el runner). Suite MAD **344 correctas, 7 omitidas**.
+
+### C7 — Pipelines de CI generados (P3-04)
+
+- `GET /v1/repos/{name}/ci?provider=github|gitlab` devuelve `{provider, path, content, commands, warnings}`
+  con `testCommand`, `verify` y los comandos con informe SARIF; sube SARIF a GitHub code scanning y publica
+  JUnit/Cobertura en GitLab; mapea las variables `env` a secretos/variables con el mismo nombre. Excluye
+  deploy/health/rollback (las releases las ejecuta MAD con sus aprobaciones).
+- Todos los valores se emiten como cadenas JSON (válidas en YAML): la configuración no puede inyectar claves.
+  La clave `on` va entre comillas por YAML 1.1. No instala toolchains: lo advierte en `warnings`.
+- Validación: `test_ci.py` (GitHub y GitLab parseados con PyYAML, sin deploys, secretos, informes,
+  intento de inyección) y HTTP (departamento ajeno 404, proveedor desconocido 422). Suite MAD
+  **347 correctas, 7 omitidas**; Ruff y formato correctos.

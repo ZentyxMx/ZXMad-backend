@@ -216,8 +216,8 @@ Solo en el servidor GPU: el agente `code` usa el modelo propio y en modo nube es
 - `departments` es obligatorio en la práctica: un repositorio sin esa lista no lo puede usar
   ningún departamento (`["*"]` para todos).
 - Cada repositorio define **comandos con nombre** (argv sin shell): `testCommand` para el ciclo de
-  corrección y `verify` para la regresión. Un comando puede declarar `junit` (informe de pruebas)
-  y `sarif` (informe de un escáner de seguridad como Semgrep o Trivy, que el operador instala en
+  corrección y `verify` para la regresión. Un comando puede declarar `junit` (informe de pruebas),
+  `coverage` (Cobertura XML o LCOV) y `sarif` (informe de un escáner de seguridad como Semgrep o Trivy, que el operador instala en
   la imagen del runner); MAD normaliza el SARIF en la evidencia de la tarea y en las indicaciones
   al agente, y el código de salida sigue decidiendo si pasa. `env` da al comando variables
   `env:NOMBRE` del entorno del runner (credenciales), que MAD nunca ve.
