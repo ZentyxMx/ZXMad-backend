@@ -74,9 +74,7 @@ class ReadinessMonitor:
             else ()
         )
         connections = (
-            tuple((name, id(c), id(c.session), c.status) for name, c in svc.mcp.connections.items())
-            if svc.mcp
-            else ()
+            tuple((name, id(c), id(c.session), c.status) for name, c in svc.mcp.connections.items()) if svc.mcp else ()
         )
         remote = tuple((name, id(cfg)) for name, cfg in svc.remote.config.agents.items()) if svc.remote else ()
         endpoints = tuple(

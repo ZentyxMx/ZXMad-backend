@@ -184,8 +184,14 @@ class Tools(BrainBase):
                 {"prompt": prompt[:2_000], "seed": out.seed, "model": self.s.image_model},
             )
             await self._account(
-                run, task, Usage(), self.s.image_model, usd=self.s.usd_per_image, provider="nvidia",
-                operation="image", artifact_id=art.id,
+                run,
+                task,
+                Usage(),
+                self.s.image_model,
+                usd=self.s.usd_per_image,
+                provider="nvidia",
+                operation="image",
+                artifact_id=art.id,
             )
             metrics.TOOLS.labels("image_generate", "ok").inc()
             return f"Image saved as artifact {art.name} (seed {out.seed})."
@@ -218,8 +224,14 @@ class Tools(BrainBase):
                 {"source": source, "seed": out.seed, "model": self.s.video_model},
             )
             await self._account(
-                run, task, Usage(), self.s.video_model, usd=self.s.usd_per_video, provider="nvidia",
-                operation="video", artifact_id=art.id,
+                run,
+                task,
+                Usage(),
+                self.s.video_model,
+                usd=self.s.usd_per_video,
+                provider="nvidia",
+                operation="video",
+                artifact_id=art.id,
             )
             metrics.TOOLS.labels("video_generate", "ok").inc()
             return f"Video saved as artifact {art.name}."

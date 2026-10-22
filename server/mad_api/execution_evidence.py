@@ -65,12 +65,18 @@ def client_receipt(row: PendingRow, at: int) -> ClientReceipt:
         id=row.id,
         task_id=row.task_id,
         tool=tool,
-        source="pc" if tool.startswith("pc_") else "integration" if tool.startswith("int_")
-        else "mcp" if tool.startswith("mcp_") else "client",
+        source="pc"
+        if tool.startswith("pc_")
+        else "integration"
+        if tool.startswith("int_")
+        else "mcp"
+        if tool.startswith("mcp_")
+        else "client",
         outcome=outcome,
         # Never copy credentials, command bodies or arbitrary integration/MCP arguments.
         target=str(args.get("path") or args.get("source") or args.get("cwd") or "")[:2000]
-        if tool.startswith("pc_") else "",
+        if tool.startswith("pc_")
+        else "",
         destination=str(args.get("destination") or "")[:2000] if tool == "pc_move" else "",
         action_hash=row.action_hash,
         created_at=row.created_at,
@@ -139,8 +145,13 @@ class EvidencePage(Camel):
 
 def approval_receipt(row: PendingRow) -> ApprovalReceipt:
     return ApprovalReceipt(
-        approval_id=row.id, action_hash=row.action_hash, kind=str(row.view.get("kind", "approval")),
-        status=row.status, created_at=row.created_at, expires_at=row.expires_at, decided_at=row.decided_at,
+        approval_id=row.id,
+        action_hash=row.action_hash,
+        kind=str(row.view.get("kind", "approval")),
+        status=row.status,
+        created_at=row.created_at,
+        expires_at=row.expires_at,
+        decided_at=row.decided_at,
     )
 
 
@@ -157,12 +168,20 @@ def evidence_context(goal: Goal, approvals: list[PendingRow], clients: list[Pend
         "provider_receipts_truncated": goal.provider_receipts_total > len(goal.provider_receipts),
         "goal_approvals": [approval_receipt(row) for row in approvals[:500] if row.task_id is None],
     }
-    digest = hashlib.sha256(json.dumps(
-        {"goal": goal.dump(), "approvals": [row.dump() for row in approval_data],
-         "clients": [row.dump() for row in receipts], "clientsTruncated": len(clients) > 128,
-         "approvalsTruncated": len(approvals) > 500},
-        sort_keys=True, ensure_ascii=False, separators=(",", ":"),
-    ).encode()).hexdigest()
+    digest = hashlib.sha256(
+        json.dumps(
+            {
+                "goal": goal.dump(),
+                "approvals": [row.dump() for row in approval_data],
+                "clients": [row.dump() for row in receipts],
+                "clientsTruncated": len(clients) > 128,
+                "approvalsTruncated": len(approvals) > 500,
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
     return {**context, "snapshot_sha256": digest}
 
 
@@ -220,11 +239,7 @@ def task_evidence(goal: Goal, task: Task, approvals: list[PendingRow]) -> Execut
             failed_commands=failed,
             records=task.tests,
         ),
-        approvals=[
-            approval_receipt(a)
-            for a in approvals
-            if a.task_id == task.id
-        ],
+        approvals=[approval_receipt(a) for a in approvals if a.task_id == task.id],
         review=diff.get("review"),
         cost_usd=task.cost_usd,
         usage=task.usage,
