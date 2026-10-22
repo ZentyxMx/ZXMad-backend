@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from .code.runner_client import HttpRunner
 from .events import NatsEventBus
-from .media import NvidiaMedia
+from .media import ObservedMedia
 from .models import Camel, now_ms
 
 log = logging.getLogger("mad.readiness")
@@ -72,7 +72,7 @@ class ReadinessMonitor:
                 (c.status, c.checked_at, c.valid_until) if c else None
                 for c in (media.health("image"), media.health("video"))
             )
-            if isinstance(media, NvidiaMedia)
+            if isinstance(media, ObservedMedia)
             else ()
         )
         connections = (
@@ -160,7 +160,7 @@ class ReadinessMonitor:
     def _media(self, media) -> list[DependencyHealth]:
         checks = []
         for capability in ("image", "video"):
-            observation = media.health(capability) if isinstance(media, NvidiaMedia) else None
+            observation = media.health(capability) if isinstance(media, ObservedMedia) else None
             checks.append(
                 DependencyHealth(
                     id=f"media.{capability}",
@@ -293,7 +293,7 @@ class ReadinessMonitor:
             )
         )
         media = svc.brain.media
-        if isinstance(media, NvidiaMedia):
+        if isinstance(media, ObservedMedia):
             try:
                 # What the other API/worker processes observed (P6-01), bounded like a probe.
                 async with asyncio.timeout(PROBE_TIMEOUT_S):

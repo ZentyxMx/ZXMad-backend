@@ -60,7 +60,7 @@ def build_router(api: Api) -> APIRouter:
             "repos": len(s.code.repos.repos) if s.code is not None else 0,
             "media": {
                 "image": s.brain.media is not None,
-                "video": s.brain.media is not None,
+                "video": s.brain.media is not None and s.brain.media.supports_video,
                 "vision": bool(s.router.chain("vision")),
             },
         }

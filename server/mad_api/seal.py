@@ -21,6 +21,8 @@ def allowed_hosts(settings: Settings) -> frozenset[str]:
     hosts = {(urlsplit(e.url).hostname or "").lower() for e in settings.endpoints()}
     if settings.media_enabled:
         hosts |= {(urlsplit(u).hostname or "").lower() for u in (settings.media_url, settings.media_status_url)}
+    if settings.comfyui_enabled:
+        hosts.add((urlsplit(settings.comfyui_url).hostname or "").lower())
     hosts |= {h.strip().lower() for h in settings.seal_extra_hosts if h.strip()}
     hosts.discard("")
     return frozenset(hosts)

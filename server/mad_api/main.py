@@ -36,7 +36,8 @@ from .llm import OpenAICompat
 from .mcp_client import McpManager
 from .mcp_config import load as load_mcp
 from .mcp_server import ALL_SCOPES, Principal, auth_app, build_mcp
-from .media import NvidiaMedia
+from .media import NvidiaMedia, ObservedMedia
+from .media_comfy import ComfyMedia, load_workflow
 from .memory import Memory
 from .rag import KnowledgeBase
 from .releases import ReleaseService
@@ -168,8 +169,19 @@ def build_services(
     if remote is None:
         agents = load_agents(settings.a2a_agents)
         remote = RemoteAgents(agents) if agents.agents else None
-    media = None
-    if settings.media_enabled:
+    media: ObservedMedia | None = None
+    if settings.comfyui_enabled:
+        if not settings.comfyui_workflow:
+            raise RuntimeError("MAD_COMFYUI_ENABLED needs MAD_COMFYUI_WORKFLOW (a workflow in API format)")
+        media = ComfyMedia(
+            llm.http,
+            settings.comfyui_url,
+            load_workflow(settings.comfyui_workflow),
+            poll_timeout_s=settings.media_poll_timeout_s,
+            max_bytes=settings.max_media_bytes,
+            store=store,
+        )
+    elif settings.media_enabled:
         media = NvidiaMedia(
             llm.http,
             settings.media_key(),

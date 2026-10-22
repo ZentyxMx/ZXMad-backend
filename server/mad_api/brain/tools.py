@@ -232,15 +232,17 @@ class Tools(BrainBase):
                 await self._audit_async(run, "tool", task.id, f"image_generate {e.kind}", actor=task.agent)
                 return f"Image not generated: {e}"
             made["n"] += 1
+            model = self.s.comfyui_model if self.s.comfyui_enabled else self.s.image_model
+            ext = {"image/png": ".png", "image/webp": ".webp"}.get(out.mime_type, ".jpg")
             art = self._save_media(
                 run,
                 task,
                 "imagen",
-                ".jpg",
+                ext,
                 out.data,
                 "image",
                 out.mime_type,
-                {"prompt": prompt[:2_000], "seed": out.seed, "model": self.s.image_model},
+                {"prompt": prompt[:2_000], "seed": out.seed, "model": model},
             )
             await self._account(
                 run,
@@ -324,7 +326,7 @@ class Tools(BrainBase):
         note = f" Available images: {listing()}."
         if "image_generate" in agent_spec.media and self.media is not None:
             tools.append(ImageGenerateTool(generate_image))
-        if "video_generate" in agent_spec.media and self.media is not None:
+        if "video_generate" in agent_spec.media and self.media is not None and self.media.supports_video:
             t = VideoGenerateTool(generate_video)
             t.description += note
             tools.append(t)

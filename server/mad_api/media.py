@@ -91,30 +91,24 @@ def image_data_url(image: bytes, mime_type: str, max_side: int = 1536) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
-class NvidiaMedia:
-    def __init__(
-        self,
-        http: httpx.AsyncClient,
-        api_key: str,
-        base_url: str,
-        status_url: str,
-        image_model: str,
-        video_model: str,
-        poll_timeout_s: float = 600,
-        store=None,
-    ):
-        self.http = http
-        # Shared with the other API/worker processes through the database (store.py), so any of
-        # them reports what one of them observed. None: this process only.
+class ObservedMedia:
+    """What every media provider shares: passive health observations of real invocations, kept
+    per process and shared with the other processes through the database (store.py)."""
+
+    # The provider can turn an image into a video (`video`).
+    supports_video = False
+
+    def __init__(self, store=None):
+        # None: this process only.
         self.store = store
-        self._shared: dict[str, MediaObservation] = {}
-        self.api_key = api_key
-        self.base_url = base_url.rstrip("/")
-        self.status_url = status_url.rstrip("/")
-        self.image_model = image_model
-        self.video_model = video_model
-        self.poll_timeout_s = poll_timeout_s
         self._observations: dict[str, MediaObservation] = {}
+        self._shared: dict[str, MediaObservation] = {}
+
+    async def image(self, prompt: str, width: int, height: int, seed: int, cancelled: Callable[[], bool]) -> Generated:
+        raise NotImplementedError
+
+    async def video(self, image: bytes, seed: int, cancelled: Callable[[], bool]) -> Generated:
+        raise MediaError("unavailable", "this media provider does not generate video")
 
     def health(self, capability: Literal["image", "video"]) -> MediaObservation | None:
         """Passive receipt of an actual invocation; never invokes the provider for readiness. The
@@ -167,6 +161,30 @@ class NvidiaMedia:
         else:
             record("ready")
             return result
+
+
+class NvidiaMedia(ObservedMedia):
+    supports_video = True
+
+    def __init__(
+        self,
+        http: httpx.AsyncClient,
+        api_key: str,
+        base_url: str,
+        status_url: str,
+        image_model: str,
+        video_model: str,
+        poll_timeout_s: float = 600,
+        store=None,
+    ):
+        super().__init__(store)
+        self.http = http
+        self.api_key = api_key
+        self.base_url = base_url.rstrip("/")
+        self.status_url = status_url.rstrip("/")
+        self.image_model = image_model
+        self.video_model = video_model
+        self.poll_timeout_s = poll_timeout_s
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json"}

@@ -343,6 +343,12 @@ Con los modelos alojados de NVIDIA, la misma key:
   - `MAD_MEDIA_POLL_TIMEOUT_S` para el video;
   - `MAD_MAX_MEDIA_BYTES`.
 - Costo opcional por pieza: `MAD_USD_PER_IMAGE` y `MAD_USD_PER_VIDEO`.
+- **ComfyUI propio (opcional, P6-02):** con `MAD_COMFYUI_ENABLED=true`, `MAD_COMFYUI_URL` (incluido en el
+  sello) y `MAD_COMFYUI_WORKFLOW` (un workflow exportado en formato API con `"{{prompt}}"` y, si se quiere,
+  `"{{width}}"`, `"{{height}}"`, `"{{seed}}"`), las imágenes se generan en ese servidor en lugar de NVIDIA.
+  MAD rellena el workflow ya analizado (un prompt no puede cambiar el grafo), lo encola, sigue su
+  historial, descarga la imagen y comprueba que sea un PNG, JPEG o WebP real dentro de
+  `MAD_MAX_MEDIA_BYTES`. Cancelar la saca de la cola. Con ComfyUI no se ofrece video.
 - Prueba en vivo (gasta créditos): `tests/test_live_nvidia.py::test_media_image_video_and_vision`.
 
 ### A2A (fase 11.6)

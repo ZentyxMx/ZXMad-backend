@@ -26,7 +26,7 @@ from ..governance import DepartmentPolicy
 from ..guard import SafetyGuard, Verdict
 from ..llm import Completion, LlmError, OpenAICompat
 from ..mcp_client import McpManager, McpTool
-from ..media import NvidiaMedia
+from ..media import ObservedMedia
 from ..memory import Memory
 from ..models import (
     Artifact,
@@ -88,7 +88,7 @@ class BrainBase:
         artifacts_dir: Path,
         mcp: McpManager | None = None,
         code: CodeService | None = None,
-        media: NvidiaMedia | None = None,
+        media: ObservedMedia | None = None,
         remote: RemoteAgents | None = None,
         memory: Memory | None = None,
     ):

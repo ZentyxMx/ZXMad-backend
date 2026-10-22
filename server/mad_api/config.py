@@ -210,6 +210,12 @@ class Settings(BaseSettings):
     usd_per_image: float = Field(default=0.0, ge=0)
     usd_per_video: float = Field(default=0.0, ge=0)
     max_media_bytes: int = Field(default=50_000_000, ge=1_000_000)
+    # Optional ComfyUI server for images instead of NVIDIA (media_comfy.py): its URL and a workflow
+    # in API format with "{{prompt}}" (and optionally "{{width}}", "{{height}}", "{{seed}}").
+    comfyui_enabled: bool = False
+    comfyui_url: str = "http://comfyui:8188"
+    comfyui_workflow: str | None = None
+    comfyui_model: str = "comfyui"
 
     # Memory (phase 11.7): verified answers are remembered for their employee (auto) and agents
     # can search them; decisions can be shared with the department.
