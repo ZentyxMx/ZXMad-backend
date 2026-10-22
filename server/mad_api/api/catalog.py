@@ -14,10 +14,12 @@ from ..capabilities import Capabilities, inventory
 from ..code.imports import SnapshotIn, import_snapshot
 from ..code.projects import ProjectError, architectures
 from ..code.repos import GitError
+from ..deployments import DeploymentPlanError, environments_of
+from ..deployments import plan as deployment_plan
 from ..readiness import Readiness
 from ..store import Employee
 from .deps import Api, guarded
-from .schemas import ProjectIn
+from .schemas import DeploymentPlanIn, ProjectIn
 
 log = logging.getLogger("mad")
 
@@ -102,6 +104,30 @@ def build_router(api: Api) -> APIRouter:
             if code is not None
             else []
         )
+
+    @router.get("/v1/environments")
+    async def environments(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
+        """Deployment environments the operator declared on the department's repositories."""
+        code = svc().code
+        if code is None:
+            return []
+        repos = code.all().for_department(emp.department_id)
+        return [env for name, cfg in sorted(repos.items()) for env in environments_of(name, cfg)]
+
+    @router.post("/v1/deployments/plan")
+    async def plan_deployment(body: DeploymentPlanIn, emp: Employee = Depends(employee)) -> dict[str, Any]:
+        """What promoting a commit would take. No side effects; nothing is deployed (P3, plan only)."""
+        code = svc().code
+        cfg = code.repo(body.repo, emp.department_id) if code is not None else None
+        if code is None or cfg is None:
+            raise HTTPException(404, "repository not found")
+        known, refs = await code.git.resolve_commit(body.repo, body.commit)
+        try:
+            return deployment_plan(
+                body.repo, cfg, body.environment, body.commit, commit_known=known, containing_refs=refs
+            )
+        except DeploymentPlanError as e:
+            raise HTTPException(409, str(e)) from e
 
     @router.get("/v1/architectures")
     async def list_architectures(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
