@@ -103,7 +103,8 @@ class Answer(BrainBase):
             rounds = 0
             while (
                 v is not None
-                and (v.unsupported or v.contradicted)
+                # Sources that disagree ask for one rewrite that says so; later rounds only fix claims.
+                and (v.unsupported or v.contradicted or (v.conflicts and rounds == 0))
                 and rounds < self.s.verify_rounds
                 and await self._ask_budget(run)
             ):
@@ -235,7 +236,10 @@ class Answer(BrainBase):
         g.answer = fixed
         g.verification, g.verification_answer_sha256 = None, None
         self._save_answer(run, fixed, corrected=True)
-        detail = f"answer corrected ({v.unsupported} unsupported, {v.contradicted} contradicted)"
+        detail = (
+            f"answer corrected ({v.unsupported} unsupported, {v.contradicted} contradicted, "
+            f"{len(v.conflicts)} source conflicts)"
+        )
         await self._audit_async(run, "goal", task.id, detail)
         return fixed
 
@@ -272,14 +276,21 @@ class Answer(BrainBase):
             g.verification = v
             g.verification_answer_sha256 = answer_digest(answer)
             task.state, task.ended_at, task.result = "done", now_ms(), v.summary
+            counts = (
+                f"supported={v.supported} unsupported={v.unsupported} contradicted={v.contradicted} "
+                f"conflicts={len(v.conflicts)}"
+            )
             self._log(
-                run, task, "info", f"supported={v.supported} unsupported={v.unsupported} contradicted={v.contradicted}"
+                run,
+                task,
+                "info",
+                counts,
             )
             await self._audit_async(
                 run,
                 "verify",
                 task.id,
-                f"supported={v.supported} unsupported={v.unsupported} contradicted={v.contradicted}",
+                counts,
                 actor="verifier",
             )
         self._emit_task(run, task)

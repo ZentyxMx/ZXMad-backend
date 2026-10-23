@@ -142,7 +142,7 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P4-08 | Voz | PENDING |
 | P4-09 | Proveedores por SO | PENDING |
 | P5-01 | Browser research | PARTIAL: `web_fetch` del agente research (C11): HTTPS, allowlist de dominios del operador también en redirecciones, sin JavaScript ni cookies, 1 MB/15 s, límite por tarea, apagado por defecto. Sin navegador real (Playwright/Browser Use) |
-| P5-02 | Fuentes y contradicciones | PARTIAL: extractos web citables `[S#]` con URL, título, `retrievedAt` y `trust: web`, verificados como el resto y visibles en MADI; detección explícita de contradicciones entre fuentes pendiente |
+| P5-02 | Fuentes y contradicciones | IMPLEMENTED_UNVALIDATED: extractos web con URL y `retrievedAt` (C11) y conflictos entre fuentes en la verificación con una reescritura que los declara (C14); falta mostrarlos en MADI y validar con modelos reales |
 | P5-03 | Inyección web | PARTIAL: cada página pasa el Safety Guard y llega al agente marcada como contenido de terceros no confiable; la allowlist es la única salida a internet; evaluación con un corpus de inyecciones pendiente |
 | P5-04 | Memoria por proyecto | IMPLEMENTED: cada recuerdo guarda su proyecto (`repo:<nombre>` o `local:<id>`) y caducidad opcional (`MAD_MEMORY_TTL_DAYS`); el recuerdo prioriza el proyecto del objetivo (C13) |
 | P5-05 | Calidad de memoria | PARTIAL: exclusión automática de unsupported |
@@ -1189,7 +1189,8 @@ incremento; el detalle de cada uno va debajo.
 | C11 | Investigación web acotada del agente research (P5-01..03) | IMPLEMENTED: pruebas con transporte simulado; sin sitios reales |
 | C12 | Adaptador ComfyUI opcional para imágenes (P6-02, P6-05) | IMPLEMENTED_UNVALIDATED: ComfyUI simulado; sin servidor real |
 | C13 | Memoria por proyecto y ranking por recencia (P5-04, P5-06) | IMPLEMENTED |
-| C14 | Conflictos entre fuentes en la verificación (P5-02) | EN CURSO |
+| C14 | Conflictos entre fuentes en la verificación (P5-02) | IMPLEMENTED |
+| C15 | Pruebas inestables (flaky) en comprobaciones requeridas (P2-05) | EN CURSO |
 | C17 | Línea de tiempo de agentes en MADI (P4-07) | IMPLEMENTED_UNVALIDATED |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
@@ -1378,3 +1379,14 @@ evidencia (logs, IDs de objetivo/release, capturas) en esta sección.
 - Datos que MAD aún no envía (pendiente en el backend): `createdAt`/`decidedAt` de aprobaciones ya
   decididas en la evidencia, tiempos por intento, uso por tarea en el objetivo/SSE y plantilla en la tarea.
 - Validación MADI: `npm run check` 0 errores; Vitest **665 correctas**. Commit MADI `7031ce6`.
+
+### C14 — Conflictos entre fuentes (P5-02)
+
+- El verificador lista, además de las afirmaciones, `conflicts`: puntos en que dos o más extractos dicen cosas
+  distintas, con el tema, los ids (al menos dos válidos y distintos) y una nota; se descartan ids desconocidos y
+  se limitan a 10. `verification.conflicts` es aditivo (`[]` en objetivos anteriores).
+- Con conflictos, la primera ronda de corrección pide a la síntesis decir explícitamente que las fuentes no
+  coinciden y citar cada lado; las rondas siguientes solo corrigen afirmaciones (no se gastan rondas porque el
+  verificador siga viendo el desacuerdo). Recuentos en log y auditoría (`conflicts=N`).
+- Validación: `test_conflicts.py` (parseo, límites, compatibilidad, y objetivo con dos documentos en desacuerdo
+  que recibe exactamente una reescritura). Suite MAD **368 correctas, 7 omitidas**; Ruff y formato correctos.

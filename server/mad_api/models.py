@@ -176,12 +176,21 @@ class ClaimCheck(Camel):
     note: str = ""
 
 
+class SourceConflict(Camel):
+    """Two or more excerpts that disagree about the same point, whatever the answer says (P5-02)."""
+
+    topic: str
+    sources: list[str]
+    note: str = ""
+
+
 class Verification(Camel):
     supported: int
     unsupported: int
     contradicted: int
     claims: list[ClaimCheck]
     summary: str
+    conflicts: list[SourceConflict] = Field(default_factory=list)
 
 
 class Artifact(Camel):
