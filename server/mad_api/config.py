@@ -184,6 +184,10 @@ class Settings(BaseSettings):
     deploy_runner_url: str | None = None
     deploy_runner_token: SecretStr | None = None
     code_max_fix_iterations: int = Field(default=5, ge=1, le=10)
+    # A failed regression/verification check is run again on the same tree this many times; one that
+    # then passes is "flaky". `fail` (default) still blocks and says so; `pass` accepts it, flagged.
+    code_flaky_reruns: int = Field(default=1, ge=0, le=3)
+    code_flaky_policy: Literal["fail", "pass"] = "fail"
     code_command_timeout_s: int = Field(default=600, ge=5, le=3_600)
     code_cpu_s: int = Field(default=900, ge=10)
     code_memory_mb: int = Field(default=4_096, ge=256)

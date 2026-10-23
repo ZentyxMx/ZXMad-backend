@@ -116,7 +116,7 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P2-02 | Equipos y coordinación de archivos | PARTIAL: escritores paralelos en worktrees separados convergen en un escritor final; inicialización/refresco de espejo Git serializado por repositorio; reintento integral probado y contrato HTTP/SSE cubierto; captura con servidor real y validación manual pendientes |
 | P2-03 | Contexto AST/LSP | PARTIAL: `repo_symbols` añade outline Python AST y patrones JS/TS (flechas genéricas y funciones generadoras), ocurrencias sintácticas multi-lenguaje; parser completo, resolución semántica y LSP pendientes |
 | P2-04 | Integración Git y PR | PARTIAL: commits en worktrees y push opcional por SHA con aprobación explícita; por decisión del usuario, MAD no crea PR automáticamente, que queda a cargo del operador |
-| P2-05 | QA unitarias/integración/e2e | PARTIAL: runner y parsers pytest/Cargo/Jest-Vitest/Go/JUnit; informes de cobertura Cobertura/LCOV normalizados en la evidencia (C6); detección de pruebas inestables y QA funcional amplio pendientes |
+| P2-05 | QA unitarias/integración/e2e | PARTIAL: runner y parsers pytest/Cargo/Jest-Vitest/Go/JUnit; cobertura Cobertura/LCOV (C6); detección de pruebas inestables en comprobaciones requeridas con política `fail`/`pass` (C15); QA funcional amplio pendiente |
 | P2-06 | Auto-fix | PARTIAL: ciclo de corrección acotado por configuración, regresión tras cambios y conservación del diff si se agotan intentos; validación funcional amplia pendiente |
 | P2-07 | Scanners de seguridad | PARTIAL: heurísticas AST/léxicas y auditoría OSV local; informes SARIF de escáneres del operador (Semgrep, Trivy, CodeQL…) normalizados en la evidencia y en las indicaciones al agente (C5). MAD no instala escáneres: el operador los incluye en la imagen del runner. Falta validación con escáneres reales en Docker |
 | P2-08 | Entregables completos | PARTIAL: manifiesto coteja paths únicos, blob IDs/tamaños Git y snapshot; evaluación QA cubre cada criterio con referencias al árbol y comprobaciones registradas, visible en MADI; es juicio del agente, no verificación objetiva, y falta validar calidad/cobertura funcional |
@@ -138,7 +138,7 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P4-04 | Automatización accesible y verificable | PENDING |
 | P4-05 | Terminal controlada | PARTIAL: herramientas existentes |
 | P4-06 | Control remoto | PENDING |
-| P4-07 | UX de agentes | IMPLEMENTED_UNVALIDATED: línea de tiempo por objetivo en MADI con eje común, estado, intentos, dependencias que esperan, tokens/costo por tarea y total, esperas de aprobación, errores y cancelar/reintentar (C17); falta prueba manual |
+| P4-07 | UX de agentes | IMPLEMENTED_UNVALIDATED: línea de tiempo por objetivo en MADI con eje común, estado, intentos, dependencias, plantilla, tokens/costo en vivo por tarea y total, espera real de aprobaciones (pendientes y decididas), errores y cancelar/reintentar (C17); historial por intento no lo envía MAD; falta prueba manual |
 | P4-08 | Voz | PENDING |
 | P4-09 | Proveedores por SO | PENDING |
 | P5-01 | Browser research | PARTIAL: `web_fetch` del agente research (C11): HTTPS, allowlist de dominios del operador también en redirecciones, sin JavaScript ni cookies, 1 MB/15 s, límite por tarea, apagado por defecto. Sin navegador real (Playwright/Browser Use) |
@@ -1190,7 +1190,7 @@ incremento; el detalle de cada uno va debajo.
 | C12 | Adaptador ComfyUI opcional para imágenes (P6-02, P6-05) | IMPLEMENTED_UNVALIDATED: ComfyUI simulado; sin servidor real |
 | C13 | Memoria por proyecto y ranking por recencia (P5-04, P5-06) | IMPLEMENTED |
 | C14 | Conflictos entre fuentes en la verificación (P5-02) | IMPLEMENTED |
-| C15 | Pruebas inestables (flaky) en comprobaciones requeridas (P2-05) | EN CURSO |
+| C15 | Pruebas inestables (flaky) en comprobaciones requeridas (P2-05) | IMPLEMENTED |
 | C17 | Línea de tiempo de agentes en MADI (P4-07) | IMPLEMENTED_UNVALIDATED |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
@@ -1390,3 +1390,20 @@ evidencia (logs, IDs de objetivo/release, capturas) en esta sección.
   verificador siga viendo el desacuerdo). Recuentos en log y auditoría (`conflicts=N`).
 - Validación: `test_conflicts.py` (parseo, límites, compatibilidad, y objetivo con dos documentos en desacuerdo
   que recibe exactamente una reescritura). Suite MAD **368 correctas, 7 omitidas**; Ruff y formato correctos.
+
+### C15 — Pruebas inestables (P2-05)
+
+- Una comprobación requerida (regresión o verificación del workflow) que falla se repite sobre el mismo árbol
+  `MAD_CODE_FLAKY_RERUNS` veces (1 por defecto). Si una repetición pasa, la entrada queda `flaky: true`, se
+  audita (`failed, then passed on rerun N`) y se cuenta en métricas. Con `MAD_CODE_FLAKY_POLICY=fail` (por
+  defecto) la tarea sigue bloqueada con el motivo; con `pass` continúa marcada. Los errores del runner y las
+  pruebas del ciclo de corrección no se repiten.
+- Validación: `test_flaky.py` con un comando real que falla la primera vez y pasa después (política `fail` sin
+  aprobación de apply, `pass` con apply, y sin repeticiones). Suite MAD **371 correctas, 7 omitidas**.
+
+### C17 (seguimiento) — Datos de la línea de tiempo
+
+- MAD ya enviaba por tarea `usage`, `costUsd`, `templateId/Version`, `startedAt/endedAt`, y en la evidencia las
+  aprobaciones con `createdAt/decidedAt`; los parsers de MADI los descartaban. Ahora la línea de tiempo usa el
+  uso de cada tarea en vivo por SSE (la evidencia queda como respaldo), muestra la plantilla y la espera real de
+  las aprobaciones decididas. Vitest **669 correctas**; commit MADI `5b066c3`.

@@ -52,7 +52,7 @@ class CodeFlow(BrainBase):
         if before.tree != tree or not commands:
             raise Blocked("workflow verification requires the reviewed tree and configured checks")
         for command in commands:
-            report, _ = await self._run_named(run, task, command, "workflow verification")
+            report = await self._run_check(run, task, command, "workflow verification")
             if not report.passed:
                 raise Blocked(f"workflow verification `{command}` failed: {report.summary}")
         after = await self.code.git.diff(path)
@@ -256,6 +256,30 @@ class CodeFlow(BrainBase):
         )
         metrics.TOOLS.labels("repo_run", "ok" if report.passed else "failed").inc()
         return report, output
+
+    async def _run_check(self, run: Run, task: Task, command: str, phase: str) -> testparse.TestReport:
+        """A required check, run again on the same tree when it fails (MAD_CODE_FLAKY_RERUNS). Failing
+        and then passing without changes is flaky: recorded on the evidence and the audit, and
+        accepted only with MAD_CODE_FLAKY_POLICY=pass."""
+        report, _ = await self._run_named(run, task, command, phase)
+        if report.passed or report.framework == "runner":
+            return report
+        failed = report
+        for n in range(1, self.s.code_flaky_reruns + 1):
+            report, _ = await self._run_named(run, task, command, f"{phase} rerun {n}")
+            if report.passed:
+                task.tests[-1]["flaky"] = True
+                self._save(run)
+                await self._audit_async(
+                    run, "test", task.id, f"{command} ({phase}) flaky: failed, then passed on rerun {n}", actor="mad"
+                )
+                metrics.TOOLS.labels("repo_run", "flaky").inc()
+                if self.s.code_flaky_policy == "pass":
+                    report.summary = f"{report.summary} (flaky: failed once, passed on rerun)"
+                    return report
+                failed.summary = f"{failed.summary} (flaky: passed on rerun {n}; MAD_CODE_FLAKY_POLICY=fail)"
+                return failed
+        return report
 
     async def _code_flow(
         self,
@@ -581,7 +605,7 @@ class CodeFlow(BrainBase):
                 "and needs a person"
             )
         for command in repo.verify:
-            report, _ = await self._run_named(run, task, command, "regression")
+            report = await self._run_check(run, task, command, "regression")
             if not report.passed:
                 raise Blocked(f"regression check `{command}` failed: {report.summary}")
         if task.template_id:

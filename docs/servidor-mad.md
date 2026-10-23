@@ -221,6 +221,10 @@ Solo en el servidor GPU: el agente `code` usa el modelo propio y en modo nube es
   la imagen del runner); MAD normaliza el SARIF en la evidencia de la tarea y en las indicaciones
   al agente, y el código de salida sigue decidiendo si pasa. `env` da al comando variables
   `env:NOMBRE` del entorno del runner (credenciales), que MAD nunca ve.
+- Una comprobación de regresión o de verificación que falla se repite sobre el mismo árbol
+  (`MAD_CODE_FLAKY_RERUNS`, 1 por defecto). Si entonces pasa, queda marcada `flaky` en la evidencia y la
+  auditoría; con `MAD_CODE_FLAKY_POLICY=fail` (por defecto) la tarea sigue bloqueada indicándolo, con `pass`
+  continúa marcada. Las pruebas del ciclo de corrección no se repiten.
 - Opcionalmente, `environments` declara los niveles fijos `development`, `staging` y
   `production`, cada uno con `enabled`, `approvalRequired` y los comandos `deploy`, `healthCheck`
   y `rollback`. Los niveles habilitados siguen la cadena development → staging → production y
