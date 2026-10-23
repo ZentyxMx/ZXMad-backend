@@ -142,7 +142,7 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P4-08 | Voz | PENDING |
 | P4-09 | Proveedores por SO | PENDING |
 | P5-01 | Browser research | PARTIAL: `web_fetch` del agente research (C11): HTTPS, allowlist de dominios del operador también en redirecciones, sin JavaScript ni cookies, 1 MB/15 s, límite por tarea, apagado por defecto. Sin navegador real (Playwright/Browser Use) |
-| P5-02 | Fuentes y contradicciones | IMPLEMENTED_UNVALIDATED: extractos web con URL y `retrievedAt` (C11) y conflictos entre fuentes en la verificación con una reescritura que los declara (C14); falta mostrarlos en MADI y validar con modelos reales |
+| P5-02 | Fuentes y contradicciones | IMPLEMENTED_UNVALIDATED: extractos web con URL y `retrievedAt` (C11), conflictos entre fuentes en la verificación con una reescritura que los declara (C14) y visibles en MADI con acceso a cada extracto; falta validar con modelos reales |
 | P5-03 | Inyección web | PARTIAL: cada página pasa el Safety Guard y llega al agente marcada como contenido de terceros no confiable; la allowlist es la única salida a internet; evaluación con un corpus de inyecciones pendiente |
 | P5-04 | Memoria por proyecto | IMPLEMENTED: cada recuerdo guarda su proyecto (`repo:<nombre>` o `local:<id>`) y caducidad opcional (`MAD_MEMORY_TTL_DAYS`); el recuerdo prioriza el proyecto del objetivo (C13) |
 | P5-05 | Calidad de memoria | PARTIAL: exclusión automática de unsupported |
@@ -1407,3 +1407,5 @@ evidencia (logs, IDs de objetivo/release, capturas) en esta sección.
   aprobaciones con `createdAt/decidedAt`; los parsers de MADI los descartaban. Ahora la línea de tiempo usa el
   uso de cada tarea en vivo por SSE (la evidencia queda como respaldo), muestra la plantilla y la espera real de
   las aprobaciones decididas. Vitest **669 correctas**; commit MADI `5b066c3`.
+
+- C14 en MADI: la verificación lista "Las fuentes no coinciden en:" con el tema, los ids (cada uno abre su extracto) y la nota. Vitest **670 correctas**, `npm run check` sin errores.
