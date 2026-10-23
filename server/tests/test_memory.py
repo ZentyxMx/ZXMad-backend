@@ -222,3 +222,64 @@ async def test_memories_derived_from_a_document_are_revoked_with_it(mem_env):
     assert await env.brain.memory.forget_derived(dept.id, "doc-1", actor=ana.id, reason="document deleted") == 1
     assert env.store.memories_of(ana.id, dept.id) == []
     assert any("revoked (me): document deleted" in e["detail"] for e in env.store.audit_of(goal.id))
+
+
+def set_provenance(store, row_id, **values):
+    from mad_api.store import MemoryRow
+
+    with store.session.begin() as s:
+        row = s.get(MemoryRow, row_id)
+        row.provenance = {**row.provenance, **values}
+
+
+async def test_recall_ranks_the_goals_own_project_first_and_drops_expired_memories(mem_env):
+    from mad_api.memory import project_of
+    from mad_api.models import LocalProject, now_ms
+
+    env = mem_env
+    env.brain.memory = Memory(env.kb.client, env.store, ttl_days=30)
+    dept, ana = await setup_people(env)
+    first = await finish(env, ana, QUESTION)
+    second = await finish(env, ana, "¿Cómo aprueba permisos MADI en la tienda?")
+    rows = {r.goal_id: r for r in env.store.memories_of(ana.id, dept.id)}
+    assert rows[first.id].provenance["project"] is None  # neither goal had a repository
+    assert rows[first.id].provenance["expiresAt"] > now_ms()
+    set_provenance(env.store, rows[second.id].id, project="repo:tienda")
+    memory = env.brain.memory
+    same = await memory.search(ana.id, dept.id, "aprobar permisos", 5, project="repo:tienda")
+    assert same[0].text.startswith("[Memoria histórica; tipo=verified; proyecto=repo:tienda")
+    other = await memory.search(ana.id, dept.id, "aprobar permisos", 5, project="repo:otra")
+    # The same memory weighs three times more in its own project (x1.5) than in another one (x0.5).
+    own_score = next(h.score for h in same if f"objetivo={second.id}" in h.text)
+    elsewhere = next(h.score for h in other if f"objetivo={second.id}" in h.text)
+    assert own_score == pytest.approx(elsewhere * 3, rel=1e-3)
+    general = [h.score for h in same if f"objetivo={first.id}" in h.text]
+    assert general and set(general) <= {h.score for h in other if f"objetivo={first.id}" in h.text}  # unchanged
+    # Old memories weigh less, and expired ones are never recalled.
+    set_provenance(env.store, rows[first.id].id, expiresAt=now_ms() - 1)
+    left = await memory.search(ana.id, dept.id, "aprobar permisos", 5)
+    assert left and all(f"objetivo={first.id}" not in h.text for h in left)
+    assert project_of(first) is None
+    first.repo = "tienda"
+    assert project_of(first) == "repo:tienda"
+    first.repo, first.local_project = None, LocalProject(id="a" * 32, path="C:/x", name="x")
+    assert project_of(first) == "local:" + "a" * 32
+
+
+def test_recency_and_project_weights():
+    from mad_api.memory import DAY_MS, MIN_RECENCY
+    from mad_api.store import MemoryRow
+
+    memory = Memory.__new__(Memory)
+    memory.half_life_days = 30
+    now = 1_000 * DAY_MS
+    row = MemoryRow(created_at=now - 30 * DAY_MS, provenance={"project": "repo:a"})
+    assert memory.weight(row, None, now) == pytest.approx(0.5)
+    assert memory.weight(row, "repo:a", now) == pytest.approx(0.75)
+    assert memory.weight(row, "repo:b", now) == pytest.approx(0.25)
+    ancient = MemoryRow(created_at=0, provenance={})
+    assert memory.weight(ancient, "repo:a", now) == pytest.approx(MIN_RECENCY)
+    memory.half_life_days = 0
+    assert memory.weight(ancient, None, now) == 1.0
+    assert Memory.expired(MemoryRow(provenance={"expiresAt": now}), now)
+    assert not Memory.expired(MemoryRow(provenance={"expiresAt": None}), now)

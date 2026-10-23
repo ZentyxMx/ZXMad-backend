@@ -138,15 +138,15 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P4-04 | Automatización accesible y verificable | PENDING |
 | P4-05 | Terminal controlada | PARTIAL: herramientas existentes |
 | P4-06 | Control remoto | PENDING |
-| P4-07 | UX de agentes | PENDING |
+| P4-07 | UX de agentes | IMPLEMENTED_UNVALIDATED: línea de tiempo por objetivo en MADI con eje común, estado, intentos, dependencias que esperan, tokens/costo por tarea y total, esperas de aprobación, errores y cancelar/reintentar (C17); falta prueba manual |
 | P4-08 | Voz | PENDING |
 | P4-09 | Proveedores por SO | PENDING |
 | P5-01 | Browser research | PARTIAL: `web_fetch` del agente research (C11): HTTPS, allowlist de dominios del operador también en redirecciones, sin JavaScript ni cookies, 1 MB/15 s, límite por tarea, apagado por defecto. Sin navegador real (Playwright/Browser Use) |
 | P5-02 | Fuentes y contradicciones | PARTIAL: extractos web citables `[S#]` con URL, título, `retrievedAt` y `trust: web`, verificados como el resto y visibles en MADI; detección explícita de contradicciones entre fuentes pendiente |
 | P5-03 | Inyección web | PARTIAL: cada página pasa el Safety Guard y llega al agente marcada como contenido de terceros no confiable; la allowlist es la única salida a internet; evaluación con un corpus de inyecciones pendiente |
-| P5-04 | Memoria por proyecto | PENDING |
+| P5-04 | Memoria por proyecto | IMPLEMENTED: cada recuerdo guarda su proyecto (`repo:<nombre>` o `local:<id>`) y caducidad opcional (`MAD_MEMORY_TTL_DAYS`); el recuerdo prioriza el proyecto del objetivo (C13) |
 | P5-05 | Calidad de memoria | PARTIAL: exclusión automática de unsupported |
-| P5-06 | Recuperación y ranking | PENDING |
+| P5-06 | Recuperación y ranking | PARTIAL: relevancia × recencia (vida media `MAD_MEMORY_HALF_LIFE_DAYS`) × proyecto en la memoria, con candidatos ampliados y caducados excluidos (C13); la base de conocimiento conserva su ranking híbrido sin recencia |
 | P5-07 | Memoria estructurada opcional | PENDING |
 | P5-08 | OCR y formatos adicionales | PENDING |
 | P5-09 | Agente documental ampliado | PENDING |
@@ -1188,6 +1188,9 @@ incremento; el detalle de cada uno va debajo.
 | C10 | Revocar recuerdos derivados de un documento borrado o reemplazado (P5-10) | IMPLEMENTED |
 | C11 | Investigación web acotada del agente research (P5-01..03) | IMPLEMENTED: pruebas con transporte simulado; sin sitios reales |
 | C12 | Adaptador ComfyUI opcional para imágenes (P6-02, P6-05) | IMPLEMENTED_UNVALIDATED: ComfyUI simulado; sin servidor real |
+| C13 | Memoria por proyecto y ranking por recencia (P5-04, P5-06) | IMPLEMENTED |
+| C14 | Conflictos entre fuentes en la verificación (P5-02) | EN CURSO |
+| C17 | Línea de tiempo de agentes en MADI (P4-07) | IMPLEMENTED_UNVALIDATED |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1347,3 +1350,31 @@ incremento; el detalle de cada uno va debajo.
   Con ComfyUI no se ofrece video (`/v1/info.media.video` es `false`).
 - Validación: `test_comfy.py` (relleno sin inyección, workflows inválidos, flujo completo, imágenes falsas o
   dañadas, error del workflow, cancelación, límite de tamaño, servicios y sello). Suite MAD **363 correctas, 7 omitidas, sin advertencias**.
+
+### Validación manual informada por el usuario — 2026-10-22
+
+El usuario indicó que completó con Docker el bloque de validación: demo P1 de punta a punta con modelos
+reales, pruebas manuales en MADI (despliegues, parada de emergencia, aprobaciones, fuentes web),
+migraciones en PostgreSQL y una release de laboratorio contra Docker. Esta sesión no tiene los registros
+de esas pruebas: los estados de la tabla no se cambiaron a DONE por ello. Para cerrarlos, adjuntar
+evidencia (logs, IDs de objetivo/release, capturas) en esta sección.
+
+### C13 — Memoria por proyecto y ranking (P5-04, P5-06)
+
+- Cada recuerdo guarda `project` (`repo:<nombre>`, `local:<id>` de MADI o `null`) y `expiresAt`
+  (`MAD_MEMORY_TTL_DAYS`, 0 = nunca). `/v1/memory` los expone.
+- `memory_search` toma 3× candidatos y ordena por relevancia × recencia × proyecto: mismo proyecto ×1.5,
+  otro proyecto ×0.5, sin proyecto ×1; la recencia se reduce a la mitad cada `MAD_MEMORY_HALF_LIFE_DAYS`
+  (180 por defecto) sin bajar de ¼. Los caducados y revocados no se recuerdan. Sin cambios de esquema.
+- Validación: pruebas de pesos y caducidad, y de recuerdo con el mismo recuerdo puntuado 3× más en su
+  proyecto que en otro. Suite MAD **365 correctas, 7 omitidas**; Ruff y formato correctos.
+
+### C17 — Línea de tiempo de agentes en MADI (P4-07)
+
+- Vista "Línea de tiempo" junto al grafo: tareas en un eje común (en curso hasta ahora, fin desconocido
+  cuando MAD no lo envía), estado como texto y color, intentos, "Espera a: …" para dependencias sin
+  terminar, tokens y costo por tarea y total (o "Uso no informado", nunca 0), espera de aprobaciones
+  pendientes, errores y cancelar/reintentar con las guardas existentes. Accesible por teclado.
+- Datos que MAD aún no envía (pendiente en el backend): `createdAt`/`decidedAt` de aprobaciones ya
+  decididas en la evidencia, tiempos por intento, uso por tarea en el objetivo/SSE y plantilla en la tarea.
+- Validación MADI: `npm run check` 0 errores; Vitest **665 correctas**. Commit MADI `7031ce6`.

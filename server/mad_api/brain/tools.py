@@ -21,6 +21,7 @@ from ..llm import LlmError
 from ..mcp_client import McpTool
 from ..media import MediaError, image_data_url
 from ..media_tools import ImageGenerateTool, LookTool, VideoGenerateTool
+from ..memory import project_of
 from ..models import (
     Artifact,
     Goal,
@@ -98,7 +99,9 @@ class Tools(BrainBase):
                 async def recall(query: str, k: int) -> str:
                     self._log(run, task, "tool", f'memory_search "{query[:120]}"')
                     await self._audit_async(run, "tool", task.id, f'memory_search "{query[:120]}"', actor=task.agent)
-                    hits = await memory.search(run.goal.owner_id, run.goal.department_id, query, k)
+                    hits = await memory.search(
+                        run.goal.owner_id, run.goal.department_id, query, k, project=project_of(run.goal)
+                    )
                     metrics.TOOLS.labels("memory_search", "ok" if hits else "empty").inc()
                     if not hits:
                         return f'Nothing in memory about "{query}".'

@@ -222,6 +222,9 @@ class Settings(BaseSettings):
     memory_enabled: bool = True
     memory_auto: bool = True
     memory_collection: str = "mad_memory"
+    # Days a new memory is recalled (0: always) and the half-life of its weight in recall (0: no fading).
+    memory_ttl_days: int = Field(default=0, ge=0, le=3_650)
+    memory_half_life_days: int = Field(default=180, ge=0, le=3_650)
 
     # External A2A agents the `remote` agent may use (see a2a_client.py).
     a2a_agents: str | None = None

@@ -54,6 +54,8 @@ def build_router(api: Api) -> APIRouter:
                 "createdAt": m.created_at,
                 "kind": m.provenance.get("kind", "legacy"),
                 "revoked": bool(m.provenance.get("revoked")),
+                "project": m.provenance.get("project"),
+                "expiresAt": m.provenance.get("expiresAt"),
             }
             for m in svc().store.memories_of(emp.id, emp.department_id)
         ]

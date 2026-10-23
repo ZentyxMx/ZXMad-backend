@@ -165,7 +165,18 @@ def build_services(
             # The cloud code model (rule 3 exception, 2026-10-14): where the operator allows it.
             code.cloud = settings.code_cloud_enabled
             code.cloud_projects = settings.code_cloud_projects
-    memory = Memory(client, store, settings.memory_collection, embed=embed) if settings.memory_enabled else None
+    memory = (
+        Memory(
+            client,
+            store,
+            settings.memory_collection,
+            embed=embed,
+            ttl_days=settings.memory_ttl_days,
+            half_life_days=settings.memory_half_life_days,
+        )
+        if settings.memory_enabled
+        else None
+    )
     if remote is None:
         agents = load_agents(settings.a2a_agents)
         remote = RemoteAgents(agents) if agents.agents else None

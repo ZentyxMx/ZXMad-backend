@@ -193,7 +193,7 @@ compatibilidad quedan diferidas al bloque final de validación solicitado por el
 |---|---|---|
 | `GET /v1/me` | — | `{id, name, role, department, tokenExpiresAt}` |
 | `GET /v1/me/preferences` · `PUT` `{locale?, autonomy?, style?}` | | preferencias del empleado (`style`: `concise` o `detailed`) |
-| `GET /v1/memory` | — | memoria del empleado y decisiones del departamento `[{id, goalId, title, scope, mine, chunks, createdAt}]` |
+| `GET /v1/memory` | — | memoria del empleado y decisiones del departamento `[{id, goalId, title, scope, mine, chunks, createdAt, kind, revoked, project, expiresAt}]`. `project`: `repo:<nombre>`, `local:<id>` o `null`; `expiresAt`: cuándo deja de recordarse (`null` = nunca, según `MAD_MEMORY_TTL_DAYS`). Al recordar, MAD prioriza los recuerdos del mismo proyecto del objetivo (×1.5), relega los de otro proyecto (×0.5) y reduce el peso con la edad (vida media `MAD_MEMORY_HALF_LIFE_DAYS`, por defecto 180 días, nunca por debajo de ¼) |
 | `POST /v1/goals/{id}/remember` | `{scope}` (`me` o `department`) | `{id, scope, chunks}`; `department` exige permiso de escritura en la base (403) |
 | `DELETE /v1/memory/{id}` | — | `{ok}` (la propia, o una decisión del departamento si eres admin) |
 | `GET /v1/chat-models` | — | modelos del modo chat por rol `[{id, name, purpose, model, selectable, available}]` (`id`: `plan`, `work`, `code`, `vision`, `guard`, `embed`; `guard` y `embed` no se eligen: trabajan siempre; `available` aplica la política del departamento y `MAD_CODE_ENABLED`) |
