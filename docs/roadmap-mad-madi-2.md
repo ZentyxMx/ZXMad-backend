@@ -1196,7 +1196,7 @@ incremento; el detalle de cada uno va debajo.
 | C19 | OCR opcional de PDF escaneados e imágenes de documentos (P5-08) | IMPLEMENTED_UNVALIDATED: OCR simulado; sin Tesseract real ni build Docker |
 | C20 | Galería e historial de imágenes en MADI (P6-04) | IMPLEMENTED_UNVALIDATED |
 | C21 | Hojas de cálculo, presentaciones y CSV como documentos (P5-08) | IMPLEMENTED |
-| C22 | Paginación de `/v1/media` y miniaturas de imágenes | IMPLEMENTED (MADI adaptándose) |
+| C22 | Paginación de `/v1/media` y miniaturas de imágenes | IMPLEMENTED (MAD y MADI) |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1470,3 +1470,8 @@ evidencia (logs, IDs de objetivo/release, capturas) en esta sección.
   (32–512 px) solo para imágenes del propietario; rechaza videos (409) e imágenes dañadas o de más de 50 MP (422).
 - Validación: `test_media_gallery.py` (página y total, propietario, miniatura real con proporción, video, imagen
   dañada, tamaño fuera de rango, límite de píxeles). Suite MAD **382 correctas, 7 omitidas**.
+- MADI usa ambos: pide páginas de 24/100 con `X-Total-Count` (y pagina localmente con servidores anteriores),
+  sigue pidiendo páginas si un filtro deja la pantalla corta, y carga la cuadrícula desde `/thumbnail` (JPEG de
+  hasta 512 KB comprobado en Rust, con respaldo a la imagen completa si el servidor responde 404). La vista
+  ampliada y el guardado son los únicos que descargan `/content`. Vitest **681 correctas**, `cargo test` 275 + 6 +
+  13 + 32, clippy sin avisos; commit MADI `6a3c739`.
