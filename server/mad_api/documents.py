@@ -24,13 +24,19 @@ MAX_FILE_BYTES = 20_000_000
 MAX_IMAGE_BYTES = 4_000_000
 MAX_PDF_PAGES = 300
 IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
-DOC_TYPES = {
-    "application/pdf",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "text/plain",
-    "text/markdown",
-}
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+DOC_TYPES = {"application/pdf", DOCX, XLSX, PPTX, "text/plain", "text/markdown", "text/csv"}
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_S = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+_A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+MAX_SHEETS = 20
+MAX_ROWS = 2_000
+MAX_COLS = 50
+MAX_SLIDES = 300
+MAX_PART_BYTES = 50_000_000
 
 
 class DocumentError(Exception):
@@ -97,10 +103,15 @@ def sniff(data: bytes) -> str | None:
     if data.startswith(b"PK\x03\x04"):
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
-                if "word/document.xml" in z.namelist():
-                    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                names = set(z.namelist())
         except zipfile.BadZipFile:
             return None
+        if "word/document.xml" in names:
+            return DOCX
+        if "xl/workbook.xml" in names:
+            return XLSX
+        if "ppt/presentation.xml" in names:
+            return PPTX
     return None
 
 
@@ -171,6 +182,116 @@ def docx_text(data: bytes) -> str:
     return "\n\n".join(lines)
 
 
+def _part(z: zipfile.ZipFile, name: str) -> ElementTree.Element:
+    info = z.getinfo(name)
+    if info.file_size > MAX_PART_BYTES:
+        raise DocumentError("the document is too large")
+    return ElementTree.fromstring(z.read(info))  # noqa: S314 - bounded part of an Office file
+
+
+def _cell_column(ref: str) -> int:
+    n = 0
+    for ch in re.match(r"[A-Z]*", ref or "").group(0):
+        n = n * 26 + ord(ch) - 64
+    return max(n - 1, 0)
+
+
+def _md_row(cells: list[str]) -> str:
+    return "| " + " | ".join(c.replace("|", "\\|").replace("\n", " ") for c in cells) + " |"
+
+
+def xlsx_text(data: bytes) -> str:
+    """Each sheet as a Markdown table (values as Excel shows them when stored; formulas give their
+    cached result). Bounded in sheets, rows and columns, which the text says when it cuts."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = set(z.namelist())
+            shared = []
+            if "xl/sharedStrings.xml" in names:
+                for si in _part(z, "xl/sharedStrings.xml").iter(f"{_S}si"):
+                    shared.append("".join(t.text or "" for t in si.iter(f"{_S}t")))
+            book = _part(z, "xl/workbook.xml")
+            rels = {}
+            if "xl/_rels/workbook.xml.rels" in names:
+                for rel in _part(z, "xl/_rels/workbook.xml.rels"):
+                    rels[rel.get("Id")] = rel.get("Target", "")
+            out: list[str] = []
+            for n, sheet in enumerate(book.iter(f"{_S}sheet")):
+                if n >= MAX_SHEETS:
+                    out.append(f"(only the first {MAX_SHEETS} sheets)")
+                    break
+                target = rels.get(sheet.get(f"{_R}id"), f"worksheets/sheet{n + 1}.xml").lstrip("/")
+                path = target if target.startswith("xl/") else f"xl/{target}"
+                if path not in names:
+                    continue
+                rows: list[list[str]] = []
+                cut = False
+                for row in _part(z, path).iter(f"{_S}row"):
+                    if len(rows) >= MAX_ROWS:
+                        cut = True
+                        break
+                    cells: dict[int, str] = {}
+                    for c in row.iter(f"{_S}c"):
+                        col = _cell_column(c.get("r", ""))
+                        if col >= MAX_COLS:
+                            continue
+                        kind, value = c.get("t"), c.find(f"{_S}v")
+                        if kind == "s" and value is not None and (value.text or "").isdigit():
+                            idx = int(value.text)
+                            text = shared[idx] if idx < len(shared) else ""
+                        elif kind == "inlineStr":
+                            text = "".join(t.text or "" for t in c.iter(f"{_S}t"))
+                        else:
+                            text = value.text if value is not None and value.text else ""
+                        cells[col] = text.strip()
+                    if any(cells.values()):
+                        width = max(cells) + 1
+                        rows.append([cells.get(i, "") for i in range(width)])
+                if not rows:
+                    continue
+                width = max(len(r) for r in rows)
+                rows = [r + [""] * (width - len(r)) for r in rows]
+                table = [_md_row(rows[0]), _md_row(["---"] * width), *(_md_row(r) for r in rows[1:])]
+                title = sheet.get("name", f"Hoja {n + 1}")
+                out.append(f"## Hoja: {title}\n\n" + "\n".join(table) + (f"\n\n(first {MAX_ROWS} rows)" if cut else ""))
+    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as e:
+        raise DocumentError("the spreadsheet could not be read") from e
+    if not out or all(line.startswith("(only") for line in out):
+        raise DocumentError("the spreadsheet has no values")
+    return "\n\n".join(out)
+
+
+def pptx_text(data: bytes) -> str:
+    """The text of each slide in presentation order, with its notes when present."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = set(z.namelist())
+            slides = sorted(
+                (n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
+                key=lambda n: int(re.search(r"(\d+)", n.rsplit("/", 1)[1]).group(1)),
+            )
+            out: list[str] = []
+            for n, name in enumerate(slides[:MAX_SLIDES], start=1):
+                paragraphs = [
+                    "".join(t.text or "" for t in p.iter(f"{_A}t")).strip() for p in _part(z, name).iter(f"{_A}p")
+                ]
+                text = "\n".join(p for p in paragraphs if p)
+                notes_name = f"ppt/notesSlides/notesSlide{name.rsplit('slide', 1)[1]}"
+                notes = ""
+                if notes_name in names:
+                    notes = " ".join(
+                        "".join(t.text or "" for t in p.iter(f"{_A}t")).strip()
+                        for p in _part(z, notes_name).iter(f"{_A}p")
+                    ).strip()
+                if text or notes:
+                    out.append(f"## Diapositiva {n}\n\n{text}" + (f"\n\nNotas: {notes}" if notes else ""))
+    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, AttributeError) as e:
+        raise DocumentError("the presentation could not be read") from e
+    if not out:
+        raise DocumentError("the presentation has no text")
+    return "\n\n".join(out)
+
+
 def decode(data_b64: str, declared: str | None = None, ocr: OcrConfig | None = None) -> Decoded:
     """Text or image from a base64 file. The content decides the type, not the name."""
     raw = b64decode(data_b64)
@@ -181,11 +302,15 @@ def decode(data_b64: str, declared: str | None = None, ocr: OcrConfig | None = N
         return Decoded("image", data=raw, mime_type=kind)
     if kind == "application/pdf":
         return Decoded("text", text=pdf_text(raw, ocr), mime_type=kind)
-    if kind is not None and kind.endswith("document"):
+    if kind == DOCX:
         return Decoded("text", text=docx_text(raw), mime_type=kind)
-    if declared in ("text/plain", "text/markdown"):
+    if kind == XLSX:
+        return Decoded("text", text=xlsx_text(raw), mime_type=kind)
+    if kind == PPTX:
+        return Decoded("text", text=pptx_text(raw), mime_type=kind)
+    if declared in ("text/plain", "text/markdown", "text/csv"):
         try:
             return Decoded("text", text=raw.decode("utf-8"), mime_type=declared)
         except UnicodeDecodeError as e:
             raise DocumentError("the text file is not UTF-8") from e
-    raise DocumentError("unsupported file: send PDF, DOCX, plain text, PNG, JPEG or WebP")
+    raise DocumentError("unsupported file: send PDF, DOCX, XLSX, PPTX, CSV, plain text, PNG, JPEG or WebP")

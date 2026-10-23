@@ -216,7 +216,7 @@ compatibilidad quedan diferidas al bloque final de validación solicitado por el
 | `POST /v1/approvals/{id}` | `{allow: bool, actionHash}` | `{ok}`; `actionHash` es obligatorio cuando la tarjeta tiene acción; solo decide aprobaciones (una pregunta se contesta en `/v1/questions/{id}/reply`) |
 | `GET /v1/kb` | — | colección del departamento (`canWrite`) |
 | `GET /v1/kb/documents` | — | `[{id, name, chunks, updatedAt, uploadedBy, trust, sha256, canDelete}]` |
-| `POST /v1/kb/documents` | `{name, text}` o `{name, data, mimeType?}` (PDF o DOCX en base64; se indexa su texto) | `{id, chunks, sha256, trust}`; 403 sin permiso, 422 si el guard lo bloquea |
+| `POST /v1/kb/documents` | `{name, text}` o `{name, data, mimeType?}` (PDF, DOCX, XLSX, PPTX, CSV o texto en base64; se indexa su texto. Con `MAD_OCR_ENABLED`, también páginas escaneadas y fotos PNG/JPEG/WebP de documentos) | `{id, chunks, sha256, trust}`; 403 sin permiso, 422 si el guard lo bloquea |
 | `DELETE /v1/kb/documents/{doc}` | — | `{ok}`; solo quien lo subió o un admin (403) |
 | `GET /v1/kb/audit` | — | cadena de auditoría de la base del departamento |
 | `POST /v1/kb/search` | `{query, k?}` | fragmentos `[{chunk:{source, startLine, endLine, heading, text}, score, docId, trust, …}]` |
@@ -251,10 +251,10 @@ Tiempos en milisegundos Unix. JSON en camelCase.
 ## Archivos (fase 11.4)
 
 - **Adjuntos** (`attachments[].data`, base64, máx. 20 MB):
-  - PDF (con capa de texto), DOCX y texto se convierten en texto;
+  - PDF (con capa de texto, o con OCR si `MAD_OCR_ENABLED`), DOCX, XLSX (una tabla Markdown por hoja, hasta 20 hojas, 2000 filas y 50 columnas), PPTX (texto y notas por diapositiva), CSV y texto se convierten en texto;
   - PNG, JPEG y WebP (máx. 4 MB) quedan como imágenes del objetivo para el agente `vision`.
   - El tipo lo decide el contenido, no el nombre ni el `mimeType`. Los PDF escaneados (sin texto)
-    se rechazan por ahora.
+    se rechazan salvo con `MAD_OCR_ENABLED`, que los lee con OCR y marca esas páginas.
 - **Artefactos**: `kind` puede ser `image` o `video`, con `mimeType` y `meta` (`prompt`, `seed`,
   `model`, `source`). Su contenido se descarga en `…/content`.
 

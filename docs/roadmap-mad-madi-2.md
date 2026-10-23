@@ -148,13 +148,13 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P5-05 | Calidad de memoria | PARTIAL: exclusión automática de unsupported |
 | P5-06 | Recuperación y ranking | PARTIAL: relevancia × recencia (vida media `MAD_MEMORY_HALF_LIFE_DAYS`) × proyecto en la memoria, con candidatos ampliados y caducados excluidos (C13); la base de conocimiento conserva su ranking híbrido sin recencia |
 | P5-07 | Memoria estructurada opcional | PENDING |
-| P5-08 | OCR y formatos adicionales | PARTIAL: OCR opcional de páginas escaneadas de PDF y de fotos de documentos con Tesseract (C19, imagen con `MAD_OCR=1`); hojas de cálculo, presentaciones y tablas estructuradas pendientes; sin prueba con Tesseract real |
+| P5-08 | OCR y formatos adicionales | IMPLEMENTED_UNVALIDATED: OCR opcional de PDF escaneados y fotos de documentos (C19); XLSX como tablas Markdown por hoja, PPTX con notas por diapositiva y CSV (C21); sin prueba con Tesseract real ni con archivos de producción |
 | P5-09 | Agente documental ampliado | PENDING |
 | P5-10 | Eliminación de derivados | PARTIAL: borrar o reemplazar un documento revoca los recuerdos cuya respuesta lo citó (C10); política de retención configurable pendiente |
 | P6-01 | Salud multimedia | PARTIAL: observaciones pasivas de invocaciones reales compartidas entre API y workers (tabla `health_observations`, la más reciente gana); sin sonda activa de generación ni prueba con proveedor real |
 | P6-02 | ComfyUI | IMPLEMENTED_UNVALIDATED: adaptador opcional (`MAD_COMFYUI_ENABLED`) con workflow del operador rellenado sobre el grafo analizado, cola, historial, descarga, cancelación y timeouts; probado con un ComfyUI simulado, sin servidor real |
 | P6-03 | Generación y edición | PARTIAL: adaptadores existentes |
-| P6-04 | Galería e historial | PARTIAL: componentes existentes |
+| P6-04 | Galería e historial | IMPLEMENTED_UNVALIDATED: galería de MADI con imágenes/videos de todos los objetivos, filtros, vista ampliada con metadatos, navegación por teclado, apertura del objetivo y exportación de los bytes de MAD (C20); los videos se guardan pero no se reproducen (CSP); falta prueba manual |
 | P6-05 | Validación de archivos multimedia | PARTIAL: con ComfyUI se comprueba el tipo real por bytes (PNG/JPEG/WebP), el tamaño y la integridad con Pillow; extensión según el tipo; limpieza de metadatos pendiente |
 | P6-06 | Assets en proyectos | PENDING |
 | ECC-01 | Verificar origen, licencia y commit | PARTIAL: fuentes fijadas y revisión de dos guías; no auditoría completa |
@@ -1194,7 +1194,9 @@ incremento; el detalle de cada uno va debajo.
 | C17 | Línea de tiempo de agentes en MADI (P4-07) | IMPLEMENTED_UNVALIDATED |
 | C18 | Artefacto inmutable por digest en las releases (P3-06) | IMPLEMENTED_UNVALIDATED: laboratorio; sin registro real |
 | C19 | OCR opcional de PDF escaneados e imágenes de documentos (P5-08) | IMPLEMENTED_UNVALIDATED: OCR simulado; sin Tesseract real ni build Docker |
-| C20 | Galería e historial de imágenes en MADI (P6-04) | EN CURSO (agente) |
+| C20 | Galería e historial de imágenes en MADI (P6-04) | IMPLEMENTED_UNVALIDATED |
+| C21 | Hojas de cálculo, presentaciones y CSV como documentos (P5-08) | IMPLEMENTED |
+| C22 | Paginación de `/v1/media` y miniaturas de imágenes | EN CURSO |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1438,3 +1440,25 @@ evidencia (logs, IDs de objetivo/release, capturas) en esta sección.
   páginas, programa ausente, idiomas inválidos, imagen no válida y foto subida por HTTP que luego se encuentra
   en la búsqueda). Suite MAD **377 correctas, 7 omitidas**. No se construyó la imagen Docker ni se probó
   Tesseract real en este equipo.
+
+### C20 — Galería en MADI (P6-04)
+
+- Vista "Galería" en el panel MAD: imágenes y videos de los objetivos recientes (`GET /v1/media`), más nuevos
+  primero, filtro por objetivo y tipo, 24 por página, vista ampliada con prompt/modelo/semilla/tamaño/fecha,
+  teclado (←/→/Esc), abrir el objetivo y guardar. Los bytes llegan solo por la descarga autenticada de MAD a
+  través de Rust (`mad_media_content`), con el tipo real comprobado (PNG/JPEG/WebP) y límite de tamaño;
+  exportar escribe exactamente esos bytes con su extensión real (diálogo nativo en Windows, `~/Downloads`
+  sin sobrescribir en macOS/Linux). Los videos se pueden guardar pero no reproducir: la CSP solo permite
+  imágenes `data:` y no se amplió.
+- Validación MADI: `npm run check` 0 errores; Vitest **678 correctas**; `cargo test` 272 + 6 + 13 + 32; clippy
+  sin avisos. Commit MADI `1355d9b`. Huecos del backend: `/v1/media` sin paginar y sin miniaturas (C22).
+
+### C21 — Hojas de cálculo, presentaciones y CSV (P5-08)
+
+- `documents.py` detecta por contenido XLSX y PPTX además de DOCX. XLSX: una tabla Markdown por hoja con los
+  valores guardados (cadenas compartidas, celdas en línea y el último resultado de las fórmulas), hasta 20 hojas,
+  2000 filas y 50 columnas, avisando cuando corta. PPTX: texto por diapositiva en orden numérico y sus notas.
+  CSV declarado como `text/csv` se acepta como texto. Solo biblioteca estándar, partes limitadas a 50 MB.
+- Validación: `test_office_formats.py` con libros y presentaciones construidos a mano (hojas, celdas en línea,
+  `|` escapado, hoja vacía, orden 1-2-10 de diapositivas, notas, CSV y archivos dañados). Suite MAD **380
+  correctas, 7 omitidas**; Ruff y formato correctos.
