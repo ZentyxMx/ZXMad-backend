@@ -1196,7 +1196,7 @@ incremento; el detalle de cada uno va debajo.
 | C19 | OCR opcional de PDF escaneados e imágenes de documentos (P5-08) | IMPLEMENTED_UNVALIDATED: OCR simulado; sin Tesseract real ni build Docker |
 | C20 | Galería e historial de imágenes en MADI (P6-04) | IMPLEMENTED_UNVALIDATED |
 | C21 | Hojas de cálculo, presentaciones y CSV como documentos (P5-08) | IMPLEMENTED |
-| C22 | Paginación de `/v1/media` y miniaturas de imágenes | EN CURSO |
+| C22 | Paginación de `/v1/media` y miniaturas de imágenes | IMPLEMENTED (MADI adaptándose) |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1462,3 +1462,11 @@ evidencia (logs, IDs de objetivo/release, capturas) en esta sección.
 - Validación: `test_office_formats.py` con libros y presentaciones construidos a mano (hojas, celdas en línea,
   `|` escapado, hoja vacía, orden 1-2-10 de diapositivas, notas, CSV y archivos dañados). Suite MAD **380
   correctas, 7 omitidas**; Ruff y formato correctos.
+
+### C22 — Paginación y miniaturas de la galería
+
+- `GET /v1/media?offset=&limit=` (1–200) devuelve una página con `X-Total-Count`; sin parámetros, la lista completa
+  como antes. `GET /v1/goals/{id}/artifacts/{aid}/thumbnail?size=` genera con Pillow una miniatura JPEG
+  (32–512 px) solo para imágenes del propietario; rechaza videos (409) e imágenes dañadas o de más de 50 MP (422).
+- Validación: `test_media_gallery.py` (página y total, propietario, miniatura real con proporción, video, imagen
+  dañada, tamaño fuera de rango, límite de píxeles). Suite MAD **382 correctas, 7 omitidas**.

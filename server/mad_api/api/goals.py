@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import io
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -203,9 +205,54 @@ def build_router(api: Api) -> APIRouter:
             headers={"Content-Disposition": "inline", "X-Content-Type-Options": "nosniff", "Cache-Control": "private"},
         )
 
+    @router.get("/v1/goals/{goal_id}/artifacts/{artifact_id}/thumbnail")
+    async def artifact_thumbnail(
+        goal_id: str, artifact_id: str, size: int = Query(256, ge=32, le=512), emp: Employee = Depends(employee)
+    ) -> Response:
+        """A small JPEG of an image artifact for galleries (the full file stays at /content)."""
+        data, mime = guarded(lambda: svc().brain.artifact_bytes(emp, goal_id, artifact_id))
+        if not mime.startswith("image/"):
+            raise HTTPException(409, "only image artifacts have thumbnails")
+        try:
+            thumb = await asyncio.to_thread(thumbnail, data, size)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        return Response(
+            thumb,
+            media_type="image/jpeg",
+            headers={"Content-Disposition": "inline", "X-Content-Type-Options": "nosniff", "Cache-Control": "private"},
+        )
+
     @router.get("/v1/media")
-    def media_gallery(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
-        """The employee's images and videos across their goals (newest first)."""
-        return svc().brain.media_of(emp)
+    def media_gallery(
+        response: Response,
+        offset: int = Query(0, ge=0),
+        limit: int | None = Query(None, ge=1, le=200),
+        emp: Employee = Depends(employee),
+    ) -> list[dict[str, Any]]:
+        """The employee's images and videos across their goals (newest first). With `limit`, one page;
+        `X-Total-Count` always tells how many there are."""
+        items = svc().brain.media_of(emp)
+        response.headers["X-Total-Count"] = str(len(items))
+        return items[offset : offset + limit] if limit is not None else items[offset:]
 
     return router
+
+
+MAX_THUMBNAIL_SOURCE_PIXELS = 50_000_000
+
+
+def thumbnail(data: bytes, size: int) -> bytes:
+    """A JPEG no larger than `size` on its longest side; huge or broken images are refused."""
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            if im.width * im.height > MAX_THUMBNAIL_SOURCE_PIXELS:
+                raise ValueError("the image is too large for a thumbnail")
+            im.thumbnail((size, size))
+            buf = io.BytesIO()
+            im.convert("RGB").save(buf, "JPEG", quality=80, optimize=True)
+            return buf.getvalue()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as e:
+        raise ValueError("the image could not be read") from e

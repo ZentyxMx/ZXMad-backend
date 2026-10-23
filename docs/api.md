@@ -209,7 +209,8 @@ compatibilidad quedan diferidas al bloque final de validación solicitado por el
 | `GET /v1/goals/{id}/audit/verify` | — | `{ok, entries, brokenAt, head?}` |
 | `GET /v1/goals/{id}/artifacts/{artifact}` | — | `{text}`; para imágenes y videos `{text: "", mimeType, size, contentUrl}` |
 | `GET /v1/goals/{id}/artifacts/{artifact}/content` | — | el archivo (`image/jpeg`, `video/mp4`, …) |
-| `GET /v1/media` | — | galería del empleado: imágenes y videos de sus objetivos `[{goalId, goalTitle, id, name, kind, mimeType, size, meta, createdAt}]` |
+| `GET /v1/goals/{id}/artifacts/{artifact}/thumbnail?size=256` | — | miniatura JPEG (32–512 px en el lado mayor) de un artefacto de imagen; 409 si no es imagen, 422 si la imagen está dañada o supera 50 MP |
+| `GET /v1/media?offset=&limit=` | — | galería del empleado: imágenes y videos de sus objetivos, más nuevos primero `[{goalId, goalTitle, id, name, kind, mimeType, size, meta, createdAt}]`. Con `limit` (1–200) devuelve una página desde `offset`; la cabecera `X-Total-Count` da el total. Sin parámetros, la lista completa |
 | `GET /v1/pending` | — | `{approvals:[…], questions:[…], clientCalls:[…]}` (solo las que siguen vigentes) |
 | `POST /v1/client-calls/{id}/result` | `{ok, denied, output}` (≤60 000 caracteres) | `{ok}`: el cliente (MADI) ejecutó, falló o el empleado denegó una acción en su PC del modo chat; una vez, solo su dueño |
 | `POST /v1/questions/{id}/reply` | `{text}` | `{ok}` |
