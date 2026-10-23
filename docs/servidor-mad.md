@@ -229,7 +229,8 @@ Solo en el servidor GPU: el agente `code` usa el modelo propio y en modo nube es
   `production`, cada uno con `enabled`, `approvalRequired` y los comandos `deploy`, `healthCheck`
   y `rollback`. Los niveles habilitados siguen la cadena development → staging → production y
   production siempre exige aprobación. Con `MAD_DEPLOY_ENABLED=true` las releases ejecutan esos
-  comandos (ver *Releases* en `docs/api.md`).
+  comandos (ver *Releases* en `docs/api.md`). `buildCommand` (un comando con informe `artifact`) construye y
+  publica una vez la imagen y todos los entornos despliegan ese mismo digest.
 
 **Cómo trabaja una tarea:**
 

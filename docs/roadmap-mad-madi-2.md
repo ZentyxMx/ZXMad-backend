@@ -125,7 +125,7 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P3-03 | Adaptadores CI/CD y despliegue | PARTIAL: adaptador genérico de comandos del operador (runner de despliegue opcional con red, `MAD_DEPLOY_RUNNER_URL`); sin adaptadores específicos GitHub Actions/GitLab/Azure DevOps/Kubernetes |
 | P3-04 | Generación CI/CD | IMPLEMENTED: `GET /v1/repos/{name}/ci` genera GitHub Actions o GitLab CI con los mismos comandos, informes SARIF/JUnit/Cobertura y secretos por nombre; YAML validado y sin inyección posible. No escribe ni ejecuta el pipeline (lo revisa y sube una persona) |
 | P3-05 | Credenciales por entorno | PARTIAL: variables `env:VAR` por comando resueltas en el runner, nunca vistas por MAD y enmascaradas en la salida; OIDC/Key Vault pendientes |
-| P3-06 | Artefactos inmutables | PENDING: el commit queda fijado en la acción aprobada, pero no hay digest/SBOM propios |
+| P3-06 | Artefactos inmutables | IMPLEMENTED_UNVALIDATED: `buildCommand` publica una vez y reporta la referencia por digest (y SBOM opcional); la release la exige, la fija y la entrega a cada entorno en `MAD_RELEASE_ARTIFACT` (C18). Independiente del registro; sin firma ni verificación en el registro; falta probar con un registro real |
 | P3-07 | QA desplegado | PARTIAL: `healthCheck` obligatorio por entorno (smoke/e2e son comandos del operador) |
 | P3-08 | Producción aprobada | IMPLEMENTED: aprobación crítica siempre, de un solo uso, ligada al hash de repo, entorno, commit y comando; denegar no despliega nada ahí |
 | P3-09 | Rollback | PARTIAL: automático si falla deploy/health y manual (`POST /v1/deployments/{id}/rollback`, aprobación, rollback + health, solo si es el último cambio del entorno); estrategia de migraciones de base de datos pendiente |
@@ -1192,6 +1192,8 @@ incremento; el detalle de cada uno va debajo.
 | C14 | Conflictos entre fuentes en la verificación (P5-02) | IMPLEMENTED |
 | C15 | Pruebas inestables (flaky) en comprobaciones requeridas (P2-05) | IMPLEMENTED |
 | C17 | Línea de tiempo de agentes en MADI (P4-07) | IMPLEMENTED_UNVALIDATED |
+| C18 | Artefacto inmutable por digest en las releases (P3-06) | IMPLEMENTED_UNVALIDATED: laboratorio; sin registro real |
+| C19 | OCR opcional de PDF escaneados e imágenes de documentos (P5-08) | EN CURSO |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1409,3 +1411,16 @@ evidencia (logs, IDs de objetivo/release, capturas) en esta sección.
   las aprobaciones decididas. Vitest **669 correctas**; commit MADI `5b066c3`.
 
 - C14 en MADI: la verificación lista "Las fuentes no coinciden en:" con el tema, los ids (cada uno abre su extracto) y la nota. Vitest **670 correctas**, `npm run check` sin errores.
+
+### C18 — Artefacto inmutable en las releases (P3-06)
+
+- `buildCommand` (un comando que declara su informe `artifact`) corre una vez tras las comprobaciones, en el
+  runner de despliegue, y escribe `{"reference": "<registro>/<nombre>@sha256:<64 hex>", "sbom": …}`. MAD exige
+  el digest (una etiqueta es mutable) y, si falta, la release falla antes de tocar cualquier entorno.
+- La referencia queda en `release.artifact` y en cada paso `deploy`, y todos los comandos de la release reciben
+  `MAD_RELEASE_ID`, `MAD_RELEASE_COMMIT`, `MAD_RELEASE_ENVIRONMENT` y `MAD_RELEASE_ARTIFACT` (nombres
+  reservados; el runner solo acepta esas variables desde MAD). Funciona con cualquier registro: lo elige el
+  comando del operador. No firma ni verifica la imagen en el registro.
+- Validación: laboratorio con `build.py` que publica una referencia por digest y deploys que registran lo que
+  reciben (los tres entornos, el mismo digest), build con solo etiqueta que no despliega nada, validación de
+  configuración y del runner. Suite MAD **374 correctas, 7 omitidas**.

@@ -80,6 +80,9 @@ class Command(BaseModel):
     sarif: str | None = None
     # Optional coverage report the command writes (Cobertura XML or LCOV), relative to the worktree.
     coverage: str | None = None
+    # The build command of releases writes here, relative to the worktree, the immutable artifact it
+    # published: {"reference": "<registry>/<name>@sha256:<64 hex>", "sbom": "<optional reference>"}.
+    artifact: str | None = None
     # Variables only this command receives, as `env:NAME` of the runner's own environment
     # (deployment credentials). The runner resolves them; MAD never sees the values and they are
     # masked in the output it returns.
@@ -91,7 +94,8 @@ class Command(BaseModel):
     @classmethod
     def _env_refs(cls, env: dict[str, str]) -> dict[str, str]:
         for name, ref in env.items():
-            if not re.fullmatch(r"[A-Z_][A-Z0-9_]{0,63}", name) or name in ("HOME", "PATH", "TMPDIR", "TEMP", "TMP"):
+            reserved = name in ("HOME", "PATH", "TMPDIR", "TEMP", "TMP") or name.startswith("MAD_RELEASE_")
+            if not re.fullmatch(r"[A-Z_][A-Z0-9_]{0,63}", name) or reserved:
                 raise ValueError(f"invalid variable name {name!r}")
             if not re.fullmatch(r"env:[A-Za-z_][A-Za-z0-9_]{0,127}", ref):
                 raise ValueError(f'{name}: only "env:VARIABLE" references (no inline secrets)')
@@ -134,6 +138,9 @@ class RepoConfig(BaseModel):
     environments: dict[EnvironmentTier, DeploymentEnvironmentConfig] = Field(default_factory=dict)
     test_command: str | None = Field(default=None, alias="testCommand")
     verify: list[str] = Field(default_factory=list)
+    # Releases: builds and publishes the commit once (its `artifact` report names the digest); every
+    # environment of the release then deploys that same artifact (MAD_RELEASE_ARTIFACT).
+    build_command: str | None = Field(default=None, alias="buildCommand")
     # The employee may delegate this repository's code tasks to Claude Code (approved per task;
     # the code leaves the organization).
     claude_code: bool = Field(default=False, alias="claudeCode")
@@ -152,6 +159,12 @@ class RepoConfig(BaseModel):
         for name in [*(self.verify), *([self.test_command] if self.test_command else [])]:
             if name not in self.commands:
                 raise ValueError(f"unknown command {name!r}")
+        if self.build_command is not None:
+            build = self.commands.get(self.build_command)
+            if build is None:
+                raise ValueError(f"buildCommand: unknown command {self.build_command!r}")
+            if build.artifact is None:
+                raise ValueError("buildCommand: the command must declare the `artifact` report it writes")
         production = self.environments.get("production")
         if production is not None and not production.approval_required:
             raise ValueError("production environments must require approval")

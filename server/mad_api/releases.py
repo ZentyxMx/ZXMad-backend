@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -133,6 +135,11 @@ class ReleaseService:
             {"id": "resolveCommit", "kind": "resolveCommit", "status": "pending"},
             {"id": "checkout", "kind": "checkout", "status": "pending"},
             *({"id": f"check:{c}", "kind": "check", "command": c, "status": "pending"} for c in checks),
+            *(
+                [{"id": "build", "kind": "build", "command": cfg.build_command, "status": "pending"}]
+                if cfg.build_command
+                else []
+            ),
         ]
         for tier in chain:
             env = cfg.environments[tier]  # type: ignore[index]
@@ -158,6 +165,7 @@ class ReleaseService:
             )
         data = {
             "kind": "release",
+            "artifact": None,
             "chain": chain,
             "steps": steps,
             "deployed": [],
@@ -401,6 +409,23 @@ class ReleaseService:
             if not await self._command(row, data, step, self.code.runner, relative):
                 raise _Stop("failed", f"check `{step['command']}` failed at this commit")
 
+        if (build := steps.get("build")) is not None:
+            # Built and published once: every environment deploys exactly this artifact.
+            self._check_cancel(row, data)
+            out = await self._command(row, data, build, self.deploy_runner, relative, report=True)
+            if out is None:
+                raise _Stop("failed", f"the build `{build['command']}` failed")
+            artifact = parse_artifact(out)
+            if artifact is None:
+                build["status"] = "failed"
+                self._save(row, "running", data)
+                raise _Stop(
+                    "failed", "the build did not report an immutable artifact (a reference with @sha256 digest)"
+                )
+            data["artifact"] = artifact
+            self._save(row, "running", data)
+            self._audit(row, f"artifact {artifact['reference']}")
+
         for tier in data["chain"]:
             env = cfg.environments[tier]  # type: ignore[index]
             if not env.deployable:
@@ -413,6 +438,8 @@ class ReleaseService:
                 await self._approve(row, data, approval, tier, env.deploy or "")
             self._check_cancel(row, data)
             deployed = await self._command(row, data, steps[f"deploy:{tier}"], self.deploy_runner, relative)
+            if deployed and data.get("artifact"):
+                steps[f"deploy:{tier}"]["artifact"] = data["artifact"]["reference"]
             healthy = deployed and await self._command(row, data, steps[f"health:{tier}"], self.deploy_runner, relative)
             if not healthy:
                 if not deployed:
@@ -522,14 +549,30 @@ class ReleaseService:
         return "failed"
 
     async def _command(
-        self, row: ReleaseRow, data: dict[str, Any], step: dict[str, Any], runner: Runner, relative: str
-    ) -> bool:
+        self,
+        row: ReleaseRow,
+        data: dict[str, Any],
+        step: dict[str, Any],
+        runner: Runner,
+        relative: str,
+        *,
+        report: bool = False,
+    ) -> Any:
+        """Runs one step's command with the release variables. True/False, or with `report` the
+        artifact report the command wrote (None when it failed)."""
         self._begin(row, data, step)
+        artifact = (data.get("artifact") or {}).get("reference", "")
+        env = {
+            "MAD_RELEASE_ID": row.id,
+            "MAD_RELEASE_COMMIT": row.commit,
+            "MAD_RELEASE_ENVIRONMENT": step.get("environment", ""),
+            "MAD_RELEASE_ARTIFACT": artifact,
+        }
         try:
-            out = await runner.run(row.repo, step["command"], relative)
+            out = await runner.run(row.repo, step["command"], relative, env)
         except RunnerError as e:
             self._end(row, data, step, "failed", summary=redact(str(e))[:300])
-            return False
+            return None if report else False
         result = out.result
         tail = redact((result.stdout + ("\n" + result.stderr if result.stderr else "")).strip())[-OUTPUT_TAIL:]
         self._end(
@@ -542,6 +585,8 @@ class ReleaseService:
             timedOut=result.timed_out,
             output=tail,
         )
+        if report:
+            return (out.artifact or "") if result.ok else None
         return result.ok
 
     # ---- records -------------------------------------------------------------------------------
@@ -595,6 +640,28 @@ class ReleaseService:
             if row is None or row.state in FINAL:
                 return
             self.store.save_release(release_id, row.state, row.data)
+
+
+_DIGEST = re.compile(r"[a-z0-9][a-z0-9._/:-]{0,250}@sha256:([0-9a-f]{64})")
+
+
+def parse_artifact(text: str) -> dict[str, Any] | None:
+    """The build's report: a reference pinned by digest (tags alone are mutable), plus an optional SBOM."""
+    try:
+        report = json.loads(text) if text else None
+    except ValueError:
+        return None
+    if not isinstance(report, dict) or not isinstance(report.get("reference"), str):
+        return None
+    match = _DIGEST.fullmatch(report["reference"].strip())
+    if match is None:
+        return None
+    sbom = report.get("sbom")
+    return {
+        "reference": match.group(0),
+        "digest": f"sha256:{match.group(1)}",
+        "sbom": sbom[:300] if isinstance(sbom, str) and sbom.strip() else None,
+    }
 
 
 class _Stop(Exception):

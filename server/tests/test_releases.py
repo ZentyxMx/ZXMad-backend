@@ -27,6 +27,7 @@ env.mkdir(parents=True, exist_ok=True)
 if (env / "app.py").exists():
     shutil.copy(env / "app.py", env / "previous.py")
 shutil.copy("app.py", env / "app.py")
+(env / "artifact.txt").write_text(os.environ.get("MAD_RELEASE_ARTIFACT", "") + "|" + os.environ["MAD_RELEASE_ENVIRONMENT"])
 print("deployed with", os.environ["DEPLOY_TOKEN"])
 """
 HEALTH = """import os, pathlib, sys
@@ -37,10 +38,15 @@ ROLLBACK = """import os, pathlib, shutil, sys
 env = pathlib.Path(os.environ["LAB_TARGET"]) / sys.argv[1]
 shutil.copy(env / "previous.py", env / "app.py")
 """
+BUILD = """import json, os, sys
+digest = (os.environ["MAD_RELEASE_COMMIT"] * 2)[:64]
+reference = sys.argv[1].replace("DIGEST", digest)
+open("artifact.json", "w").write(json.dumps({"reference": reference, "sbom": "registry.example.com/shop/sbom:1"}))
+"""
 TIERS = {"development": "dev", "staging": "stg", "production": "prod"}
 
 
-def lab_repo(origin: Path) -> dict:
+def lab_repo(origin: Path, build: str | None = None) -> dict:
     secrets = {"LAB_TARGET": "env:MAD_TEST_LAB_TARGET", "DEPLOY_TOKEN": "env:MAD_TEST_DEPLOY_TOKEN"}
     commands: dict = {"test": {"argv": [PY, "-m", "pytest", "-q", "-p", "no:cacheprovider"], "timeoutS": 120}}
     environments: dict = {}
@@ -54,6 +60,10 @@ def lab_repo(origin: Path) -> dict:
             "healthCheck": f"health-{short}",
             "rollback": f"rollback-{short}",
         }
+    extra = {}
+    if build is not None:
+        commands["build"] = {"argv": [PY, "build.py", build], "artifact": "artifact.json", "timeoutS": 60}
+        extra = {"buildCommand": "build"}
     return {
         "url": str(origin),
         "branch": "main",
@@ -61,6 +71,7 @@ def lab_repo(origin: Path) -> dict:
         "commands": commands,
         "testCommand": "test",
         "environments": environments,
+        **extra,
     }
 
 
@@ -75,6 +86,7 @@ def lab(tmp_path, monkeypatch):
         "deploy.py": DEPLOY,
         "health.py": HEALTH,
         "rollback.py": ROLLBACK,
+        "build.py": BUILD,
     }.items():
         (origin / name).write_text(text)
     git(origin, "add", "-A")
@@ -322,3 +334,62 @@ async def test_a_succeeded_release_is_rolled_back_only_while_it_is_the_last_chan
         service.rollback(ana, second["id"])
     with pytest.raises(ReleaseError, match="only a succeeded release"):
         service.rollback(ana, undo["id"])
+
+
+def build_service(env, origin, tmp_path, build: str) -> ReleaseService:
+    repos = ReposConfig.model_validate({"repos": {"shop": lab_repo(origin, build)}})
+    work = tmp_path / "work-build"
+    code = CodeService(repos, Git(work), LocalRunner(repos, work, Limits(timeout_s=120)))
+    return ReleaseService(env.settings, env.store, code, env.brain.approvals, env.brain.bus)
+
+
+async def test_every_environment_deploys_the_one_artifact_the_build_published(env, releases, tmp_path):
+    _, ana, origin, target = releases
+    service = build_service(env, origin, tmp_path, "registry.example.com/shop@sha256:DIGEST")
+    commit = git(origin, "rev-parse", "HEAD")
+    release, _ = await run_release(env, service, ana, "production", commit, {"staging": True, "production": True})
+    await service.stop()
+    assert release["state"] == "succeeded", release["error"]
+    reference = f"registry.example.com/shop@sha256:{(commit * 2)[:64]}"
+    assert release["artifact"] == {
+        "reference": reference,
+        "digest": f"sha256:{(commit * 2)[:64]}",
+        "sbom": "registry.example.com/shop/sbom:1",
+    }
+    assert steps_of(release)["build"] == "passed"
+    for tier in TIERS:
+        assert (target / tier / "artifact.txt").read_text() == f"{reference}|{tier}"
+    assert all(s["artifact"] == reference for s in release["steps"] if s["kind"] == "deploy")
+    assert any(e["detail"] == f"artifact {reference}" for e in env.store.audit_of(release["id"]))
+
+
+async def test_a_build_without_a_digest_never_reaches_an_environment(env, releases, tmp_path):
+    _, ana, origin, target = releases
+    service = build_service(env, origin, tmp_path, "registry.example.com/shop:latest")
+    release, cards = await run_release(env, service, ana, "development", git(origin, "rev-parse", "HEAD"), {})
+    await service.stop()
+    assert release["state"] == "failed" and "immutable artifact" in release["error"]
+    assert steps_of(release)["build"] == "failed" and steps_of(release)["deploy:development"] == "pending"
+    assert release["artifact"] is None and not target.exists() and cards == []
+
+
+def test_release_variables_and_build_configuration_are_checked():
+    from mad_api.code.repos import RepoConfig
+    from mad_api.code.runner_client import RunnerError, release_env
+    from mad_api.releases import parse_artifact
+
+    assert release_env({"MAD_RELEASE_ID": "rls-1"}) == {"MAD_RELEASE_ID": "rls-1"}
+    for bad in ({"PATH": "x"}, {"MAD_RELEASE_ID": "a" * 301}, {"MAD_RELEASE_ID": "a\0b"}):
+        with pytest.raises(RunnerError):
+            release_env(bad)
+    base = {"url": "/r", "commands": {"b": {"argv": ["x"]}}}
+    with pytest.raises(ValueError, match="must declare the `artifact`"):
+        RepoConfig.model_validate({**base, "buildCommand": "b"})
+    with pytest.raises(ValueError, match="unknown command"):
+        RepoConfig.model_validate({**base, "buildCommand": "nope"})
+    with pytest.raises(ValueError, match="invalid variable name"):
+        RepoConfig.model_validate({"url": "/r", "commands": {"b": {"argv": ["x"], "env": {"MAD_RELEASE_ID": "env:X"}}}})
+    digest = "a" * 64
+    assert parse_artifact(f'{{"reference": "ghcr.io/org/app@sha256:{digest}"}}')["digest"] == f"sha256:{digest}"
+    for bad in ("", "not json", '{"reference": "ghcr.io/org/app:1.0"}', '{"reference": "x@sha256:abc"}', "[]"):
+        assert parse_artifact(bad) is None

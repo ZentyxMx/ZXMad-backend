@@ -403,8 +403,16 @@ Garantías y límites:
   mad-runner con la red y credenciales de despliegue que monte el mismo `/work`), si no en el runner de código.
 - Métricas en `/metrics`: `mad_releases_total{kind,state}`, `mad_release_steps_total{kind,status}` y
   `mad_release_command_seconds{kind,environment}`.
-- No construye ni publica artefactos por sí misma: si el despliegue necesita una imagen, el comando
-  `deploy` del operador la construye o la referencia por digest.
+- **Artefacto inmutable (P3-06).** Con `buildCommand` (un comando que declara `artifact`), tras las
+  comprobaciones la release ejecuta ese comando una vez, en el runner de despliegue; el comando publica la
+  imagen donde el operador quiera y escribe su informe `{"reference": "<registro>/<nombre>@sha256:<64 hex>",
+  "sbom": "<opcional>"}`. MAD exige el digest (una etiqueta sola es mutable), guarda `artifact:{reference,
+  digest, sbom}` en la release y cada `deploy`, `healthCheck` y `rollback` de toda la cadena recibe ese mismo
+  valor en `MAD_RELEASE_ARTIFACT` (cada paso `deploy` lo registra). Sin digest válido la release falla antes de
+  tocar ningún entorno. MAD no firma ni verifica la imagen en el registro.
+- Todos los comandos de una release reciben `MAD_RELEASE_ID`, `MAD_RELEASE_COMMIT`,
+  `MAD_RELEASE_ENVIRONMENT` y `MAD_RELEASE_ARTIFACT` (nombres reservados: un comando no puede declararlos en
+  `env`). El runner de despliegue debe ser de esta misma versión: uno anterior ignora esas variables.
 
 ## Investigación web (`MAD_RESEARCH_WEB_ENABLED`, P5)
 

@@ -93,6 +93,8 @@ def plan(
     if not checks:
         blockers.append("the repository has no test or verify command to check the commit")
     steps: list[dict[str, Any]] = [commit_step, {"step": "checks", "commands": checks, "status": "notRun"}]
+    if cfg.build_command:
+        steps.append({"step": "build", "command": cfg.build_command, "status": "notRun", "artifact": "digest"})
     for tier in chain:
         env = cfg.environments[tier]  # type: ignore[index]
         if not env.deployable:

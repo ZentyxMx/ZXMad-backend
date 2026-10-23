@@ -33,6 +33,8 @@ class RunIn(BaseModel):
     repo: str = Field(max_length=40)
     command: str = Field(max_length=40)
     path: str = Field(max_length=200)
+    # Release variables only (runner_client.RELEASE_ENV), checked again before the command runs.
+    env: dict[str, str] = Field(default_factory=dict, max_length=4)
 
 
 def create_app() -> FastAPI:
@@ -60,7 +62,13 @@ def create_app() -> FastAPI:
         try:
             # The projects MAD created (only their template commands; see code/projects.py).
             out = await execute(
-                merged(repos, workdir / "projects.json"), workdir, body.repo, body.command, body.path, limits
+                merged(repos, workdir / "projects.json"),
+                workdir,
+                body.repo,
+                body.command,
+                body.path,
+                limits,
+                body.env,
             )
         except RunnerError as e:
             raise HTTPException(400, str(e)) from e
@@ -77,6 +85,7 @@ def create_app() -> FastAPI:
             "junit": out.junit,
             "sarif": out.sarif,
             "coverage": out.coverage,
+            "artifact": out.artifact,
         }
 
     return app
