@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 
 from .. import metrics
-from ..documents import DocumentError
+from ..documents import DocumentError, ocr_from_settings, run_ocr
 from ..documents import decode as decode_file
 from ..policy import can_delete_document, can_write_kb
 from ..store import Employee
@@ -76,7 +76,12 @@ def build_router(api: Api) -> APIRouter:
         if body.data:
             try:
                 # PDF and DOCX parsing is CPU work: off the event loop.
-                decoded = await asyncio.to_thread(decode_file, body.data, body.mime_type)
+                ocr = ocr_from_settings(s.settings)
+                decoded = await asyncio.to_thread(decode_file, body.data, body.mime_type, ocr)
+                if decoded.kind == "image" and ocr is not None:
+                    # A photo or scan of a document: its text, marked as recognized.
+                    read = await asyncio.to_thread(run_ocr, decoded.data, ocr)
+                    decoded.kind, decoded.text = "text", f"(OCR: texto reconocido de una imagen)\n\n{read}"
             except DocumentError as e:
                 raise HTTPException(422, str(e)) from e
             if decoded.kind != "text":

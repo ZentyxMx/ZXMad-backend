@@ -1,6 +1,10 @@
 """Attachments and knowledge base files beyond plain text (phase 11.4): PDF and DOCX become
 text; PNG, JPEG and WebP images stay as images for the vision agent. Everything is decoded and
 checked here, with size limits, before it reaches a model, the knowledge base or the disk.
+
+OCR (P5-08, MAD_OCR_ENABLED): pages of a PDF without a text layer are rendered and read by the
+operator's OCR program (Tesseract), run without a shell, bounded in pages and time; the text says
+which pages came from OCR. Off by default, and an error when enabled but not installed.
 """
 
 from __future__ import annotations
@@ -9,8 +13,11 @@ import base64
 import binascii
 import io
 import re
+import shutil
+import subprocess
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from xml.etree import ElementTree
 
 MAX_FILE_BYTES = 20_000_000
@@ -28,6 +35,45 @@ _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 class DocumentError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class OcrConfig:
+    """`argv`: the OCR program and its fixed arguments; MAD appends `stdin stdout -l <languages>`."""
+
+    argv: list[str] = field(default_factory=lambda: ["tesseract"])
+    languages: str = "spa+eng"
+    max_pages: int = 30
+    timeout_s: int = 60
+    resolution: int = 200
+
+
+def ocr_from_settings(settings) -> OcrConfig | None:
+    if not settings.ocr_enabled:
+        return None
+    return OcrConfig(argv=[settings.ocr_command], languages=settings.ocr_languages, max_pages=settings.ocr_max_pages)
+
+
+def run_ocr(image: bytes, ocr: OcrConfig) -> str:
+    """The text the OCR program reads in an image (PNG/JPEG bytes on its stdin)."""
+    program = shutil.which(ocr.argv[0]) or (ocr.argv[0] if Path(ocr.argv[0]).is_file() else None)
+    if program is None:
+        raise DocumentError("OCR is enabled but its program is not installed (MAD_OCR_COMMAND)")
+    if not re.fullmatch(r"[A-Za-z_+]{2,60}", ocr.languages):
+        raise DocumentError("invalid OCR languages")
+    try:
+        done = subprocess.run(  # noqa: S603 - argv from the operator's settings, no shell
+            [program, *ocr.argv[1:], "stdin", "stdout", "-l", ocr.languages],
+            input=image,
+            capture_output=True,
+            timeout=ocr.timeout_s,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise DocumentError(f"OCR failed ({type(e).__name__})") from e
+    if done.returncode != 0:
+        raise DocumentError("OCR could not read the page")
+    return done.stdout.decode("utf-8", errors="replace").strip()
 
 
 @dataclass
@@ -69,10 +115,11 @@ def b64decode(data: str) -> bytes:
     return raw
 
 
-def pdf_text(data: bytes) -> str:
+def pdf_text(data: bytes, ocr: OcrConfig | None = None) -> str:
     import pdfplumber
 
     pages: list[str] = []
+    scanned = 0
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             if len(pdf.pages) > MAX_PDF_PAGES:
@@ -81,12 +128,23 @@ def pdf_text(data: bytes) -> str:
                 text = (page.extract_text() or "").strip()
                 if text:
                     pages.append(f"## Página {n}\n\n{text}")
+                elif ocr is not None:
+                    scanned += 1
+                    if scanned > ocr.max_pages:
+                        raise DocumentError(f"the PDF has more than {ocr.max_pages} scanned pages (MAD_OCR_MAX_PAGES)")
+                    buf = io.BytesIO()
+                    page.to_image(resolution=ocr.resolution).original.save(buf, "PNG")
+                    read = run_ocr(buf.getvalue(), ocr)
+                    if read:
+                        pages.append(f"## Página {n} (OCR: texto reconocido de una imagen)\n\n{read}")
     except DocumentError:
         raise
     except Exception as e:
         raise DocumentError(f"the PDF could not be read ({type(e).__name__})") from e
     if not pages:
-        raise DocumentError("the PDF has no text layer (scanned documents are not supported yet)")
+        if ocr is None:
+            raise DocumentError("the PDF has no text layer (enable OCR with MAD_OCR_ENABLED to read scanned pages)")
+        raise DocumentError("OCR found no text in the PDF")
     return "\n\n".join(pages)
 
 
@@ -113,7 +171,7 @@ def docx_text(data: bytes) -> str:
     return "\n\n".join(lines)
 
 
-def decode(data_b64: str, declared: str | None = None) -> Decoded:
+def decode(data_b64: str, declared: str | None = None, ocr: OcrConfig | None = None) -> Decoded:
     """Text or image from a base64 file. The content decides the type, not the name."""
     raw = b64decode(data_b64)
     kind = sniff(raw)
@@ -122,7 +180,7 @@ def decode(data_b64: str, declared: str | None = None) -> Decoded:
             raise DocumentError(f"images are limited to {MAX_IMAGE_BYTES // 1_000_000} MB")
         return Decoded("image", data=raw, mime_type=kind)
     if kind == "application/pdf":
-        return Decoded("text", text=pdf_text(raw), mime_type=kind)
+        return Decoded("text", text=pdf_text(raw, ocr), mime_type=kind)
     if kind is not None and kind.endswith("document"):
         return Decoded("text", text=docx_text(raw), mime_type=kind)
     if declared in ("text/plain", "text/markdown"):

@@ -19,7 +19,7 @@ from ..chat_mode import (
     client_tools as chat_client_tools,
 )
 from ..coding_workflow import REQUIRED_TEMPLATES, WORKFLOW, workflow_team
-from ..documents import IMAGE_TYPES, MAX_IMAGE_BYTES, DocumentError
+from ..documents import IMAGE_TYPES, MAX_IMAGE_BYTES, DocumentError, ocr_from_settings
 from ..documents import decode as decode_file
 from ..ecc_adapter import approval_key, reviewed_catalog
 from ..governance import clamp_autonomy
@@ -477,7 +477,7 @@ class Goals(BrainBase):
         if not a.data:
             return Attachment(name=name, text=a.text)
         try:
-            decoded = decode_file(a.data, a.mime_type)
+            decoded = decode_file(a.data, a.mime_type, ocr_from_settings(self.s))
         except DocumentError as e:
             raise GoalError(f"{name}: {e}") from e
         if decoded.kind == "text":

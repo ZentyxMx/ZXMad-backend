@@ -148,7 +148,7 @@ para el final de todos los bloques. La prueba manual sigue siendo necesaria seg�
 | P5-05 | Calidad de memoria | PARTIAL: exclusión automática de unsupported |
 | P5-06 | Recuperación y ranking | PARTIAL: relevancia × recencia (vida media `MAD_MEMORY_HALF_LIFE_DAYS`) × proyecto en la memoria, con candidatos ampliados y caducados excluidos (C13); la base de conocimiento conserva su ranking híbrido sin recencia |
 | P5-07 | Memoria estructurada opcional | PENDING |
-| P5-08 | OCR y formatos adicionales | PENDING |
+| P5-08 | OCR y formatos adicionales | PARTIAL: OCR opcional de páginas escaneadas de PDF y de fotos de documentos con Tesseract (C19, imagen con `MAD_OCR=1`); hojas de cálculo, presentaciones y tablas estructuradas pendientes; sin prueba con Tesseract real |
 | P5-09 | Agente documental ampliado | PENDING |
 | P5-10 | Eliminación de derivados | PARTIAL: borrar o reemplazar un documento revoca los recuerdos cuya respuesta lo citó (C10); política de retención configurable pendiente |
 | P6-01 | Salud multimedia | PARTIAL: observaciones pasivas de invocaciones reales compartidas entre API y workers (tabla `health_observations`, la más reciente gana); sin sonda activa de generación ni prueba con proveedor real |
@@ -1193,7 +1193,8 @@ incremento; el detalle de cada uno va debajo.
 | C15 | Pruebas inestables (flaky) en comprobaciones requeridas (P2-05) | IMPLEMENTED |
 | C17 | Línea de tiempo de agentes en MADI (P4-07) | IMPLEMENTED_UNVALIDATED |
 | C18 | Artefacto inmutable por digest en las releases (P3-06) | IMPLEMENTED_UNVALIDATED: laboratorio; sin registro real |
-| C19 | OCR opcional de PDF escaneados e imágenes de documentos (P5-08) | EN CURSO |
+| C19 | OCR opcional de PDF escaneados e imágenes de documentos (P5-08) | IMPLEMENTED_UNVALIDATED: OCR simulado; sin Tesseract real ni build Docker |
+| C20 | Galería e historial de imágenes en MADI (P6-04) | EN CURSO (agente) |
 
 ### C1 — Volúmenes de git de solo lectura para mad-runner
 
@@ -1424,3 +1425,16 @@ evidencia (logs, IDs de objetivo/release, capturas) en esta sección.
 - Validación: laboratorio con `build.py` que publica una referencia por digest y deploys que registran lo que
   reciben (los tres entornos, el mismo digest), build con solo etiqueta que no despliega nada, validación de
   configuración y del runner. Suite MAD **374 correctas, 7 omitidas**.
+
+### C19 — OCR opcional (P5-08)
+
+- `MAD_OCR_ENABLED=false` por defecto. Activo, una página de PDF sin capa de texto se renderiza (pdfplumber/
+  pypdfium2, ya en dependencias) y la lee el programa OCR (`MAD_OCR_COMMAND`, Tesseract) por stdin, sin shell,
+  con idiomas validados, 60 s por página y `MAD_OCR_MAX_PAGES`. El texto marca cada página "OCR: texto
+  reconocido de una imagen". Una foto de documento subida a la base de conocimiento se convierte en texto en
+  vez de rechazarse. Si se activa sin el programa instalado, la subida falla con un error claro.
+- La imagen Docker instala Tesseract (español e inglés) solo con el build-arg `MAD_OCR=1` (también desde `.env`).
+- Validación: `test_ocr.py` con un programa OCR simulado (PDF escaneado de una y varias páginas, límite de
+  páginas, programa ausente, idiomas inválidos, imagen no válida y foto subida por HTTP que luego se encuentra
+  en la búsqueda). Suite MAD **377 correctas, 7 omitidas**. No se construyó la imagen Docker ni se probó
+  Tesseract real en este equipo.

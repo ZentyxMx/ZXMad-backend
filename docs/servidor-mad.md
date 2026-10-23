@@ -348,6 +348,11 @@ Con los modelos alojados de NVIDIA, la misma key:
   - `MAD_MEDIA_POLL_TIMEOUT_S` para el video;
   - `MAD_MAX_MEDIA_BYTES`.
 - Costo opcional por pieza: `MAD_USD_PER_IMAGE` y `MAD_USD_PER_VIDEO`.
+- **OCR (opcional, P5-08):** construye la imagen con `MAD_OCR=1` (instala Tesseract español/inglés) y activa
+  `MAD_OCR_ENABLED=true`. Las páginas de un PDF sin capa de texto se renderizan y se leen con OCR (hasta
+  `MAD_OCR_MAX_PAGES`, 60 s por página, sin shell) y quedan marcadas "OCR: texto reconocido de una imagen";
+  una foto de un documento subida a la base de conocimiento se convierte en texto en lugar de rechazarse.
+  Fuera de Docker, `MAD_OCR_COMMAND` apunta al ejecutable de Tesseract.
 - **ComfyUI propio (opcional, P6-02):** con `MAD_COMFYUI_ENABLED=true`, `MAD_COMFYUI_URL` (incluido en el
   sello) y `MAD_COMFYUI_WORKFLOW` (un workflow exportado en formato API con `"{{prompt}}"` y, si se quiere,
   `"{{width}}"`, `"{{height}}"`, `"{{seed}}"`), las imágenes se generan en ese servidor en lugar de NVIDIA.

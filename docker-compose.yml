@@ -165,6 +165,8 @@ services:
       # MAD_EXTRAS=otel adds the OpenTelemetry exporter (`.\mad.ps1 up -Observability` sets it).
       args:
         MAD_EXTRAS: ${MAD_EXTRAS:-}
+        # MAD_OCR=1 installs Tesseract in the image (enable it with MAD_OCR_ENABLED=true).
+        MAD_OCR: ${MAD_OCR:-}
     restart: unless-stopped
     networks: [backend, edge]
     depends_on:
