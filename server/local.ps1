@@ -26,7 +26,7 @@ $env:MAD_INSTANCE_ID = "local-$env:COMPUTERNAME"
 
 $nv = "https://integrate.api.nvidia.com/v1"
 $env:MAD_PLAN__URL = $nv
-$env:MAD_PLAN__MODEL = "nvidia/nemotron-3-super-120b-a12b"
+$env:MAD_PLAN__MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 $env:MAD_PLAN__API = "nvidia"
 $env:MAD_PLAN__THINKING_SWITCH = "true"
 $env:MAD_WORK__URL = $nv

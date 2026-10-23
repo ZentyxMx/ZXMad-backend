@@ -416,7 +416,7 @@ Los agentes `scrum` y `ops` aparecen cuando el departamento tiene servidores MCP
 
 | Rol | Modelo (catálogo NVIDIA, listado el 2026-10-06) |
 |---|---|
-| plan / síntesis / verificación | `nvidia/nemotron-3-super-120b-a12b` |
+| plan / síntesis / verificación | `nvidia/nemotron-3-ultra-550b-a55b` |
 | work (recuperadores) | `nvidia/nemotron-3.5-lightning-30b-a3b` |
 | Safety Guard (fail-closed) | `nvidia/nemotron-3.5-content-safety` (desde 2026-10-08; el 8B v3 alojado dejó de responder) |
 | embeddings | `nvidia/nemotron-3-embed-1b` |

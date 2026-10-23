@@ -60,7 +60,7 @@ def build_router(api: Api) -> APIRouter:
     async def chat_models(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:
         brain = svc().brain
         names = {
-            "plan": ("Nemotron 3 Super 120B-A12B", "Análisis, planificación y conversación"),
+            "plan": ("Nemotron 3 Ultra 550B-A55B", "Análisis, planificación y conversación"),
             "work": ("Nemotron 3.5 Lightning 30B-A3B", "Conversación y búsqueda"),
             "code": ("Qwen3 · 8B", "Programación local"),
             "vision": ("Nemotron 3 Nano Omni 30B-A3B Reasoning", "Conversación multimodal"),

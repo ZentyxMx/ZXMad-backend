@@ -216,7 +216,7 @@ docs/plan-maestro.md · docs/api.md · docs/servidor-mad.md · docs/verificacion
 ```
 
 Modelos (modo nube, catálogo NVIDIA listado el 2026-10-06): plan/síntesis/verificación y
-agentes analyst/docs `nvidia/nemotron-3-super-120b-a12b`; retriever/research
+agentes analyst/docs `nvidia/nemotron-3-ultra-550b-a55b`; retriever/research
 `nvidia/nemotron-3.5-lightning-30b-a3b`; guard `nvidia/nemotron-3.5-content-safety` (2026-10-08: el 8B v3 alojado dejó de responder; en GPU sigue el 8B v3);
 embeddings `nvidia/nemotron-3-embed-1b`; code apagado. **Probado en vivo el 2026-10-06**: un
 objetivo completo (2 recuperadores en paralelo + analista, respuesta citada, 7/7 afirmaciones

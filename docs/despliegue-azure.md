@@ -39,7 +39,7 @@ token del empleado.
 ## El agente de código en NVIDIA
 
 - No hay modelo propio de código (`MAD_CODE_ENABLED=false`); el agente trabaja con el alias
-  `mad-code-cloud` de `litellm/cloud.yaml` (hoy `nvidia/nemotron-3-super-120b-a12b`, con llamadas a
+  `mad-code-cloud` de `litellm/cloud.yaml` (hoy `nvidia/nemotron-3-ultra-550b-a55b`, con llamadas a
   herramientas). Para usar otro modelo del catálogo de NVIDIA, cambia esa línea y vuelve a hacer `up`.
 - Solo trabaja en los repos con `"cloudCode": true` en `code/repos.nvidia.json` (otro archivo con
   `MAD_REPOS_FILE`) y en los proyectos nuevos de MADI (MAD › Nuevo proyecto) mientras

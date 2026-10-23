@@ -4,11 +4,14 @@
 # forwards `chat_template_kwargs` (chat) and `input_type`/`truncate` (embeddings);
 # `stream_options` must be allowed explicitly so NVIDIA reports real token usage.
 # The code agent: off by default; on the PC's GPU with -PcCode, or on NVIDIA with -NvidiaCode (see below).
+# 2026-10-22: plan and cloud code moved from nemotron-3-super-120b-a12b to nemotron-3-ultra-550b-a55b: Super
+# answered 404 "Function not found for account" for this organization's key; Ultra was checked with
+# enable_thinking on/off and native tool calls.
 
 model_list:
   - model_name: mad-plan
     litellm_params:
-      model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
+      model: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b
       api_key: os.environ/NVIDIA_API_KEY
       allowed_openai_params: ["stream_options"]
   - model_name: mad-work
@@ -35,7 +38,7 @@ model_list:
   # calling; another NVIDIA model can be put here if the catalog has a better coder.
   - model_name: mad-code-cloud
     litellm_params:
-      model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
+      model: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b
       api_key: os.environ/NVIDIA_API_KEY
       allowed_openai_params: ["stream_options"]
   # The code agent on this PC (`.\mad.ps1 up -PcCode`, owner's decision 2026-10-08): the
