@@ -1475,3 +1475,28 @@ evidencia (logs, IDs de objetivo/release, capturas) en esta sección.
   hasta 512 KB comprobado en Rust, con respaldo a la imagen completa si el servidor responde 404). La vista
   ampliada y el guardado son los únicos que descargan `/content`. Vitest **681 correctas**, `cargo test` 275 + 6 +
   13 + 32, clippy sin avisos; commit MADI `6a3c739`.
+
+## MAD + MADI 3.0 — 2026-10-27
+
+Prompt maestro 3.0 (servidor propio RTX 5090, modelos abiertos en Ollama, Dots, voz, notas, Jira y
+comunicaciones). Fase 0 hecha solo como documentación, sin cambios de código:
+`docs/mad-madi-3/auditoria.md` (inventario, matriz, dependencias, brechas), `adr.md` (ADR-001 a 010),
+`arquitectura.md` (arquitectura, Model Router, estados, contratos, modelo de datos) y `plan.md`
+(backlog y fases). Etiquetas de Ollama verificadas en ollama.com el 2026-10-27; licencias y VRAM
+pendientes de confirmar.
+
+| Ítem | Descripción | Estado |
+|---|---|---|
+| M3-00 | Auditoría, ADRs, contratos y plan | IMPLEMENTED (documentación) |
+| M3-01 | Perfil `local-gpu`, scripts Linux, respaldo y métricas de GPU | PENDING: espera decisiones ADR-003/004 |
+| M3-02 | Model Registry y Router con colas y prioridades | PENDING |
+| M3-03 | Pasos persistidos, efectos idempotentes, pausa/reanudación, scheduler | PENDING |
+| M3-04 | Organizaciones y Dot Registry | PENDING |
+| M3-05 | Skills de organización y memoria por Dot | PENDING: espera ADR-002 |
+| M3-06 | Actividad de Dots y notificaciones | PENDING |
+| M3-07 | Voz y notas | PENDING: espera ADR-008 |
+| M3-08 | Integration Hub (Jira, Graph, Gmail, Slack) | PENDING: espera ADR-007 |
+| M3-09 | Document Engine, Planner y calendario | PENDING: espera ADR-009 |
+| M3-10 | Widgets conectados (MADI) | PENDING |
+| M3-11 | Seguridad, carga y caos | PENDING |
+| M3-12 | Piloto | PENDING |
