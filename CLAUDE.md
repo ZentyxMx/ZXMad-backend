@@ -152,6 +152,10 @@ ni se agregan directamente a prompts. `/v1/skills?includeEcc=true` requiere nego
 .\mad.ps1 admin list-employees | rotate-token <id> | revoke <id> | set-role <id> admin | verify-audit <goal>
 .\mad.ps1 status | logs | down
 
+# Servidor propio Ubuntu 24.04 con GPU (MAD + MADI 3.0, todo en Ollama, sin nube; docs/mad-madi-3/)
+deploy/linux/mad.sh up [workers] | down | status | logs | employee "Nombre" [Depto] [--admin] | backup [dir] | restore <dir>
+#   = docker compose -f docker-compose.yml -f docker-compose.local-gpu.yml --profile localgpu …; guard: MAD_GUARD_FORMAT
+
 # Sin Docker, en el PC
 cd server; .\local.ps1           # misma API con SQLite y Qdrant embebido, modelos NVIDIA
 

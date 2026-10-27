@@ -1,0 +1,61 @@
+# MAD + MADI 3.0 on the organization's own GPU server (ADR-004/010, 2026-10-27): every model on
+# one GPU (target: RTX 5090, 32 GB, Ubuntu 24.04) through Ollama, no vLLM and no NVIDIA cloud.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.local-gpu.yml --profile localgpu up -d
+#
+# - ollama: all roles (litellm/local.yaml). OLLAMA_MAX_LOADED_MODELS / OLLAMA_NUM_PARALLEL are
+#   starting values to be replaced by the measurements of plan Fase 1, not tuned numbers.
+# - ollama-pull: one-shot, pulls the tags in OLLAMA_MODELS and exits (needs egress the first time;
+#   afterwards the weights stay in the ollama-data volume).
+# - mad-api / mad-worker: plan and work on mad-plan / mad-work, embeddings on mad-embed, the code
+#   agent on the own model (rule 3), the guard in the Llama Guard format.
+# Nothing is published but the MAD API (127.0.0.1:8080); put Caddy (docker-compose.vm.yml) in front.
+
+services:
+  ollama:
+    profiles: [localgpu]
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_CONTEXT_LENGTH: ${MAD_LOCAL_CONTEXT:-32768}
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+      OLLAMA_MAX_LOADED_MODELS: ${MAD_LOCAL_MAX_LOADED:-4}
+      OLLAMA_NUM_PARALLEL: ${MAD_LOCAL_NUM_PARALLEL:-2}
+      OLLAMA_MAX_QUEUE: ${MAD_LOCAL_MAX_QUEUE:-64}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  ollama-pull:
+    image: ollama/ollama:${OLLAMA_IMAGE_TAG:-0.35.1}
+    profiles: [localgpu]
+    restart: "no"
+    networks: [backend]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODELS: >-
+        ${MAD_LOCAL_PULL:-qwen3.5:9b-q4_K_M qwen3-coder:30b-a3b-q4_K_M llama-guard3:8b-q4_K_M embeddinggemma:300m}
+    entrypoint: ["/bin/sh", "-c", "for m in $$OLLAMA_MODELS; do ollama pull \"$$m\" || exit 1; done"]
+
+  litellm:
+    volumes:
+      - ./litellm/local.yaml:/app/config.yaml:ro
+
+  mad-api:
+    environment: &local-env
+      MAD_WORK__URL: http://litellm:4000/v1
+      MAD_WORK__MODEL: mad-work
+      MAD_EMBED__URL: http://litellm:4000/v1
+      MAD_EMBED__MODEL: mad-embed
+      MAD_GUARD_FORMAT: ${MAD_GUARD_FORMAT:-llama-guard}
+      MAD_CODE_ENABLED: "true"
+
+  mad-worker:
+    environment: *local-env

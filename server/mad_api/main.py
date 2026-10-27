@@ -120,7 +120,9 @@ def build_services(
             api_key=settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None,
         )
     kb = KnowledgeBase(client, settings.qdrant_collection, embed=embed)
-    guard = SafetyGuard(llm, settings.guard, settings.guard_required, timeout_s=settings.guard_timeout_s)
+    guard = SafetyGuard(
+        llm, settings.guard, settings.guard_required, timeout_s=settings.guard_timeout_s, fmt=settings.guard_format
+    )
     events = bus or build_bus(
         settings.nats_url,
         settings.nats_token.get_secret_value() if settings.nats_token else None,

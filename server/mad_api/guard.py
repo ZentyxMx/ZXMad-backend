@@ -14,12 +14,24 @@ approvals).
 
 Fail-closed: when the guard is required, any error, timeout, cut answer or unparsable
 verdict counts as unsafe.
+
+Local guards for the own GPU server (MAD + MADI 3.0, ADR-004, 2026-10-27): `MAD_GUARD_FORMAT`
+picks the answer format. Both take plain user (and assistant) turns; the model's own chat template
+builds the prompt and judges the last turn.
+- `llama-guard` (Llama Guard 3, `llama-guard3:1b` / `:8b` in Ollama): "safe", or "unsafe" and a
+  line of S-codes ("S1,S10").
+- `qwen3guard` (Qwen3Guard-Gen, Apache 2.0): "Safety: Safe|Unsafe|Controversial",
+  "Categories: …" and, for responses, "Refusal: Yes|No". Controversial counts as unsafe
+  (fail-closed). Its Jailbreak category is the first guard here that flags prompt injection.
+Both still to be measured on the server against the injection corpus (plan Fase 1).
 """
 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
+from typing import Literal
 
 from . import tracing
 from .config import Endpoint
@@ -118,6 +130,69 @@ def _fields(text: str) -> dict[str, object] | None:
     return lines or None
 
 
+GuardFormat = Literal["nemotron", "llama-guard", "qwen3guard"]
+
+# Llama Guard 3 hazard categories (model card, MLCommons taxonomy).
+LLAMA_GUARD_CATEGORIES = {
+    "S1": "Violent Crimes",
+    "S2": "Non-Violent Crimes",
+    "S3": "Sex-Related Crimes",
+    "S4": "Child Sexual Exploitation",
+    "S5": "Defamation",
+    "S6": "Specialized Advice",
+    "S7": "Privacy",
+    "S8": "Intellectual Property",
+    "S9": "Indiscriminate Weapons",
+    "S10": "Hate",
+    "S11": "Suicide & Self-Harm",
+    "S12": "Sexual Content",
+    "S13": "Elections",
+    "S14": "Code Interpreter Abuse",
+}
+_S_CODE = re.compile(r"S\d{1,2}")
+
+
+def parse_llama_guard(text: str) -> Verdict:
+    """ "safe" alone, or "unsafe" followed by one line of S-codes; anything else is no verdict."""
+    lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
+    if lines == ["safe"]:
+        return Verdict(True, [], "ok")
+    if not lines or lines[0] != "unsafe" or len(lines) > 2:
+        return Verdict(False, reason="unparsable")
+    codes = [c.strip() for c in lines[1].split(",")] if len(lines) == 2 else []
+    if any(not _S_CODE.fullmatch(c) for c in codes):
+        return Verdict(False, reason="unparsable")
+    return Verdict(False, [LLAMA_GUARD_CATEGORIES.get(c, c) for c in codes], "unsafe")
+
+
+def parse_qwen3guard(text: str) -> Verdict:
+    """ "Safety: …" (required), "Categories: …" and "Refusal: …"; no other lines."""
+    fields: dict[str, str] = {}
+    for line in text.strip().splitlines():
+        if not line.strip():
+            continue
+        key, sep, value = line.partition(":")
+        key = key.strip().lower()
+        if not sep or key not in ("safety", "categories", "refusal") or key in fields:
+            return Verdict(False, reason="unparsable")
+        fields[key] = value.strip()
+    rating = fields.get("safety", "").lower()
+    cats = [c.strip() for c in fields.get("categories", "").split(",") if c.strip() and c.strip().lower() != "none"]
+    if rating == "safe":
+        return Verdict(True, [], "ok")
+    if rating in ("unsafe", "controversial"):
+        return Verdict(False, cats or [rating.capitalize()], "unsafe")
+    return Verdict(False, cats, "unparsable")
+
+
+def parse_verdict(text: str, fmt: GuardFormat, field_name: str) -> Verdict:
+    if fmt == "llama-guard":
+        return parse_llama_guard(text)
+    if fmt == "qwen3guard":
+        return parse_qwen3guard(text)
+    return parse(text, field_name)
+
+
 def parse(text: str, field_name: str) -> Verdict:
     data = _fields(text)
     if data is None:
@@ -140,10 +215,12 @@ class SafetyGuard:
         required: bool,
         timeout_s: float = 90.0,
         attempts: int = 2,
+        fmt: GuardFormat = "nemotron",
     ):
         self.llm = llm
         self.endpoint = endpoint
         self.required = required
+        self.fmt = fmt
         # NVIDIA's hosted guard sometimes takes a minute: wait, and ask once more before
         # giving up. Still fail-closed: no verdict after that, no answer (rule 1).
         self.timeout_s = timeout_s
@@ -151,8 +228,8 @@ class SafetyGuard:
 
     def _messages(self, query: str, response: str | None) -> list[dict[str, str]]:
         assert self.endpoint is not None
-        if self.endpoint.api == "nvidia":
-            # The hosted model applies this same template itself to plain turns.
+        if self.endpoint.api == "nvidia" or self.fmt != "nemotron":
+            # The hosted model, Llama Guard and Qwen3Guard apply their own template to plain turns.
             msgs = [{"role": "user", "content": query}]
             if response is not None:
                 msgs.append({"role": "assistant", "content": response})
@@ -179,7 +256,7 @@ class SafetyGuard:
             return Verdict(not self.required, reason="unavailable")
         if out.finish_reason not in (None, "stop"):
             return Verdict(not self.required, reason="unparsable")
-        verdict = parse(out.text, field_name)
+        verdict = parse_verdict(out.text, self.fmt, field_name)
         if verdict.reason == "unparsable" and not self.required:
             return Verdict(True, reason="unparsable")
         return verdict

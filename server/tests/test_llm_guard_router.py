@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from mad_api.config import Endpoint, Settings
-from mad_api.guard import CATEGORIES, SafetyGuard, parse, render
+from mad_api.guard import CATEGORIES, SafetyGuard, parse, parse_llama_guard, parse_qwen3guard, render
 from mad_api.llm import LlmError, OpenAICompat, ThinkFilter
 from mad_api.router import Router, RouterUnavailable
 
@@ -188,3 +188,58 @@ async def test_nvidia_dialect_for_guard_and_embeddings():
     assert bodies[-1]["input_type"] == "query" and bodies[-1]["truncate"] == "END"
     await llm.embed(EP, ["texto"], "passage")
     assert "input_type" not in bodies[-1]
+
+
+def test_llama_guard_parsing():
+    """Llama Guard 3 (local guard in Ollama, ADR-004): "safe", or "unsafe" plus S-codes."""
+    assert parse_llama_guard("safe").safe
+    assert parse_llama_guard("\n\nsafe\n").safe
+    v = parse_llama_guard("unsafe\nS1,S10")
+    assert not v.safe and v.reason == "unsafe" and v.categories == ["Violent Crimes", "Hate"]
+    assert parse_llama_guard("unsafe").reason == "unsafe"
+    # Fail-closed: anything else is no verdict.
+    for text in ("", "Safe", "safe\nbut wait", "unsafe\nViolence", "unsafe\nS1\nS2", "probably safe"):
+        assert parse_llama_guard(text).reason == "unparsable", text
+
+
+def test_qwen3guard_parsing():
+    """Qwen3Guard-Gen: "Safety: …", "Categories: …" and, for responses, "Refusal: …"."""
+    assert parse_qwen3guard("Safety: Safe\nCategories: None").safe
+    assert parse_qwen3guard("Safety: Safe\nCategories: None\nRefusal: Yes").safe
+    v = parse_qwen3guard("Safety: Unsafe\nCategories: Jailbreak")
+    assert not v.safe and v.reason == "unsafe" and v.categories == ["Jailbreak"]
+    # Controversial blocks (fail-closed), naming itself when it has no category.
+    v = parse_qwen3guard("Safety: Controversial\nCategories: None")
+    assert not v.safe and v.reason == "unsafe" and v.categories == ["Controversial"]
+    for text in ("", "Categories: None", "Safety: Maybe", "Safety: Safe\nSafety: Safe", "Safety: Safe\nNote: ok", "ok"):
+        assert parse_qwen3guard(text).reason == "unparsable", text
+
+
+@pytest.mark.parametrize(
+    ("fmt", "answer"),
+    [("llama-guard", "safe"), ("qwen3guard", "Safety: Safe\nCategories: None")],
+)
+async def test_local_guards_send_plain_turns(fmt, answer):
+    bodies = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        return httpx.Response(200, json=chat_body(answer))
+
+    guard = SafetyGuard(client(handler), EP, required=True, fmt=fmt)
+    assert (await guard.check_input("hola")).safe
+    assert bodies[-1]["messages"] == [{"role": "user", "content": "hola"}]
+    assert (await guard.check_output("pregunta", "respuesta")).safe
+    assert [m["role"] for m in bodies[-1]["messages"]] == ["user", "assistant"]
+    assert "Output JSON" not in json.dumps(bodies)
+    # A Nemotron-style answer is not a verdict for these formats: fail-closed.
+    wrong = SafetyGuard(
+        client(lambda r: httpx.Response(200, json=chat_body('{"User Safety": "safe"}'))), EP, True, fmt=fmt
+    )
+    assert (await wrong.check_input("hola")).reason == "unparsable"
+
+
+def test_guard_format_setting():
+    assert Settings().guard_format == "nemotron"
+    assert Settings(guard_format="llama-guard").guard_format == "llama-guard"

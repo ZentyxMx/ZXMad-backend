@@ -1,0 +1,53 @@
+# LiteLLM Proxy on the organization's own GPU server (MAD + MADI 3.0, ADR-004, 2026-10-27):
+# every MAD role on open-weight models served by Ollama on one RTX 5090 (32 GB). Used by
+# docker-compose.local-gpu.yml. MAD only knows the aliases; this file decides the models.
+#
+# Ollama tags verified on ollama.com on 2026-10-27 (sizes are the q4_K_M weights, without KV cache):
+#   qwen3.5:9b-q4_K_M            6.6 GB  plan, synthesis, verification and the agents
+#   qwen3-coder:30b-a3b-q4_K_M  19 GB    the code agent, loaded on demand
+#   embeddinggemma:300m          0.6 GB  dense embeddings (2K context; 768 dimensions per Google's card, to confirm)
+#   llama-guard3:8b-q4_K_M       4.9 GB  Safety Guard (MAD_GUARD_FORMAT=llama-guard)
+# Licences and VRAM still to be confirmed on the server (docs/mad-madi-3/plan.md, Fase 1).
+# To try another candidate (qwen3.5:4b for work, a Qwen3Guard GGUF…), change its line here, pull it
+# (OLLAMA_MODELS in docker-compose.local-gpu.yml) and, for a guard, set MAD_GUARD_FORMAT.
+#
+# keep_alive: the general model, the guard and the embeddings stay loaded; the coder unloads
+# after 5 minutes so it does not hold 19 GB while nobody codes.
+
+model_list:
+  - model_name: mad-plan
+    litellm_params:
+      model: ollama_chat/qwen3.5:9b-q4_K_M
+      api_base: http://ollama:11434
+      keep_alive: 24h
+  - model_name: mad-work
+    litellm_params:
+      model: ollama_chat/qwen3.5:9b-q4_K_M
+      api_base: http://ollama:11434
+      keep_alive: 24h
+  - model_name: mad-code
+    litellm_params:
+      model: ollama_chat/qwen3-coder:30b-a3b-q4_K_M
+      api_base: http://ollama:11434
+      keep_alive: 5m
+  - model_name: mad-guard
+    litellm_params:
+      model: ollama_chat/llama-guard3:8b-q4_K_M
+      api_base: http://ollama:11434
+      keep_alive: 24h
+  - model_name: mad-embed
+    litellm_params:
+      model: ollama/embeddinggemma:300m
+      api_base: http://ollama:11434
+      keep_alive: 24h
+
+litellm_settings:
+  num_retries: 1
+  request_timeout: 900
+
+router_settings:
+  num_retries: 1
+  timeout: 900
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

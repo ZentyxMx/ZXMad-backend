@@ -6,16 +6,16 @@ seguimiento vive en la tabla "MAD + MADI 3.0" de `docs/roadmap-mad-madi-2.md` co
 estados (IMPLEMENTED, IMPLEMENTED_UNVALIDATED, PARTIAL, PENDING, BLOCKED). Nada se marca hecho
 sin evidencia.
 
-## Decisiones que bloquean
+## Decisiones (tomadas por el usuario el 2026-10-27)
 
-| ADR | Pregunta | Bloquea |
-|---|---|---|
-| ADR-002 | ¿Qdrant (recomendado) o pgvector? | Fase 5 |
-| ADR-003 | ¿NATS + PostgreSQL (recomendado) o añadir Redis? | Fase 2–3 |
-| ADR-004 | ¿Qué guard local? | Fase 2 (sin guard, MAD no avanza) |
-| ADR-007 | ¿Integraciones en servidor con `cryptography`? | Fase 8 |
-| ADR-008 | ¿Voz en el cliente o en el servidor? | Fase 7 |
-| ADR-009 | ¿Dependencias de documentos (python-docx, openpyxl, python-pptx, PDF)? | Fase 9 |
+| ADR | Decisión |
+|---|---|
+| ADR-002 | Conservar Qdrant |
+| ADR-003 | NATS + PostgreSQL, sin Redis por ahora |
+| ADR-004 | Guard pequeño en Ollama, elegido tras evaluación (sigue abierto qué modelo) |
+| ADR-007 | Integraciones en el servidor; `cryptography` autorizada |
+| ADR-008 | Servicio `mad-voice` en el servidor autorizado |
+| ADR-009 | `python-docx`, `openpyxl`, `python-pptx` y LibreOffice en contenedor autorizados |
 
 ## Fases
 
@@ -57,3 +57,38 @@ IMPLEMENTED_UNVALIDATED.
 - Romper el contrato `/v1` que usa MADI: todo campo o estado nuevo va negociado en `/v1/info`.
 - Enviar datos a proveedores externos sin autorización; el modo nube de NVIDIA se conserva como
   opción del operador, no como dependencia de 3.0.
+
+## Incremento 1 (2026-10-27): perfil local-gpu, guard local y scripts de Linux
+
+Qué cambia:
+- `server/mad_api/guard.py`, `config.py`, `main.py`: `MAD_GUARD_FORMAT` = `nemotron` (por defecto,
+  sin cambios) | `llama-guard` | `qwen3guard`. Los formatos locales mandan turnos planos y su
+  propio parser; cualquier respuesta que no sea un veredicto exacto cuenta como insegura
+  (fail-closed). Controversial de Qwen3Guard bloquea.
+- `litellm/local.yaml`: alias de siempre sobre Ollama (`qwen3.5:9b-q4_K_M` para plan y work,
+  `qwen3-coder:30b-a3b-q4_K_M` para code con `keep_alive` 5 min, `llama-guard3:8b-q4_K_M` como
+  guard, `embeddinggemma:300m` para embeddings).
+- `docker-compose.local-gpu.yml` (perfil `localgpu`): Ollama con la GPU, `ollama-pull` de un solo
+  uso, MAD con embeddings y agente `code` en el modelo propio.
+- `deploy/linux/mad.sh`: `up [workers]`, `down`, `status`, `logs`, `employee`, `admin`,
+  `backup [dir]` (pg_dump + Qdrant detenido brevemente + artefactos, con SHA256SUMS) y
+  `restore <dir>`. `deploy/linux/.gitattributes` fija LF.
+
+Validación en esta máquina (Windows, sin la 5090):
+- `pytest tests/test_llm_guard_router.py`: 14 correctas (4 nuevas: parsers Llama Guard y
+  Qwen3Guard con casos fail-closed, turnos planos en ambos formatos, ajuste por defecto).
+- Suite completa y ruff: ver roadmap M3-01.
+- `docker compose … --profile localgpu config`: se resuelve; servicios ollama, ollama-pull,
+  postgres, qdrant, litellm, nats y mad-api con el YAML local montado.
+- `mad.sh` en seco con `docker` y `curl` simulados: crea `.env` sin pisar claves existentes y
+  emite `up -d ollama` → `run --rm ollama-pull` → `up -d --build [--scale mad-worker=N]`.
+
+Sin validar (necesita el servidor Ubuntu con la 5090): arranque real, descarga de modelos, VRAM
+y residencia, que LiteLLM pase bien `keep_alive` y las llamadas de herramientas de Qwen3.5 por
+`ollama_chat/`, calidad del guard local, `backup`/`restore` reales.
+
+Rollback: el perfil y el formato del guard son opcionales; sin `-f docker-compose.local-gpu.yml`
+y con `MAD_GUARD_FORMAT` sin definir, MAD se comporta como antes.
+
+Siguiente: medición en el servidor (`tests/bench_local_gpu.py`: VRAM, tokens/s, TTFT, p50/p95 con
+1/2/4/8 concurrentes) y corpus de inyecciones para elegir el guard; exportador de métricas de GPU.

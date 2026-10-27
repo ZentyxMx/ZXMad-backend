@@ -21,7 +21,7 @@ red (runner sin red, conectores con egress controlado).
 
 ---
 
-## ADR-002 Vectores: Qdrant o pgvector (**Requiere decisión**)
+## ADR-002 Vectores: Qdrant o pgvector (**Aceptada 2026-10-27: conservar Qdrant**)
 
 **Contexto.** El prompt pide PostgreSQL + pgvector para memoria. MAD usa Qdrant para la base de
 conocimiento (`mad_chunks`, híbrido BM25 + denso con RRF, `tenant_id` con `is_tenant`) y para la
@@ -38,7 +38,7 @@ memoria (`mad_memory`), con aislamiento y revocación probados.
 
 ---
 
-## ADR-003 Cola y eventos: NATS JetStream o Redis (**Requiere decisión**)
+## ADR-003 Cola y eventos: NATS JetStream o Redis (**Aceptada 2026-10-27: NATS + PostgreSQL, sin Redis**)
 
 **Contexto.** El prompt pide Redis como cola/caché. MAD usa NATS JetStream para eventos (replay
 por id, sujeto por empleado, 7 días) y PostgreSQL para la cola durable de objetivos (leases).
@@ -54,7 +54,7 @@ por id, sujeto por empleado, 7 días) y PostgreSQL para la cola durable de objet
 
 ---
 
-## ADR-004 Inferencia local en la RTX 5090 (32 GB) (**Requiere decisión** en el guard)
+## ADR-004 Inferencia local en la RTX 5090 (32 GB) (**Aceptada 2026-10-27: guard pequeño en Ollama, a evaluar**)
 
 **Contexto.** Etiquetas verificadas en ollama.com el 2026-10-27:
 
@@ -117,7 +117,7 @@ Dot por organización; varias necesitan conectores que aún no existen y se marc
 
 ---
 
-## ADR-007 Integraciones del lado del servidor (**Requiere decisión**)
+## ADR-007 Integraciones del lado del servidor (**Aceptada 2026-10-27: opción A, `cryptography` autorizada**)
 
 **Contexto.** Hoy Jira, Teams y otros viven en MADI (credenciales en el llavero del PC); MAD los
 usa como llamadas `client`. Para Dots que trabajan con horario o sin MADI abierto, MAD necesita
@@ -132,7 +132,7 @@ sus propias credenciales.
 
 ---
 
-## ADR-008 Voz (**Requiere decisión**)
+## ADR-008 Voz (**Aceptada 2026-10-27: servicio `mad-voice` en el servidor autorizado**)
 
 **Opciones.**
 - **A:** STT/TTS en el cliente MADI (ya transcribe reuniones con whisper local); MAD recibe texto.
@@ -145,7 +145,7 @@ suficiente. La palabra clave siempre opcional y con consentimiento.
 
 ---
 
-## ADR-009 Generación de documentos (**Requiere decisión**: dependencias)
+## ADR-009 Generación de documentos (**Aceptada 2026-10-27: python-docx, openpyxl, python-pptx y LibreOffice en contenedor**)
 
 **Decisión propuesta.** Generación estructurada (JSON validado por el agente) separada del
 renderizado: `python-docx` (DOCX), `openpyxl` (XLSX), `python-pptx` (PPTX), CSV/Markdown/TXT con
@@ -161,3 +161,18 @@ LibreOffice headless en un contenedor aparte (pesado: preguntar). Versiones en
 `deploy/linux/*.sh` (instalación, respaldo con `pg_dump` + snapshot de Qdrant, restauración,
 rollback) además de `mad.ps1`. Caddy delante con TLS interno o certificado de la organización.
 PostgreSQL, Qdrant, NATS y Ollama solo en la red `backend`, nunca publicados.
+
+---
+
+## Registro de decisiones del usuario (2026-10-27)
+
+- ADR-002: conservar Qdrant. ADR-003: conservar NATS + PostgreSQL; Redis solo si las pruebas de
+  carga lo justifican.
+- ADR-004: guard pequeño en Ollama, elegido tras evaluarlo contra el corpus de inyecciones.
+  Implementado: `MAD_GUARD_FORMAT` (`nemotron` por defecto, `llama-guard`, `qwen3guard`).
+  Candidatos: `llama-guard3:8b-q4_K_M` y `llama-guard3:1b` (etiquetas oficiales de Ollama) y
+  Qwen3Guard-Gen 0.6B/4B (Apache 2.0, detecta jailbreak en la entrada; sin etiqueta oficial en
+  Ollama, solo GGUF de terceros: verificar procedencia antes de usarlo).
+- Dependencias autorizadas: `cryptography`, `python-docx`, `openpyxl`, `python-pptx`, LibreOffice
+  en contenedor aparte y el servicio de voz en el servidor. ADR-008 pasa a la opción B (sin
+  descartar que MADI transcriba localmente cuando convenga).

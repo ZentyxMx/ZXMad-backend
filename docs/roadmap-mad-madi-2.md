@@ -1488,15 +1488,15 @@ pendientes de confirmar.
 | Ítem | Descripción | Estado |
 |---|---|---|
 | M3-00 | Auditoría, ADRs, contratos y plan | IMPLEMENTED (documentación) |
-| M3-01 | Perfil `local-gpu`, scripts Linux, respaldo y métricas de GPU | PENDING: espera decisiones ADR-003/004 |
+| M3-01 | Perfil `local-gpu`, scripts Linux, respaldo y métricas de GPU | IMPLEMENTED_UNVALIDATED: perfil `localgpu` (Ollama, `litellm/local.yaml`), `MAD_GUARD_FORMAT` llama-guard/qwen3guard fail-closed, `deploy/linux/mad.sh` con backup/restore; pytest 387 correctas + 7 omitidas, ruff limpio, compose resuelto, script probado en seco. Falta: servidor Ubuntu con la 5090, medición de VRAM, evaluación del guard y exportador de GPU |
 | M3-02 | Model Registry y Router con colas y prioridades | PENDING |
 | M3-03 | Pasos persistidos, efectos idempotentes, pausa/reanudación, scheduler | PENDING |
 | M3-04 | Organizaciones y Dot Registry | PENDING |
-| M3-05 | Skills de organización y memoria por Dot | PENDING: espera ADR-002 |
+| M3-05 | Skills de organización y memoria por Dot | PENDING (ADR-002: Qdrant) |
 | M3-06 | Actividad de Dots y notificaciones | PENDING |
-| M3-07 | Voz y notas | PENDING: espera ADR-008 |
-| M3-08 | Integration Hub (Jira, Graph, Gmail, Slack) | PENDING: espera ADR-007 |
-| M3-09 | Document Engine, Planner y calendario | PENDING: espera ADR-009 |
+| M3-07 | Voz y notas | PENDING (ADR-008: `mad-voice` en servidor) |
+| M3-08 | Integration Hub (Jira, Graph, Gmail, Slack) | PENDING (ADR-007: servidor, `cryptography`) |
+| M3-09 | Document Engine, Planner y calendario | PENDING (ADR-009: dependencias autorizadas) |
 | M3-10 | Widgets conectados (MADI) | PENDING |
 | M3-11 | Seguridad, carga y caos | PENDING |
 | M3-12 | Piloto | PENDING |

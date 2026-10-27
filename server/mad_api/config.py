@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     guard_required: bool = True
     # Seconds to wait for each Safety Guard verdict (two tries).
     guard_timeout_s: float = 90.0
+    # The guard's answer format: Nemotron (vLLM / NVIDIA), or a local guard in Ollama on the own
+    # GPU server (MAD + MADI 3.0, ADR-004): Llama Guard 3 or Qwen3Guard.
+    guard_format: Literal["nemotron", "llama-guard", "qwen3guard"] = "nemotron"
 
     # Limits of the task graph.
     concurrency: int = Field(default=4, ge=1, le=16)
