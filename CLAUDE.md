@@ -157,6 +157,9 @@ deploy/linux/mad.sh up [workers] | down | status | logs | employee "Nombre" [Dep
 #   = docker compose -f docker-compose.yml -f docker-compose.local-gpu.yml --profile localgpu …; guard: MAD_GUARD_FORMAT
 #   colas por modelo: MAD_MODEL_REGISTRY_ENABLED / MAD_MODEL_LIMITS (model_gate.py, GET /v1/models)
 #   medir en el servidor: docker compose … exec mad-api python -m mad_api.bench load | guard
+#   integraciones: MAD_SECRETS_KEY (32 bytes base64) cifra credenciales; automatizaciones: MAD_AUTOMATIONS_ENABLED
+#   voz: imagen con MAD_EXTRAS=voice + MAD_VOICE_ENABLED, MAD_WHISPER_MODEL, MAD_PIPER_VOICE; prueba en vivo: MAD_LIVE_VOICE_DIR
+#   estado del cerebro 3.0: docs/mad-madi-3/MAD_BRAIN_IMPLEMENTATION_STATUS.md
 
 # Sin Docker, en el PC
 cd server; .\local.ps1           # misma API con SQLite y Qdrant embebido, modelos NVIDIA

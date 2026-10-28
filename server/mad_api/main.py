@@ -23,6 +23,7 @@ from .a2a_client import RemoteAgents
 from .a2a_client import load as load_agents
 from .agents import AgentRunner, ToolLoopRunner
 from .api import Api, build_routers
+from .automations import AutomationEngine
 from .brain import Brain
 from .code.claude import HttpClaude, LocalClaude
 from .code.exec import Limits
@@ -30,8 +31,10 @@ from .code.repos import load as load_repos
 from .code.runner_client import HttpRunner
 from .code.service import CodeService
 from .config import Settings, get_settings
+from .document_engine import DocumentEngine
 from .events import EventBus, build_bus
 from .guard import SafetyGuard
+from .integrations import CredentialVault, IntegrationManager
 from .llm import OpenAICompat
 from .mcp_client import McpManager
 from .mcp_config import load as load_mcp
@@ -45,6 +48,7 @@ from .releases import ReleaseService
 from .router import Router
 from .seal import sealed_client
 from .store import Employee, Store
+from .voice import VoiceEngine
 
 log = logging.getLogger("mad")
 MAX_DOC_CHARS = 1_000_000
@@ -66,6 +70,10 @@ class Services:
     remote: RemoteAgents | None = None
     memory: Memory | None = None
     releases: ReleaseService | None = None
+    documents: DocumentEngine | None = None
+    automations: AutomationEngine | None = None
+    integrations: IntegrationManager | None = None
+    voice: VoiceEngine | None = None
 
 
 class RateLimiter:
@@ -234,6 +242,14 @@ def build_services(
             else None
         )
         releases = ReleaseService(settings, store, code, brain.approvals, events, deploy_runner)
+    # Connectors reach only the connected site on an allowed host (integrations.py), with their own client.
+    integrations = IntegrationManager(
+        store,
+        CredentialVault(settings.secrets_key.get_secret_value() if settings.secrets_key else None),
+        httpx.AsyncClient(),
+        frozenset(h.strip().lower() for h in settings.integration_hosts if h.strip()),
+    )
+    brain.integrations = integrations
     return Services(
         settings,
         store,
@@ -248,6 +264,16 @@ def build_services(
         remote=remote,
         memory=memory,
         releases=releases,
+        documents=DocumentEngine(store, brain.workspace.root),
+        integrations=integrations,
+        voice=VoiceEngine(settings),
+        automations=AutomationEngine(
+            store,
+            brain,
+            enabled=settings.automations_enabled and settings.role != "api",
+            tick_s=settings.automation_tick_s,
+            light=settings.work is not None,
+        ),
     )
 
 
@@ -284,6 +310,8 @@ def create_app(services: Services | None = None) -> FastAPI:
         if svc.remote is not None:
             await svc.remote.refresh()
         svc.brain.start()
+        if svc.automations is not None:
+            svc.automations.start()
         if svc.releases is not None:
             svc.releases.recover()
         holder["svc"] = svc
@@ -297,6 +325,8 @@ def create_app(services: Services | None = None) -> FastAPI:
                 await api.readiness.close()
             if svc.releases is not None:
                 await svc.releases.stop()
+            if svc.automations is not None:
+                await svc.automations.stop()
             await svc.brain.stop()
             if svc.mcp is not None:
                 await svc.mcp.stop()

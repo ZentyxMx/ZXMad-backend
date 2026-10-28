@@ -511,7 +511,7 @@ class Goals(BrainBase):
             g = run.goal
             # Model queues (model_gate.py): a person waits on a chat; goals come next. Each goal runs in
             # its own task, so this reaches its agents and tool loops and no other goal.
-            set_priority("interactive" if g.mode == "chat" else "goal")
+            set_priority("scheduled" if g.origin == "automation" else "interactive" if g.mode == "chat" else "goal")
             try:
                 with tracing.span("mad.goal", goal=g.id, mode=g.mode, autonomy=g.autonomy, origin=g.origin) as s:
                     await self._drive(run)

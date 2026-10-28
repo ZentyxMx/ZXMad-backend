@@ -949,3 +949,23 @@ del servidor (`current_datetime`, `calculator`, `notes_create`, `notes_search`, 
 las herramientas del servidor pasan por la Action Gate (tarjeta `tool` con `server: "mad"` cuando la
 política pregunta) y sus resultados vuelven al modelo como datos JSON con `error` tipado si fallan.
 `dots` y `suggestedDots` son sugerencias del Intent Engine; los Dots aún no ejecutan (Bloque B).
+
+## Espacio de trabajo, integraciones y voz (MAD 3.0, bloques D–F, 2026-10-28)
+
+Todo es del empleado del token (otro empleado recibe 404). Aditivo a `/v1`.
+
+| Ruta | Notas |
+|---|---|
+| `GET/POST /v1/notes`, `PATCH/DELETE /v1/notes/{id}` | `{title, body, tags}`; la respuesta trae `original` (texto como se escribió) y `edited` |
+| `GET /v1/tasks?status=open\|done\|all`, `POST /v1/tasks`, `PATCH/DELETE /v1/tasks/{id}` | `{title, detail?, due?: YYYY-MM-DD, priority?: low\|normal\|high}`; `PATCH` acepta `status` |
+| `POST /v1/documents/generate` | `{title, format: docx\|xlsx\|pptx\|pdf\|md\|csv\|txt, subtitle?, sections: [{heading, text?, bullets?, table?: {columns, rows}}], documentId?}` → 201 documento con `versions[].check` (lo que se encontró al reabrir el archivo) |
+| `GET /v1/documents`, `GET /v1/documents/{id}`, `GET /v1/documents/{id}/versions/{v}/content` | La descarga comprueba el sha256 guardado (409 si el archivo cambió) |
+| `GET/POST /v1/automations`, `GET/PATCH/DELETE /v1/automations/{id}` | `{name, instruction, kind: cron\|interval\|manual\|webhook, cron?, intervalS? (≥60), timezone?, mode?: auto\|chat\|documents, autonomy?}`; `webhookToken` solo al crear |
+| `POST /v1/automations/{id}/activate\|pause\|run`, `GET /v1/automations/{id}/runs` | `run` es manual (202 `{goalId}`); el historial trae el estado de cada objetivo |
+| `POST /v1/automations/{id}/webhook` | Sin token de empleado: cabecera `X-MAD-Webhook-Token`; un token incorrecto es 404 |
+| `GET /v1/integrations`, `POST /v1/integrations/jira/connect`, `GET /v1/integrations/{p}/health`, `DELETE /v1/integrations/{p}` | `connect`: `{site, email, apiToken}`; se verifica con Jira antes de guardar; nunca devuelve el token. Otros proveedores: 501 |
+| `GET /v1/voice`, `POST /v1/voice/transcribe?language=es&run=false`, `POST /v1/voice/speak` | `transcribe`: el cuerpo es el audio; `run=true` lo manda al cerebro (`origin: voice`); `speak`: `{text}` → `audio/wav`. 503 sin `MAD_VOICE_ENABLED` |
+
+Las herramientas del chat suman `documents_generate`, `jira_search` y `jira_create_issue` (esta última
+siempre con aprobación, reconciliada para no duplicar). Las automatizaciones corren como objetivos del
+dueño con prioridad `scheduled` en las colas de modelos.

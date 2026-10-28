@@ -88,6 +88,26 @@ class Settings(BaseSettings):
     # `model_limits` is keyed by the endpoints' model alias (mad-plan, mad-code…); others get
     # `model_default`. Off by default: calls go straight to the model as before.
     model_registry_enabled: bool = False
+    # Automation Engine (automations.py): the scheduler runs in `all` and `worker` processes. Off by
+    # default; manual and webhook runs work either way.
+    automations_enabled: bool = False
+    # Voice Engine (voice.py, `voice` extra): speech to text with faster-whisper (+ Silero VAD) and text
+    # to speech with Piper, on CPU by default so dictation never takes the GPU from the LLMs.
+    voice_enabled: bool = False
+    whisper_model: str = "small"
+    whisper_device: str = "cpu"
+    whisper_compute: str = "int8"
+    whisper_dir: str | None = None
+    piper_voice: str | None = None  # path to a Piper .onnx voice (its .onnx.json next to it)
+    voice_concurrency: int = Field(default=1, ge=1, le=8)
+    voice_max_bytes: int = Field(default=25_000_000, ge=1_000)
+    voice_max_seconds: int = Field(default=300, ge=5, le=3_600)
+    # Integration Hub (integrations.py): the key that encrypts employees' service credentials (32 bytes,
+    # base64). Without it nothing can be connected. Extra hosts a connector may reach besides
+    # *.atlassian.net (an own Jira Data Center, for instance).
+    secrets_key: SecretStr | None = None
+    integration_hosts: list[str] = Field(default_factory=list)
+    automation_tick_s: float = Field(default=30.0, ge=1.0, le=3600.0)
     # The own GPU server's Ollama (native API, e.g. http://ollama:11434): `GET /v1/models` shows what
     # it really has installed and loaded (ollama.py). Read-only; None = not shown.
     ollama_url: str | None = None

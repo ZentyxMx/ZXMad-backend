@@ -264,6 +264,8 @@ class NoteRow(Base):
     department_id: Mapped[str] = mapped_column(ForeignKey("departments.id"), index=True)
     title: Mapped[str] = mapped_column(String(200))
     body: Mapped[str] = mapped_column(Text)
+    # The text as first written (a dictation's transcript, a tool's note): edits change `body` only.
+    original: Mapped[str | None] = mapped_column(Text, nullable=True)
     tags: Mapped[list[str]] = mapped_column(JSON, default=list)
     origin: Mapped[str] = mapped_column(String(16))  # user | tool
     goal_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -287,6 +289,96 @@ class TodoRow(Base):
     goal_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[int] = mapped_column(BigInteger)
     updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class GeneratedDocumentRow(Base):
+    """A file MAD generated (Document Engine), not a knowledge-base document."""
+
+    __tablename__ = "generated_documents"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("employees.id"), index=True)
+    department_id: Mapped[str] = mapped_column(ForeignKey("departments.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    format: Mapped[str] = mapped_column(String(8))
+    current_version: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class DocumentVersionRow(Base):
+    __tablename__ = "document_versions"
+    document_id: Mapped[str] = mapped_column(ForeignKey("generated_documents.id"), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    path: Mapped[str] = mapped_column(String(400))
+    sha256: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int] = mapped_column(BigInteger)
+    goal_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # What reopening the file found (pages, paragraphs, sheets, slides…).
+    check: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class AutomationRow(Base):
+    """A recurring or triggered instruction (Automation Engine). A run is an ordinary goal of its
+    owner, created by the scheduler or a trigger; nothing waits in memory between runs."""
+
+    __tablename__ = "automations"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("employees.id"), index=True)
+    department_id: Mapped[str] = mapped_column(ForeignKey("departments.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    instruction: Mapped[str] = mapped_column(Text)
+    mode: Mapped[str] = mapped_column(String(16))  # chat | documents
+    autonomy: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    kind: Mapped[str] = mapped_column(String(16))  # cron | interval | manual | webhook
+    cron: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    interval_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    timezone: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), index=True)  # active | paused
+    next_run_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    last_run_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    last_goal_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    webhook_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class AutomationRunRow(Base):
+    __tablename__ = "automation_runs"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    automation_id: Mapped[str] = mapped_column(ForeignKey("automations.id"), index=True)
+    goal_id: Mapped[str] = mapped_column(String(64))
+    trigger: Mapped[str] = mapped_column(String(16))  # schedule | manual | webhook
+    at: Mapped[int] = mapped_column(BigInteger)
+
+
+class IntegrationRow(Base):
+    """One employee's connection to a service (Integration Hub). Its secret lives encrypted in
+    `integration_credentials`, never here."""
+
+    __tablename__ = "integrations"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("employees.id"), index=True)
+    department_id: Mapped[str] = mapped_column(ForeignKey("departments.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    site: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    account: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="connected")  # connected | error
+    last_check_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class IntegrationCredentialRow(Base):
+    """AES-GCM ciphertext of an integration's secret, bound to the integration id (integrations.py)."""
+
+    __tablename__ = "integration_credentials"
+    integration_id: Mapped[str] = mapped_column(ForeignKey("integrations.id"), primary_key=True)
+    nonce: Mapped[str] = mapped_column(String(32))
+    ciphertext: Mapped[str] = mapped_column(Text)
+    key_id: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[int] = mapped_column(BigInteger)
 
 
 class RateHit(Base):

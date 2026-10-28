@@ -287,7 +287,14 @@ async def test_bench_load_reads_ttft_and_tokens_from_the_stream(monkeypatch):
     real = httpx.AsyncClient
     monkeypatch.setattr(bench.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
     args = argparse.Namespace(
-        url="http://m/v1", key="k", ollama="http://o", model="mad-plan", concurrency=[1, 2], requests=3, max_tokens=50
+        url="http://m/v1",
+        key="k",
+        ollama="http://o",
+        model="mad-plan",
+        concurrency=[1, 2],
+        requests=3,
+        max_tokens=50,
+        no_think=True,
     )
     rows = await bench.load(args)
     assert [(r["concurrency"], r["requests"], r["errors"]) for r in rows] == [(1, 3, 0), (2, 3, 0)]

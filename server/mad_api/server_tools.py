@@ -14,18 +14,25 @@ Notes and tasks are rows of the employee who asked (`NoteRow`, `TodoRow`); nobod
 from __future__ import annotations
 
 import ast
+import asyncio
+import hashlib
+import json
 import math
 import operator
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import or_, select
 
+from .document_engine import DocumentEngine, DocumentError, DocumentSpec
+from .integrations import IntegrationError, IntegrationManager
 from .models import now_ms
 from .policy import ActionClass, Risk
 from .store import NoteRow, Store, TodoRow
@@ -50,6 +57,10 @@ class ToolContext:
     department_id: str
     goal_id: str | None
     locale: str = "es"
+    # Where generated files go (the artifacts root); None = no Document Engine here.
+    files: Path | None = None
+    # The employee's connected services (integrations.py); None = no Integration Hub here.
+    integrations: IntegrationManager | None = None
 
 
 class Args(BaseModel):
@@ -87,6 +98,19 @@ class TodoListArgs(Args):
     limit: int = Field(default=MAX_RESULTS, ge=1, le=50)
 
 
+class JiraSearchArgs(Args):
+    jql: str = Field(min_length=1, max_length=1_000, description="JQL, e.g. project = ATLAS AND status = Blocked")
+    max_results: int = Field(default=20, ge=1, le=100)
+
+
+class JiraCreateArgs(Args):
+    project: str = Field(pattern=r"^[A-Z][A-Z0-9_]{1,9}$", description="Project key, e.g. ATLAS")
+    summary: str = Field(min_length=1, max_length=255)
+    description: str = Field(default="", max_length=10_000)
+    issue_type: str = Field(default="Task", min_length=1, max_length=40)
+    labels: list[str] = Field(default_factory=list, max_length=10)
+
+
 class IntegrationArgs(Args):
     model_config = ConfigDict(extra="allow")
 
@@ -98,7 +122,7 @@ Runner = Callable[[ToolContext, Any], Awaitable[dict[str, Any]]]
 class ServerTool:
     name: str
     description: str
-    args: type[Args]
+    args: type[BaseModel]
     cls: ActionClass
     risk: Risk
     run: Runner
@@ -129,7 +153,7 @@ class ServerTool:
             "input": self.args.model_json_schema(),
         }
 
-    def parse(self, raw: dict[str, Any]) -> Args:
+    def parse(self, raw: dict[str, Any]) -> BaseModel:
         try:
             return self.args.model_validate(raw)
         except ValidationError as e:
@@ -246,6 +270,7 @@ async def _note_create(ctx: ToolContext, a: NoteCreateArgs) -> dict[str, Any]:
         department_id=ctx.department_id,
         title=a.title,
         body=a.body,
+        original=a.body,
         tags=[t[:40] for t in a.tags],
         origin="tool",
         goal_id=ctx.goal_id,
@@ -295,6 +320,56 @@ async def _todo_list(ctx: ToolContext, a: TodoListArgs) -> dict[str, Any]:
     with ctx.store.session() as s:
         rows = list(s.scalars(q.order_by(TodoRow.due.is_(None), TodoRow.due, TodoRow.created_at).limit(a.limit)))
     return {"tasks": [_todo_view(r) for r in rows], "count": len(rows)}
+
+
+async def _documents_generate(ctx: ToolContext, a: DocumentSpec) -> dict[str, Any]:
+    if ctx.files is None:
+        raise ToolError("capability_unavailable", "the document engine is not available here")
+    engine = DocumentEngine(ctx.store, ctx.files)
+    try:
+        doc = await asyncio.to_thread(engine.generate, ctx.employee_id, ctx.department_id, a, ctx.goal_id)
+    except DocumentError as e:
+        raise ToolError("invalid_document", str(e)) from e
+    latest = doc["versions"][-1]
+    return {
+        "document": {
+            "id": doc["id"],
+            "title": doc["title"],
+            "format": doc["format"],
+            "version": latest["version"],
+            "size": latest["size"],
+            "check": latest["check"],
+            "url": latest["url"],
+        }
+    }
+
+
+async def _jira(ctx: ToolContext) -> Any:
+    if ctx.integrations is None:
+        raise ToolError("capability_unavailable", "the Integration Hub is not available here")
+    try:
+        return await ctx.integrations.jira(ctx.employee_id, ctx.department_id)
+    except IntegrationError as e:
+        raise ToolError("capability_unavailable", e.message) from e
+
+
+async def _jira_search(ctx: ToolContext, a: JiraSearchArgs) -> dict[str, Any]:
+    client = await _jira(ctx)
+    try:
+        return await client.search(a.jql, a.max_results)
+    except IntegrationError as e:
+        raise ToolError(f"jira_{e.code}", e.message) from e
+
+
+async def _jira_create(ctx: ToolContext, a: JiraCreateArgs) -> dict[str, Any]:
+    client = await _jira(ctx)
+    # The same approved action in the same run is the same issue: reconciled by this key, never duplicated.
+    key = hashlib.sha256(json.dumps([ctx.goal_id, a.model_dump()], sort_keys=True).encode()).hexdigest()
+    labels = [re.sub(r"[^A-Za-z0-9_-]", "-", label)[:60] for label in a.labels]
+    try:
+        return await client.create_issue(a.project, a.summary, a.description, a.issue_type, labels, key)
+    except IntegrationError as e:
+        raise ToolError(f"jira_{e.code}", e.message) from e
 
 
 def _unavailable(integration: str) -> Runner:
@@ -355,23 +430,35 @@ TOOLS: dict[str, ServerTool] = {
             Risk.LOW,
             _todo_list,
         ),
+        ServerTool(
+            "documents_generate",
+            "Creates a real file (docx, xlsx, pptx, pdf, md, csv or txt) from a title and sections with text, "
+            "bullets and tables; the file is checked by opening it again. documentId makes a new version.",
+            DocumentSpec,
+            ActionClass.WRITE,
+            Risk.LOW,
+            _documents_generate,
+            timeout_s=60.0,
+        ),
         # Integrations of the target product: listed, never faked (Bloque E connects them).
         ServerTool(
             "jira_search",
-            "Searches Jira issues with JQL.",
-            IntegrationArgs,
+            "Searches the employee's Jira (JQL) and returns key, summary, status, assignee, priority and link.",
+            JiraSearchArgs,
             ActionClass.READ,
             Risk.LOW,
-            _unavailable("Jira"),
+            _jira_search,
+            timeout_s=60.0,
             needs="jira",
         ),
         ServerTool(
             "jira_create_issue",
-            "Creates a Jira issue.",
-            IntegrationArgs,
+            "Creates a Jira issue in a project (after the employee approves it).",
+            JiraCreateArgs,
             ActionClass.EXTERNAL_SIDE_EFFECT,
             Risk.HIGH,
-            _unavailable("Jira"),
+            _jira_create,
+            timeout_s=60.0,
             needs="jira",
             approval=True,
         ),

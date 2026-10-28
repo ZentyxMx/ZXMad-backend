@@ -160,7 +160,7 @@ class Chat(BrainBase):
         self._set_state(run, "running")
         self._emit_task(run, task)
         services = chat_client_tools(g.client_tools)
-        server = offered(self.policy(g.department_id).disabled_agents)
+        server = offered(self.policy(g.department_id).disabled_agents, self._connected(g))
         tools = (
             [KB_TOOL]
             + [t.schema() for t in server]
@@ -392,6 +392,11 @@ class Chat(BrainBase):
         action = pc_action(tool, args)
         return await self._client_call(run, task, name, args, action, label="pc", metric=name)
 
+    def _connected(self, g: Goal) -> frozenset[str]:
+        return (
+            self.integrations.connected(g.owner_id, g.department_id) if self.integrations is not None else frozenset()
+        )
+
     async def _chat_server_tool(self, run: Run, task: Task, tool: ServerTool, raw: dict[str, Any]) -> str:
         """A MAD 3.0 server tool (server_tools.py): validated arguments, then the Action Gate (the
         policy decides; an approval card when it asks), then execution within its time limit.
@@ -435,7 +440,9 @@ class Chat(BrainBase):
             metrics.TOOLS.labels(tool.name, "not_approved").inc()
             return result({"error": "not_approved", "message": "the employee did not approve it; do not retry"})
         self._log(run, task, "tool", f"mad.{tool.name}"[:300])
-        ctx = ToolContext(self.store, g.owner_id, g.department_id, g.id, g.locale)
+        ctx = ToolContext(
+            self.store, g.owner_id, g.department_id, g.id, g.locale, self.workspace.root, self.integrations
+        )
         try:
             body = await asyncio.wait_for(tool.run(ctx, args), timeout=tool.timeout_s)
         except ToolError as e:

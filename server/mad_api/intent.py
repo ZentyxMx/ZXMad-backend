@@ -180,6 +180,16 @@ def classify_rules(text: str) -> Intent | None:
     return None
 
 
+def route(intent: Intent, mode: str, light: bool) -> tuple[str, str]:
+    """(goal mode, chat model role) for an intent: knowledge to the cited documents pipeline; a simple
+    question to chat on the light model (`work`) when there is one; anything else to chat on `plan`."""
+    if mode == "documents" or (mode == "auto" and intent.category == "knowledge_question"):
+        return "documents", "auto"
+    if intent.complexity == "simple" and light:
+        return "chat", "work"
+    return "chat", "auto"
+
+
 class ModelVerdict(BaseModel):
     categories: list[Category] = Field(min_length=1, max_length=6)
 

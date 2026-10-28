@@ -106,6 +106,8 @@ class BrainBase:
         self.runner = runner
         self.bus = bus
         self.workspace = Workspace(artifacts_dir, settings.max_artifact_bytes)
+        # The employees' connected services (integrations.py), set by build_services; None in tests.
+        self.integrations: Any = None
         self.budget = Budget(settings, store)
         self.approvals = Approvals(store, bus, settings)
         # Web pages for the research agent (web.py), only when the operator enabled them.
