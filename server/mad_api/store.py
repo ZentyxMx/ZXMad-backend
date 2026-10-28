@@ -207,7 +207,7 @@ class GoalCommandRow(Base):
     __tablename__ = "goal_commands"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     goal_id: Mapped[str] = mapped_column(String(64), index=True)
-    kind: Mapped[str] = mapped_column(String(24))  # cancel | cancel_task
+    kind: Mapped[str] = mapped_column(String(24))  # cancel | cancel_task | pause | resume
     task_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     by: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[int] = mapped_column(BigInteger)
@@ -378,6 +378,20 @@ class IntegrationCredentialRow(Base):
     nonce: Mapped[str] = mapped_column(String(32))
     ciphertext: Mapped[str] = mapped_column(Text)
     key_id: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class ToolEffectRow(Base):
+    """What a side-effecting server tool did in a goal (MAD 3.0 C1). The key is the goal, the tool and
+    its exact arguments: when a turn runs again (a restart, a retry) the same call returns this result
+    instead of acting twice."""
+
+    __tablename__ = "tool_effects"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    goal_id: Mapped[str] = mapped_column(String(64), index=True)
+    owner_id: Mapped[str] = mapped_column(String(64))
+    tool: Mapped[str] = mapped_column(String(40))
+    result: Mapped[dict[str, Any]] = mapped_column(JSON)
     created_at: Mapped[int] = mapped_column(BigInteger)
 
 
@@ -683,6 +697,24 @@ class Store:
                     .limit(limit)
                 ).all()
             )
+
+    # ---- side effects of server tools (MAD 3.0 C1) --------------------------------------------
+
+    def tool_effect(self, key: str, owner_id: str) -> dict[str, Any] | None:
+        with self.session() as s:
+            row = s.get(ToolEffectRow, key)
+            return row.result if row is not None and row.owner_id == owner_id else None
+
+    def record_tool_effect(self, key: str, goal_id: str, owner_id: str, tool: str, result: dict[str, Any]) -> None:
+        try:
+            with self.session.begin() as s:
+                s.add(
+                    ToolEffectRow(
+                        key=key, goal_id=goal_id, owner_id=owner_id, tool=tool, result=result, created_at=now_ms()
+                    )
+                )
+        except IntegrityError:
+            pass  # recorded by a concurrent run of the same turn: the first result stands
 
     # ---- commands for goals running elsewhere ----------------------------------------------
 

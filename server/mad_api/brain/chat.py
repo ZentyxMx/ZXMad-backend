@@ -5,6 +5,7 @@ the client's services go through the client (MADI), after the Policy Engine.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from typing import Any
 
@@ -215,6 +216,7 @@ class Chat(BrainBase):
         execution_repaired = False
 
         for round_ in range(MAX_ROUNDS + 1):
+            await self._hold_if_paused(run)
             if run.cancelled.is_set():
                 self._finish_cancelled(run)
                 return
@@ -415,6 +417,18 @@ class Chat(BrainBase):
             metrics.TOOLS.labels(tool.name, "invalid").inc()
             return result({"error": e.code, "message": e.message})
         preview = json.dumps(args.model_dump(), ensure_ascii=False)[:300]
+        # A side effect already done in this goal (the turn ran again after a restart or a retry) is
+        # not done twice: its recorded result comes back instead (MAD 3.0 C1).
+        effect = None
+        if tool.cls != ActionClass.READ:
+            effect = hashlib.sha256(
+                json.dumps([g.id, tool.name, args.model_dump(mode="json")], sort_keys=True).encode()
+            ).hexdigest()
+            done = self.store.tool_effect(effect, g.owner_id)
+            if done is not None:
+                metrics.TOOLS.labels(tool.name, "replayed").inc()
+                await self._audit_async(run, "tool", task.id, f"mad.{tool.name}: replayed (already done)", actor="mad")
+                return result({**done, "replayed": True})
         action = Action(
             kind="tool",
             cls=tool.cls,
@@ -453,6 +467,8 @@ class Chat(BrainBase):
             metrics.TOOLS.labels(tool.name, "timeout").inc()
             await self._audit_async(run, "tool", task.id, f"mad.{tool.name}: timeout", actor="mad")
             return result({"error": "timeout", "message": f"no result within {tool.timeout_s:g} s"})
+        if effect is not None:
+            self.store.record_tool_effect(effect, g.id, g.owner_id, tool.name, body)
         metrics.TOOLS.labels(tool.name, "ok").inc()
         await self._audit_async(run, "tool", task.id, f"mad.{tool.name}: ok", actor="mad")
         return result(body)

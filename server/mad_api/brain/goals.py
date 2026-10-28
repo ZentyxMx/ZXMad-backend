@@ -118,6 +118,10 @@ class Goals(BrainBase):
                 continue
             if cmd.kind == "cancel":
                 self._cancel_run(run, cmd.by)
+            elif cmd.kind == "pause":
+                run.pause_requested = True
+            elif cmd.kind == "resume":
+                run.resumed.set()
             elif cmd.kind == "cancel_task" and cmd.task_id:
                 self._cancel_task_run(run, cmd.task_id)
 
@@ -154,7 +158,9 @@ class Goals(BrainBase):
             if t.state in ("running", "waitingApproval", "waitingUser"):
                 t.state, t.started_at = "queued", None
                 t.workflow_steps = []
-        g.pause_reason = None
+        # A pause the employee asked for outlives the restart; any other pause is re-evaluated.
+        run.pause_requested = g.state == "paused" and g.pause_reason == "employee"
+        g.pause_reason = "employee" if run.pause_requested else None
         if interrupted:
             self._audit(run, "goal", None, f"resumed after a restart (state {g.state}; runner {self.s.instance_id})")
         self._start(run)
@@ -577,6 +583,35 @@ class Goals(BrainBase):
         self._cancel_run(run, employee.id)
         if not run.running:
             self.store.release_goal(goal_id, self.s.instance_id)
+
+    def pause_goal(self, employee: Employee, goal_id: str) -> None:
+        """Stops starting new tasks or chat rounds; what runs now finishes (never cut midway)."""
+        run = self._owned(employee, goal_id)
+        if run.goal.state not in ACTIVE:
+            raise GoalError(f"a {run.goal.state} goal cannot be paused")
+        if run.goal.pause_reason == "employee" or run.pause_requested:
+            return
+        if not run.running and not self._hold(goal_id):
+            self.store.add_command(goal_id, "pause", employee.id)
+        else:
+            run.pause_requested = True
+            if not run.running:
+                self.store.release_goal(goal_id, self.s.instance_id)
+                self.store.add_command(goal_id, "pause", employee.id)
+        self._audit(run, "goal", None, "pause requested by the employee", actor=employee.id)
+
+    def resume_goal(self, employee: Employee, goal_id: str) -> None:
+        run = self._owned(employee, goal_id)
+        if run.goal.pause_reason != "employee" and not run.pause_requested:
+            raise GoalError("the goal is not paused by the employee")
+        if run.running:
+            run.resumed.set()
+            if run.goal.state != "paused":  # asked before the running tasks finished: nothing to wait for
+                run.pause_requested = False
+                run.resumed.clear()
+        else:
+            self.store.add_command(goal_id, "resume", employee.id)
+        self._audit(run, "goal", None, "resume requested by the employee", actor=employee.id)
 
     def _cancel_run(self, run: Run, by: str) -> None:
         run.cancelled.set()
@@ -1005,7 +1040,9 @@ class Goals(BrainBase):
         self._set_state(run, "running")
         budget_blocked = False
         while True:
-            if not run.cancelled.is_set() and not budget_blocked:
+            if run.pause_requested and not run.tasks:
+                await self._hold_if_paused(run)
+            if not run.cancelled.is_set() and not budget_blocked and not run.pause_requested:
                 for tid in g.ready():
                     if len(run.tasks) >= self.s.concurrency:
                         break

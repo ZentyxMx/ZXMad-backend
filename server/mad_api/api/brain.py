@@ -177,6 +177,7 @@ def build_router(api: Api) -> APIRouter:
         return {
             "runId": goal.id,
             "status": goal.state,
+            "pauseReason": goal.pause_reason,
             "mode": goal.mode,
             "answer": goal.answer,
             "error": goal.error,
@@ -195,6 +196,16 @@ def build_router(api: Api) -> APIRouter:
     ) -> StreamingResponse:
         guarded(lambda: svc().brain.goal(emp, run_id))  # 404 for anything that is not the caller's run
         return await sse(svc, request, emp.id, run_id, resume_point(after, last_event_id))
+
+    @router.post("/v1/brain/runs/{run_id}/pause")
+    async def pause(run_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:
+        guarded(lambda: svc().brain.pause_goal(emp, run_id))
+        return {"ok": True}
+
+    @router.post("/v1/brain/runs/{run_id}/resume")
+    async def resume(run_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:
+        guarded(lambda: svc().brain.resume_goal(emp, run_id))
+        return {"ok": True}
 
     @router.post("/v1/brain/runs/{run_id}/cancel")
     async def cancel(run_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:

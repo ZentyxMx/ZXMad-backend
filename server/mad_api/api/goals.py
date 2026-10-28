@@ -149,6 +149,18 @@ def build_router(api: Api) -> APIRouter:
         guarded(lambda: svc().brain.cancel_goal(emp, goal_id))
         return {"ok": True}
 
+    @router.post("/v1/goals/{goal_id}/pause")
+    async def pause(goal_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:
+        """No new task or chat round starts; what runs now finishes. The goal then shows `paused` with
+        `pauseReason: "employee"`, also after a restart, until resumed or cancelled."""
+        guarded(lambda: svc().brain.pause_goal(emp, goal_id))
+        return {"ok": True}
+
+    @router.post("/v1/goals/{goal_id}/resume")
+    async def resume(goal_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:
+        guarded(lambda: svc().brain.resume_goal(emp, goal_id))
+        return {"ok": True}
+
     @router.delete("/v1/goals/{goal_id}")
     async def delete(goal_id: str, emp: Employee = Depends(employee)) -> dict[str, bool]:
         guarded(lambda: svc().brain.delete_goal(emp, goal_id))

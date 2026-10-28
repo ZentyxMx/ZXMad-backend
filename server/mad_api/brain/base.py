@@ -72,6 +72,9 @@ class Run:
     # a lease taken over): from then on nothing of it is saved.
     driver: asyncio.Future[Any] | None = None
     lost: bool = False
+    # Paused by the employee (MAD 3.0 C1): no new task or chat round starts until `resumed` is set.
+    pause_requested: bool = False
+    resumed: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 class BrainBase:
@@ -145,6 +148,27 @@ class BrainBase:
             metrics.GOALS.labels(state).inc()
         self._save(run)
         self._emit_goal(run)
+
+    async def _hold_if_paused(self, run: Run) -> None:
+        """The employee paused the goal: what was running has finished; it waits here (state `paused`,
+        `pauseReason: employee`) until resumed or cancelled. The pause survives a restart."""
+        if not run.pause_requested or run.cancelled.is_set():
+            return
+        previous = run.goal.state
+        self._set_state(run, "paused", "employee")
+        await self._audit_async(run, "goal", None, "paused by the employee")
+        cancelled = asyncio.ensure_future(run.cancelled.wait())
+        resumed = asyncio.ensure_future(run.resumed.wait())
+        try:
+            await asyncio.wait({cancelled, resumed}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            cancelled.cancel()
+            resumed.cancel()
+        run.resumed.clear()
+        run.pause_requested = False
+        if not run.cancelled.is_set():
+            self._set_state(run, previous if previous not in ("paused", "planning") else "running")
+            await self._audit_async(run, "goal", None, "resumed by the employee")
 
     def _emit_task(self, run: Run, task: Task) -> None:
         self._emit(run.goal, event("task", goal_id=run.goal.id, task=task.light()))
