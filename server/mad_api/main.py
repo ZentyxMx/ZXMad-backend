@@ -39,6 +39,7 @@ from .mcp_server import ALL_SCOPES, Principal, auth_app, build_mcp
 from .media import NvidiaMedia, ObservedMedia
 from .media_comfy import ComfyMedia, load_workflow
 from .memory import Memory
+from .model_gate import ModelGate, OpenGate
 from .rag import KnowledgeBase
 from .releases import ReleaseService
 from .router import Router
@@ -101,7 +102,8 @@ def build_services(
     remote: RemoteAgents | None = None,
 ) -> Services:
     store = Store(settings.database_url)
-    llm = OpenAICompat(http or sealed_client(settings), settings.vllm_key())
+    gate = ModelGate(settings.model_limits, settings.model_default) if settings.model_registry_enabled else OpenGate()
+    llm = OpenAICompat(http or sealed_client(settings), settings.vllm_key(), gate)
     router = Router(settings, llm)
     embed = None
     if settings.embed is not None:

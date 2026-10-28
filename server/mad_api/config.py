@@ -16,6 +16,8 @@ from typing import Literal
 from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .model_gate import ModelLimit
+
 
 class Endpoint(BaseModel):
     """One OpenAI-compatible model: a vLLM server of the pool, or NVIDIA's hosted API
@@ -26,8 +28,10 @@ class Endpoint(BaseModel):
     # Request dialect. "nvidia": embeddings take `input_type`/`truncate`, and the hosted
     # Safety Guard builds its own prompt template from plain user/assistant messages.
     api: Literal["vllm", "nvidia"] = "vllm"
-    # Nemotron-style reasoning switch (chat_template_kwargs.enable_thinking).
+    # Reasoning switch: Nemotron/vLLM style (chat_template_kwargs.enable_thinking), or Ollama's
+    # OpenAI API (`reasoning_effort: "none"` turns it off; MAD 3.0 local models).
     thinking_switch: bool = False
+    thinking_param: Literal["template", "reasoning_effort"] = "template"
     max_tokens: int = 8_192
 
 
@@ -78,6 +82,17 @@ class Settings(BaseSettings):
     # The guard's answer format: Nemotron (vLLM / NVIDIA), or a local guard in Ollama on the own
     # GPU server (MAD + MADI 3.0, ADR-004): Llama Guard 3 or Qwen3Guard.
     guard_format: Literal["nemotron", "llama-guard", "qwen3guard"] = "nemotron"
+
+    # Model Router queues (MAD + MADI 3.0, Fase 2; model_gate.py): a slot per model alias with a
+    # bounded queue served by priority, and capabilities so a fallback only goes to a capable model.
+    # `model_limits` is keyed by the endpoints' model alias (mad-plan, mad-code…); others get
+    # `model_default`. Off by default: calls go straight to the model as before.
+    model_registry_enabled: bool = False
+    # The own GPU server's Ollama (native API, e.g. http://ollama:11434): `GET /v1/models` shows what
+    # it really has installed and loaded (ollama.py). Read-only; None = not shown.
+    ollama_url: str | None = None
+    model_limits: dict[str, ModelLimit] = Field(default_factory=dict)
+    model_default: ModelLimit = Field(default_factory=ModelLimit)
 
     # Limits of the task graph.
     concurrency: int = Field(default=4, ge=1, le=16)

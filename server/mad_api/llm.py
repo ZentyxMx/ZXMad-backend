@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from .config import Endpoint
+from .model_gate import ModelGate, OpenGate
 from .models import Usage
 
 _KEYLIKE = re.compile(r"\b(sk-[\w-]{8,}|nvapi-[\w-]{8,}|AIza[\w-]{8,}|hf_[\w]{8,})")
@@ -98,9 +99,12 @@ def _usage(raw: dict[str, Any] | None) -> Usage:
 
 
 class OpenAICompat:
-    def __init__(self, http: httpx.AsyncClient, api_key: str):
+    def __init__(self, http: httpx.AsyncClient, api_key: str, gate: ModelGate | OpenGate | None = None):
         self.http = http
         self.api_key = api_key
+        # Model Router queues (model_gate.py): one slot per model alias, by priority. Health
+        # checks never wait for one.
+        self.gate: ModelGate | OpenGate = gate or OpenGate()
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.api_key}"}
@@ -139,6 +143,20 @@ class OpenAICompat:
         on_text: Callable[[str], None] | None = None,
         timeout: float = 600.0,
     ) -> Completion:
+        async with self.gate.slot(ep.model):
+            return await self._chat(ep, messages, max_tokens, temperature, enable_thinking, tools, on_text, timeout)
+
+    async def _chat(
+        self,
+        ep: Endpoint,
+        messages: list[dict[str, Any]],
+        max_tokens: int | None,
+        temperature: float | None,
+        enable_thinking: bool | None,
+        tools: list[dict[str, Any]] | None,
+        on_text: Callable[[str], None] | None,
+        timeout: float,
+    ) -> Completion:
         body: dict[str, Any] = {
             "model": ep.model,
             "messages": messages,
@@ -152,7 +170,13 @@ class OpenAICompat:
             body["tools"] = tools
             body["tool_choice"] = "auto"
         if ep.thinking_switch and enable_thinking is not None:
-            body["chat_template_kwargs"] = {"enable_thinking": enable_thinking}
+            if ep.thinking_param == "reasoning_effort":
+                # Ollama's OpenAI API ignores chat_template_kwargs; "none" turns Qwen3.5's thinking off
+                # (measured 2026-10-28: 203 → 2 output tokens for "ok"). Thinking on keeps the default.
+                if not enable_thinking:
+                    body["reasoning_effort"] = "none"
+            else:
+                body["chat_template_kwargs"] = {"enable_thinking": enable_thinking}
         if on_text is not None:
             body["stream_options"] = {"include_usage": True}
             return await self._stream(ep, body, on_text, timeout)
@@ -244,6 +268,10 @@ class OpenAICompat:
 
     async def embed(self, ep: Endpoint, texts: list[str], kind: str = "passage") -> list[list[float]]:
         """`kind`: "passage" for indexed text, "query" for searches (asymmetric models)."""
+        async with self.gate.slot(ep.model):
+            return await self._embed(ep, texts, kind)
+
+    async def _embed(self, ep: Endpoint, texts: list[str], kind: str) -> list[list[float]]:
         body: dict[str, Any] = {"model": ep.model, "input": texts}
         if ep.api == "nvidia":
             body |= {"input_type": kind, "truncate": "END"}

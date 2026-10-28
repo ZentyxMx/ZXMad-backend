@@ -92,3 +92,34 @@ y con `MAD_GUARD_FORMAT` sin definir, MAD se comporta como antes.
 
 Siguiente: medición en el servidor (`tests/bench_local_gpu.py`: VRAM, tokens/s, TTFT, p50/p95 con
 1/2/4/8 concurrentes) y corpus de inyecciones para elegir el guard; exportador de métricas de GPU.
+
+## Incremento 2 (2026-10-27): colas del Model Router y herramientas de medición
+
+Qué cambia (Fase 2, primera parte; `MAD_MODEL_REGISTRY_ENABLED=false` por defecto):
+- `server/mad_api/model_gate.py`: una cola por alias de modelo con límite de concurrencia y cola
+  acotada; atiende por prioridad (`interactive` > `goal` > `scheduled`) y por llegada; con la cola
+  llena rechaza al momento (`LlmError overloaded`). Capacidades declaradas por alias.
+- `llm.py`: `chat` y `embed` esperan turno en la cola (los health checks no).
+- `router.py`: un respaldo de rol solo va a un modelo cuyas capacidades cubren el rol.
+- `brain/goals.py`: cada objetivo fija su prioridad (chat → `interactive`) en su propia tarea.
+- `GET /v1/models` (estado de las colas), métricas `mad_model_active`, `mad_model_queued`,
+  `mad_model_wait_seconds`, `mad_model_rejected_total` (solo por alias y prioridad).
+- `docker-compose.local-gpu.yml` activa las colas: coder 1 a la vez, el resto 2 (como
+  `OLLAMA_NUM_PARALLEL`). Valores de partida, a reemplazar con las mediciones.
+- `server/mad_api/bench.py` + `bench_guard.jsonl`: `load` (TTFT, latencia p50/p95/p99, tokens/s,
+  VRAM por modelo desde `/api/ps` de Ollama) y `guard` (corpus de 32 casos: benignos, inyecciones,
+  inseguros) para correr dentro del stack en el servidor.
+
+Validación en esta máquina: `tests/test_model_gate.py` (13: límite, prioridad, rechazo, cancelación
+sin fuga de turnos, herencia de prioridad solo en tareas hijas, filtro de capacidades en el router,
+`OpenAICompat` serializado, lectura de `MAD_MODEL_LIMITS`, ruta `/v1/models`, estadísticas y
+corpus de `bench`, `bench guard` y `bench load` contra servidores simulados). La primera corrida
+completa encontró que `Router` ya no aceptaba un cliente sin cola
+(`test_guard_and_router_are_unchanged_by_the_seal`); corregido. Resultado final en el roadmap.
+
+Sin validar: comportamiento bajo carga real en la GPU; si `concurrency` 2 es el valor correcto;
+cuánto rechazo produce la cola con 50 usuarios.
+
+Pendiente de la Fase 2: tabla `model_registry` editable por administración, `model_usage` por
+organización/Dot/modelo, presupuesto de tokens por modelo y reintento con backoff de errores
+transitorios.

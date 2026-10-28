@@ -254,6 +254,41 @@ class ObservationRow(Base):
     valid_until: Mapped[int] = mapped_column(BigInteger)
 
 
+class NoteRow(Base):
+    """An employee's note (MAD 3.0 Notes Engine). Only its owner reads or changes it; `goal_id` is the
+    run that wrote it, when a tool did. `body` is the text as written, never rewritten silently."""
+
+    __tablename__ = "notes"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("employees.id"), index=True)
+    department_id: Mapped[str] = mapped_column(ForeignKey("departments.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    origin: Mapped[str] = mapped_column(String(16))  # user | tool
+    goal_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class TodoRow(Base):
+    """An employee's own task (MAD 3.0 Tasks Engine), not a goal's agent task."""
+
+    __tablename__ = "todos"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("employees.id"), index=True)
+    department_id: Mapped[str] = mapped_column(ForeignKey("departments.id"), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    due: Mapped[str | None] = mapped_column(String(10), nullable=True)  # YYYY-MM-DD
+    priority: Mapped[str] = mapped_column(String(8))  # low | normal | high
+    status: Mapped[str] = mapped_column(String(8), index=True)  # open | done
+    origin: Mapped[str] = mapped_column(String(16))
+    goal_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
 class RateHit(Base):
     """Requests per key and minute, shared by every API process (`MAD_RATE_LIMIT_SHARED`)."""
 

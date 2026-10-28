@@ -56,6 +56,15 @@ services:
       MAD_EMBED__MODEL: mad-embed
       MAD_GUARD_FORMAT: ${MAD_GUARD_FORMAT:-llama-guard}
       MAD_CODE_ENABLED: "true"
+      # Model Router queues (Fase 2): one GPU, so the coder runs alone and the rest share the
+      # Ollama slots (OLLAMA_NUM_PARALLEL). Starting values until the server's measurements.
+      MAD_MODEL_REGISTRY_ENABLED: "true"
+      MAD_MODEL_LIMITS: >-
+        ${MAD_MODEL_LIMITS:-{"mad-plan": {"concurrency": 2, "queue": 64, "capabilities": ["tools", "json"]},
+        "mad-work": {"concurrency": 2, "queue": 64, "capabilities": ["tools", "json"]},
+        "mad-code": {"concurrency": 1, "queue": 8, "capabilities": ["tools", "code"]},
+        "mad-guard": {"concurrency": 2, "queue": 128, "capabilities": ["guard"]},
+        "mad-embed": {"concurrency": 2, "queue": 128, "capabilities": ["embed"]}}}
 
   mad-worker:
     environment: *local-env

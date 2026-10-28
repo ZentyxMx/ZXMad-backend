@@ -9,7 +9,7 @@ import json
 from typing import Any
 
 from .. import metrics
-from ..approvals import CLIENT_TTL_S
+from ..approvals import CLIENT_TTL_S, Outcome
 from ..chat_execution import REPAIR_SYSTEM, REVIEW_SYSTEM, execution_receipts, execution_summary, receipts_json
 from ..chat_mode import (
     CODE_TOOL,
@@ -26,6 +26,7 @@ from ..chat_mode import (
     check_client_args,
     client_action,
     client_outcome,
+    needs_execution_review,
     parse_args,
     pc_action,
     tool_result,
@@ -52,6 +53,8 @@ from ..prompts import (
     normalize_citations,
 )
 from ..router import RouterUnavailable
+from ..server_tools import TOOLS as SERVER_TOOLS
+from ..server_tools import ServerTool, ToolContext, ToolError, offered
 from .base import MAX_RESULT_CHARS, BrainBase, Run
 
 
@@ -157,7 +160,13 @@ class Chat(BrainBase):
         self._set_state(run, "running")
         self._emit_task(run, task)
         services = chat_client_tools(g.client_tools)
-        tools = [KB_TOOL] + ([t.schema() for t in PC_TOOLS.values()] if pc else []) + [t.schema() for t in services]
+        server = offered(self.policy(g.department_id).disabled_agents)
+        tools = (
+            [KB_TOOL]
+            + [t.schema() for t in server]
+            + ([t.schema() for t in PC_TOOLS.values()] if pc else [])
+            + [t.schema() for t in services]
+        )
         code = not g.local_project and self._has_model("code", g.department_id, g.repo, for_goal=True)
         if code:
             tools.append(CODE_TOOL)
@@ -266,7 +275,11 @@ class Chat(BrainBase):
                             else " Para editar tu proyecto, selecciónalo en el campo Repositorio."
                         )
                     break
-                status, reason = await self._review_chat_answer(run, task, out.text, history)
+                status, reason = (
+                    await self._review_chat_answer(run, task, out.text, history)
+                    if needs_execution_review(g.text, out.text, action_attempted)
+                    else ("ok", "no action requested, attempted or claimed")
+                )
                 if status != "ok":
                     facts = execution_receipts(self.store, g)
                     if status != "unavailable" and not execution_repaired and not last:
@@ -311,6 +324,7 @@ class Chat(BrainBase):
                 # With no repo, code_task only returns an artifact; it cannot apply an edit.
                 action_attempted |= (
                     (name in PC_TOOLS and PC_TOOLS[name].cls != ActionClass.READ)
+                    or (name in SERVER_TOOLS and SERVER_TOOLS[name].cls != ActionClass.READ)
                     or (name == "code_task" and bool(g.repo))
                     or any(t.name == name and t.access != "read" for t in services)
                 )
@@ -364,6 +378,8 @@ class Chat(BrainBase):
             metrics.TOOLS.labels("kb_search", "ok" if hits else "empty").inc()
             found = self._evidence_add(run, task, hits)
             return tool_result(name, format_evidence(found) if found else "No excerpts found.")
+        if name in SERVER_TOOLS:
+            return await self._chat_server_tool(run, task, SERVER_TOOLS[name], args)
         service = next((t for t in chat_client_tools(g.client_tools) if t.name == name), None)
         if service is not None:
             return await self._chat_client_tool(run, task, service, args)
@@ -375,6 +391,64 @@ class Chat(BrainBase):
             return tool_result(name, f"Invalid call ({problem}); nothing was done.")
         action = pc_action(tool, args)
         return await self._client_call(run, task, name, args, action, label="pc", metric=name)
+
+    async def _chat_server_tool(self, run: Run, task: Task, tool: ServerTool, raw: dict[str, Any]) -> str:
+        """A MAD 3.0 server tool (server_tools.py): validated arguments, then the Action Gate (the
+        policy decides; an approval card when it asks), then execution within its time limit.
+        Results and failures go back to the model as data; nothing is made up."""
+        g = run.goal
+
+        def result(body: dict[str, Any]) -> str:
+            return tool_result(tool.name, json.dumps(body, ensure_ascii=False, default=str)[:MAX_RESULT_CHARS])
+
+        if tool.name in self.policy(g.department_id).disabled_agents:
+            metrics.TOOLS.labels(tool.name, "disabled").inc()
+            return result({"error": "capability_unavailable", "message": "turned off for this department"})
+        try:
+            args = tool.parse(raw)
+        except ToolError as e:
+            metrics.TOOLS.labels(tool.name, "invalid").inc()
+            return result({"error": e.code, "message": e.message})
+        preview = json.dumps(args.model_dump(), ensure_ascii=False)[:300]
+        action = Action(
+            kind="tool",
+            cls=tool.cls,
+            actor="mad",
+            target=f"mad.{tool.name}",
+            summary=f"mad.{tool.name} {preview}",
+            risk=tool.risk,
+            tags=frozenset({"approval"}) if tool.approval else frozenset(),
+            detail={"arguments": args.model_dump(), "permissions": [f"tool:{tool.name}"]},
+        )
+        card = {
+            "kind": "tool",
+            "server": "mad",
+            "tool": tool.name,
+            "toolDescription": tool.description,
+            "arguments": preview,
+        }
+        outcome = await self._gate(run, task, action, card, scope="tool")
+        if outcome == Outcome.DENIED:
+            metrics.TOOLS.labels(tool.name, "denied").inc()
+            return result({"error": "denied", "message": "the policy does not allow it at this autonomy level"})
+        if outcome == Outcome.NOT_APPROVED:
+            metrics.TOOLS.labels(tool.name, "not_approved").inc()
+            return result({"error": "not_approved", "message": "the employee did not approve it; do not retry"})
+        self._log(run, task, "tool", f"mad.{tool.name}"[:300])
+        ctx = ToolContext(self.store, g.owner_id, g.department_id, g.id, g.locale)
+        try:
+            body = await asyncio.wait_for(tool.run(ctx, args), timeout=tool.timeout_s)
+        except ToolError as e:
+            metrics.TOOLS.labels(tool.name, e.code).inc()
+            await self._audit_async(run, "tool", task.id, f"mad.{tool.name}: {e.code}", actor="mad")
+            return result({"error": e.code, "message": e.message})
+        except TimeoutError:
+            metrics.TOOLS.labels(tool.name, "timeout").inc()
+            await self._audit_async(run, "tool", task.id, f"mad.{tool.name}: timeout", actor="mad")
+            return result({"error": "timeout", "message": f"no result within {tool.timeout_s:g} s"})
+        metrics.TOOLS.labels(tool.name, "ok").inc()
+        await self._audit_async(run, "tool", task.id, f"mad.{tool.name}: ok", actor="mad")
+        return result(body)
 
     async def _chat_code(self, run: Run, args: dict[str, Any]) -> str:
         """A chat delegates through the same policy, budget, guard and diff gates as a planned task."""

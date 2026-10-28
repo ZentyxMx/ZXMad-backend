@@ -24,6 +24,7 @@ from ..documents import decode as decode_file
 from ..ecc_adapter import approval_key, reviewed_catalog
 from ..governance import clamp_autonomy
 from ..llm import LlmError
+from ..model_gate import set_priority
 from ..models import (
     ACTIVE,
     Attachment,
@@ -508,6 +509,9 @@ class Goals(BrainBase):
         async def drive() -> None:
             metrics.GOALS_ACTIVE.inc()
             g = run.goal
+            # Model queues (model_gate.py): a person waits on a chat; goals come next. Each goal runs in
+            # its own task, so this reaches its agents and tool loops and no other goal.
+            set_priority("interactive" if g.mode == "chat" else "goal")
             try:
                 with tracing.span("mad.goal", goal=g.id, mode=g.mode, autonomy=g.autonomy, origin=g.origin) as s:
                     await self._drive(run)

@@ -17,6 +17,7 @@ from ..code.projects import ProjectError, architectures
 from ..code.repos import GitError
 from ..deployments import DeploymentPlanError, environments_of
 from ..deployments import plan as deployment_plan
+from ..ollama import inventory as ollama_inventory
 from ..readiness import Readiness
 from ..store import Employee
 from .deps import Api, guarded
@@ -55,6 +56,14 @@ def build_router(api: Api) -> APIRouter:
     @router.get("/v1/router")
     async def router_status(_: Employee = Depends(employee)) -> dict[str, Any]:
         return await svc().router.status()
+
+    @router.get("/v1/models")
+    async def model_queues(_: Employee = Depends(employee)) -> dict[str, Any]:
+        """Model Router queues (MAD + MADI 3.0): limits, capabilities and load per model alias, and
+        what the own server's Ollama really has (installed tags, capabilities, VRAM) when configured."""
+        s = svc()
+        installed = await ollama_inventory(s.llm.http, s.settings.ollama_url) if s.settings.ollama_url else None
+        return {"enabled": s.settings.model_registry_enabled, "models": s.router.gate.snapshot(), "ollama": installed}
 
     @router.get("/v1/chat-models")
     async def chat_models(emp: Employee = Depends(employee)) -> list[dict[str, Any]]:

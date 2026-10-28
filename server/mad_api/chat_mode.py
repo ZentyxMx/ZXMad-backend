@@ -43,6 +43,30 @@ _ACTION_WORD = re.compile(
 )
 
 
+_CLAIM = re.compile(
+    r"\b(?:he|hemos|ya)\s+(?:cread|escrit|guardad|actualizad|modificad|ejecutad|borrad|eliminad|movid|enviad"
+    r"|publicad|desplegad|abiert)\w*"
+    r"|\b(?:cree|guarde|actualice|modifique|ejecute|borre|elimine|movi|envie|publique|despegue|abri)\b"
+    r"|\bi(?:'ve| have)?\s+(?:created|written|saved|updated|modified|run|ran|deleted|moved|sent|published"
+    r"|deployed|opened)\b"
+)
+
+
+def _prose(text: str) -> str:
+    """Lower-case prose without accents, code blocks or quotes (what the detectors read)."""
+    prose = re.sub(r"```.*?(?:```|$)|~~~.*?(?:~~~|$)", "", text, flags=re.S)
+    prose = re.sub(r"(?m)^\s*>.*$", "", prose)
+    prose = "".join(c for c in unicodedata.normalize("NFKD", prose.lower()) if not unicodedata.combining(c))
+    return re.sub(r"[*`\"“”]", "", prose)
+
+
+def needs_execution_review(request: str, draft: str, action_attempted: bool) -> bool:
+    """Whether a chat answer must go through the execution review. A turn that attempted nothing,
+    whose request asks for no action and whose draft claims none, has nothing to verify (general
+    knowledge is never verified, and small models misjudge it). Anything else is still reviewed."""
+    return action_attempted or bool(_ACTION_WORD.search(_prose(request))) or bool(_CLAIM.search(_prose(draft)))
+
+
 def asks_text_permission(text: str) -> bool:
     """Conservative recovery hint for Spanish/English drafts; ignore code and quoted examples.
 

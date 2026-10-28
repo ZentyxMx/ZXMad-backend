@@ -4,6 +4,7 @@ import json
 import pytest
 
 from mad_api.chat_mode import PC_TOOLS, asks_text_permission, client_outcome
+from mad_api.server_tools import offered
 
 from .conftest import wait_done
 from .test_brain import setup_people
@@ -246,7 +247,10 @@ async def test_the_department_can_turn_pc_actions_off(env):
     await env.brain.submit(ana, "Abre la calculadora", [], None, "es", mode="chat")
     await wait_done(q)
     names = [t["function"]["name"] for t in chat_calls(env)[0]["tools"]]
-    assert names == ["kb_search", "code_task"]
+    # MAD 3.0 server tools (server_tools.py) stay: they never touch the PC.
+    server = [t.name for t in offered(set())]
+    assert names == ["kb_search", *server, "code_task"]
+    assert not any(n.startswith("pc_") for n in names)
     assert "pc_*" not in chat_calls(env)[0]["messages"][0]["content"]
 
 

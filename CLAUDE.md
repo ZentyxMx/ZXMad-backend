@@ -155,6 +155,8 @@ ni se agregan directamente a prompts. `/v1/skills?includeEcc=true` requiere nego
 # Servidor propio Ubuntu 24.04 con GPU (MAD + MADI 3.0, todo en Ollama, sin nube; docs/mad-madi-3/)
 deploy/linux/mad.sh up [workers] | down | status | logs | employee "Nombre" [Depto] [--admin] | backup [dir] | restore <dir>
 #   = docker compose -f docker-compose.yml -f docker-compose.local-gpu.yml --profile localgpu …; guard: MAD_GUARD_FORMAT
+#   colas por modelo: MAD_MODEL_REGISTRY_ENABLED / MAD_MODEL_LIMITS (model_gate.py, GET /v1/models)
+#   medir en el servidor: docker compose … exec mad-api python -m mad_api.bench load | guard
 
 # Sin Docker, en el PC
 cd server; .\local.ps1           # misma API con SQLite y Qdrant embebido, modelos NVIDIA

@@ -1489,7 +1489,7 @@ pendientes de confirmar.
 |---|---|---|
 | M3-00 | Auditoría, ADRs, contratos y plan | IMPLEMENTED (documentación) |
 | M3-01 | Perfil `local-gpu`, scripts Linux, respaldo y métricas de GPU | IMPLEMENTED_UNVALIDATED: perfil `localgpu` (Ollama, `litellm/local.yaml`), `MAD_GUARD_FORMAT` llama-guard/qwen3guard fail-closed, `deploy/linux/mad.sh` con backup/restore; pytest 387 correctas + 7 omitidas, ruff limpio, compose resuelto, script probado en seco. Falta: servidor Ubuntu con la 5090, medición de VRAM, evaluación del guard y exportador de GPU |
-| M3-02 | Model Registry y Router con colas y prioridades | PENDING |
+| M3-02 | Model Registry y Router con colas y prioridades | PARTIAL (cerebro Bloque A: `docs/mad-madi-3/MAD_BRAIN_IMPLEMENTATION_STATUS.md`): colas por alias con prioridad, rechazo y capacidades (`model_gate.py`, flag apagado; activo en `localgpu`), `GET /v1/models`, métricas; `mad_api.bench` load/guard con corpus. Falta tabla editable, `model_usage` por organización/Dot, backoff y medición real |
 | M3-03 | Pasos persistidos, efectos idempotentes, pausa/reanudación, scheduler | PENDING |
 | M3-04 | Organizaciones y Dot Registry | PENDING |
 | M3-05 | Skills de organización y memoria por Dot | PENDING (ADR-002: Qdrant) |

@@ -197,6 +197,7 @@ compatibilidad quedan diferidas al bloque final de validación solicitado por el
 | `POST /v1/goals/{id}/remember` | `{scope}` (`me` o `department`) | `{id, scope, chunks}`; `department` exige permiso de escritura en la base (403) |
 | `DELETE /v1/memory/{id}` | — | `{ok}` (la propia, o una decisión del departamento si eres admin) |
 | `GET /v1/chat-models` | — | modelos del modo chat por rol `[{id, name, purpose, model, selectable, available}]` (`id`: `plan`, `work`, `code`, `vision`, `guard`, `embed`; `guard` y `embed` no se eligen: trabajan siempre; `available` aplica la política del departamento y `MAD_CODE_ENABLED`) |
+| `GET /v1/models` | — | colas del Model Router (MAD + MADI 3.0): `{enabled, models: {<alias>: {concurrency, queue, capabilities, context, active, queued}}}`; con `MAD_MODEL_REGISTRY_ENABLED=false`, `models` vacío. Sin texto de objetivos ni nombres de empleados |
 | `GET /v1/agents` | — | `[{id, description, color, purpose, tools, plannable, available, capabilities?, risk?, permissions?, inputs?, outputs?, guardOutput?, approval?}]` |
 | `POST /v1/goals` | `{text, attachments:[{name, text} o {name, data, mimeType?}] (≤5), autonomy?: "advisor"\|"assistant"\|"autonomous", locale?: "es"\|"en", repo?}` (`repo`: uno de `GET /v1/repos`, para tareas de código; `followUp`: id de un objetivo propio que este continúa; `mode`: `"documents"` (por defecto: plan de agentes sobre la base, citado y verificado) o `"chat"` (conversación general con herramientas y acciones en el PC del empleado por medio de su cliente); `clientTools` (solo chat, ≤80): `[{name, description, parameters, access: "read"|"write", critical?}]`, las integraciones (`int_*`) y herramientas MCP (`mcp_*`) que el cliente ejecuta por el empleado; solo `int_*` con `access: "read"` corre sin preguntar; `chatModel` (solo chat): `"auto"` (por defecto) o un rol de `GET /v1/chat-models` (`plan`, `work`, `code`, `vision`), estricto y sin respaldo; 409 si el rol no está configurado o el departamento lo apagó, y las imágenes adjuntas piden `vision`; `localProject` (solo chat, sin `repo`): `{id, path, name, git?, branch?, commit?, dirty?}`, una carpeta del PC del empleado que su cliente abrió (`id`: 32 hex del cliente); MAD nunca la lee: trabaja con las herramientas `pc_*` del cliente, que lleva el `projectId` en cada `clientCall`, y no ofrece `code_task`; sin `locale` o `autonomy` se usan las preferencias) | `{id}`; con la cabecera `Idempotency-Key`, repetir la petición devuelve el mismo objetivo |
 | `GET /v1/goals` | — | resúmenes `[{id, title, state, autonomy, createdAt, updatedAt, spentUsd, budgetUsd, tasks, done, failed, error, pauseReason}]` |
@@ -915,3 +916,36 @@ cierra sus pendientes, pero no garantiza detener trabajo remoto que ignore cance
 Tareas en cola o planes propuestos se rechazan al intentar ejecutarse si ya caducaron.
 Los errores `INSTANCE_EXPIRED`, `INSTANCE_TOKEN_BUDGET` e `INSTANCE_USD_BUDGET` se registran
 sin reintento automático. Las tareas anteriores sin plantilla conservan sus límites de objetivo.
+
+## Colas de modelos (MAD + MADI 3.0, Fase 2)
+
+Con `MAD_MODEL_REGISTRY_ENABLED=true`, cada llamada a un modelo espera un turno en la cola de su
+alias (`MAD_MODEL_LIMITS`: `concurrency`, `queue`, `capabilities`, `context`). Se atiende por
+prioridad (`interactive`: modo chat; `goal`: objetivos y sus agentes; `scheduled`: automatizaciones)
+y por orden de llegada. Con la cola llena la llamada falla al momento (`LlmError overloaded`); el
+MAD la trata como cualquier otro error de modelo (sin marcar el servidor
+como caído). Un respaldo de rol solo va a un modelo cuyas capacidades declaradas cubren el rol.
+No cambia ninguna forma existente; `GET /v1/models` es nuevo.
+
+## Cerebro de MAD 3.0 (Bloque A, 2026-10-28)
+
+Aditivo a `/v1`; nada existente cambia de forma. Una ejecución es un objetivo: aplica todo lo de arriba
+(Safety Guard, políticas, aprobaciones, auditoría, eventos). Identidad y departamento salen solo del token;
+el cuerpo no acepta campos de identidad (422).
+
+| Ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `POST /v1/brain/execute` | `{goal, context?: {clave: valor} (≤20), executionMode?: "auto"\|"chat"\|"documents", autonomy?, locale?}` + `Idempotency-Key` opcional | 202 `{runId, status, mode, modelRole, intent: {category, categories, complexity, tools, dots, missing, risk, needsApproval, source}, selectedDots, suggestedDots, eventsUrl, runUrl}` |
+| `GET /v1/brain/runs/{id}` | — | `{runId, status, mode, answer, error, createdAt, tasks: [{id, agent, title, state}], goalUrl}`; 404 si no es del empleado |
+| `GET /v1/brain/runs/{id}/events` | — | SSE igual que `/v1/events?goal=` (cursor `Last-Event-ID` o `?after=`) |
+| `POST /v1/brain/runs/{id}/cancel` | — | `{ok: true}` |
+| `GET /v1/tools` | — | `{tools: [{name, description, actionClass, risk, timeoutS, needs, approval, available, input}], builtin}` |
+| `GET /v1/models` | — | además `ollama`: lo instalado y cargado en Ollama (`MAD_OLLAMA_URL`), o `null` |
+
+Rutas: `general_question` → chat con el modelo ligero (`work`); operaciones → chat con las herramientas
+del servidor (`current_datetime`, `calculator`, `notes_create`, `notes_search`, `tasks_create`,
+`tasks_list`); `knowledge_question` → pipeline de documentos citado. Las herramientas de integración
+(`jira_*`, `email_*`, `calendar_list`) responden `capability_unavailable` hasta tener conector. En el chat
+las herramientas del servidor pasan por la Action Gate (tarjeta `tool` con `server: "mad"` cuando la
+política pregunta) y sus resultados vuelven al modelo como datos JSON con `error` tipado si fallan.
+`dots` y `suggestedDots` son sugerencias del Intent Engine; los Dots aún no ejecutan (Bloque B).

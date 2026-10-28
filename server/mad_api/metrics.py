@@ -35,6 +35,22 @@ MODEL_SECONDS = Histogram(
     registry=REGISTRY,
 )
 MODEL_ERRORS = Counter("mad_model_errors_total", "Failed model calls", ["role", "kind"], registry=REGISTRY)
+# Model Router queues (model_gate.py): per model alias, never per goal or employee.
+MODEL_ACTIVE = Gauge("mad_model_active", "Model calls running now", ["model"], registry=REGISTRY)
+MODEL_QUEUED = Gauge("mad_model_queued", "Model calls waiting for a slot", ["model"], registry=REGISTRY)
+MODEL_WAIT_SECONDS = Histogram(
+    "mad_model_wait_seconds",
+    "Time a model call waited for a slot",
+    ["model", "priority"],
+    buckets=(0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300),
+    registry=REGISTRY,
+)
+MODEL_REJECTED = Counter(
+    "mad_model_rejected_total",
+    "Model calls refused because the queue was full",
+    ["model", "priority"],
+    registry=REGISTRY,
+)
 TOKENS = Counter("mad_tokens_total", "Tokens used", ["model", "kind"], registry=REGISTRY)
 USD = Counter("mad_usd_total", "Cost in USD", ["model"], registry=REGISTRY)
 GUARD = Counter("mad_guard_verdicts_total", "Safety Guard verdicts", ["where", "result"], registry=REGISTRY)

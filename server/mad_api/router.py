@@ -12,6 +12,7 @@ import time
 
 from .config import Endpoint, Settings
 from .llm import OpenAICompat
+from .model_gate import ModelGate, OpenGate
 
 HEALTH_TTL_S = 20.0
 
@@ -27,6 +28,8 @@ class Router:
         self.settings = settings
         self.llm = llm
         self.clock = clock
+        # Capabilities for fallbacks (model_gate.py); any client without queues: every model fits.
+        self.gate: ModelGate | OpenGate = getattr(llm, "gate", None) or OpenGate()
         self._health: dict[tuple[str, str], tuple[float, bool]] = {}
 
     def chain(self, role: str) -> list[Endpoint]:
@@ -41,7 +44,8 @@ class Router:
         }
         if role not in chains:
             raise ValueError(f"unknown role {role}")
-        return [e for e in chains[role] if e is not None]
+        # A fallback only goes to a model whose declared capabilities cover the role (model_gate.py).
+        return [e for e in chains[role] if e is not None and self.gate.compatible(e.model, role)]
 
     async def healthy(self, ep: Endpoint) -> bool:
         key = (ep.url, ep.model)
@@ -56,7 +60,13 @@ class Router:
     async def pick(self, role: str, *, strict: bool = False) -> Endpoint:
         configured = getattr(self.settings, role, None)
         eps = (
-            ([configured] if configured and (role != "code" or self.settings.code_enabled) else [])
+            (
+                [configured]
+                if configured
+                and (role != "code" or self.settings.code_enabled)
+                and self.gate.compatible(configured.model, role)
+                else []
+            )
             if strict
             else self.chain(role)
         )
